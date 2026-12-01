@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Silhouette POM: parallax relief that breaks the outline of curved meshes</title>
+<meta name="description" content="Blender 5 add-on. Parallax occlusion material from your PBR texture set, with a broken silhouette on curved meshes. EEVEE and Cycles.">
+<style>
+  :root {
+    --backdrop: #797572;   /* the render backdrop: the hero image has no visible edge */
+    --ink: #1b1e21;
+    --chalk: #ecedea;
+    --mortar: #c9c7c1;
+    --plumb: #174ea6;      /* plumb-line blue: links, the divider, focus */
+    --display: Bahnschrift, "DIN Alternate", "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", sans-serif;
+    --text: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    --measure: 34rem;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--chalk); color: var(--ink); font: 1.0625rem/1.6 var(--text); }
+  img { display: block; max-width: 100%; height: auto; }
+  a { color: var(--plumb); text-underline-offset: 0.15em; }
+  :focus-visible { outline: 3px solid var(--plumb); outline-offset: 3px; }
+  h1, h2, h3 { font-family: var(--display); font-weight: 600; line-height: 1.08; margin: 0; }
+  h1 { font-size: clamp(2.3rem, 5vw, 4rem); letter-spacing: -0.01em; max-width: 30ch; }
+  h2 { font-size: clamp(1.75rem, 3.6vw, 2.75rem); max-width: 20ch; }
+  h3 { font-size: 1.25rem; line-height: 1.25; }
+  p { margin: 0; max-width: var(--measure); }
+  p + p { margin-top: 0.9em; }
+  .wrap { width: min(100% - 2.5rem, 72rem); margin-inline: auto; }
+
+  /* Hero: page and render share one backdrop, so the sphere sits on the page itself */
+  .hero { background: var(--backdrop); color: #fff; padding-top: clamp(1.5rem, 3.5vw, 2.75rem); }
+  .hero a { color: #fff; }
+  .hero :focus-visible { outline-color: #fff; }
+  .status { display: inline-block; margin-bottom: 1rem; padding: 0.2rem 0.7rem; border: 1px solid rgb(255 255 255 / 0.7); font-size: 0.9375rem; }
+  .lede { margin-top: 1rem; font-size: 1.1875rem; line-height: 1.5; max-width: 46rem; }
+  .compare { position: relative; margin-top: clamp(1rem, 3vw, 2rem); --pos: 61%; }
+  .compare img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; object-position: 50% 58%; }  /* the patch, not the empty sand */
+  @media (min-width: 761px) { .compare img { aspect-ratio: 16 / 7; } }
+  .compare .before { position: absolute; inset: 0; clip-path: inset(0 calc(100% - var(--pos)) 0 0); }
+  .compare .divider { position: absolute; top: 0; bottom: 0; left: var(--pos); width: 2px; margin-left: -1px; background: #fff; pointer-events: none; }
+  .compare input[type=range] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
+  .compare:focus-within .divider { box-shadow: 0 0 0 3px var(--plumb); }
+  .sides { display: flex; justify-content: space-between; gap: 1rem; padding: 0.75rem 0 0; font-size: 0.9375rem; }
+  .pick { border: 0; margin: 0; padding: 0.75rem 0 2.5rem; font-size: 0.9375rem; display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; }
+  .pick legend { padding: 0; float: left; margin-right: 1.25rem; }
+  .pick label { cursor: pointer; }
+  .hero .pick { padding-bottom: 0.75rem; }
+  .note { font-size: 0.9375rem; padding-bottom: 2.5rem; }
+
+  section { padding-block: clamp(3rem, 8vw, 6rem); }
+  h2 + p { margin-top: 1.25rem; }
+  .split { display: grid; gap: clamp(1.5rem, 4vw, 4rem); grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); align-items: start; }
+  .split.flip { grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); }
+  figure { margin: 0; }
+  figcaption { margin-top: 0.6rem; font-size: 0.9375rem; line-height: 1.45; max-width: var(--measure); }
+
+  table { border-collapse: collapse; margin-top: 2rem; width: 100%; max-width: var(--measure); font-variant-numeric: tabular-nums; }
+  caption { text-align: left; font-size: 0.9375rem; padding-bottom: 0.5rem; }
+  th, td { text-align: left; padding: 0.55rem 1rem 0.55rem 0; border-top: 1px solid var(--mortar); vertical-align: top; }
+  thead th { border-top: 0; font-weight: 600; }
+  td.ours { font-weight: 600; }
+
+  .dark { background: var(--ink); color: var(--chalk); }
+  .dark a { color: #9cc0ff; }
+  .dark th, .dark td { border-color: #3a3f44; }
+
+  ol.steps { list-style: none; counter-reset: step; margin: 2.5rem 0 0; padding: 0; display: grid; gap: 2rem; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  ol.steps li { counter-increment: step; border-top: 2px solid currentColor; padding-top: 0.9rem; }
+  ol.steps li::before { content: counter(step); font: 600 2.5rem/1 var(--display); display: block; margin-bottom: 0.6rem; }
+  ol.steps p { margin-top: 0.4rem; }
+
+  dl.facts { margin: 2.5rem 0 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 clamp(2rem, 5vw, 5rem); }
+  dl.facts div { border-top: 1px solid var(--mortar); padding: 1rem 0 1.4rem; }
+  dl.facts dt { font: 600 1.25rem/1.25 var(--display); }
+  dl.facts dd { margin: 0.35rem 0 0; max-width: var(--measure); }
+  .engines, .polygons { margin-top: 3rem; }
+  .dark dl.facts div { border-color: #3a3f44; }
+  h2.wide { max-width: 24ch; }
+
+  ul.limits { margin: 1.5rem 0 0; padding: 0 0 0 1.1rem; max-width: var(--measure); }
+  ul.limits li + li { margin-top: 0.6rem; }
+
+  footer { padding-block: 2.5rem 4rem; font-size: 0.9375rem; border-top: 1px solid var(--mortar); }
+  footer p + p { margin-top: 0.6em; }
+
+  @media (max-width: 760px) {
+    .split, .split.flip, ol.steps, dl.facts { grid-template-columns: minmax(0, 1fr); }
+    .pick legend { float: none; margin-bottom: 0.25rem; }
+  }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <p class="status">In development. Not released yet.</p>
+    <h1>Parallax relief that breaks the outline of curved meshes</h1>
+    <p class="lede">Silhouette POM is a Blender 5 add-on. It turns the PBR texture set you already have into a parallax occlusion material for EEVEE and Cycles. The mesh stays as light as it was, and the edge of a sphere stops being a smooth circle.</p>
+  </div>
+  <div class="wrap">
+    <div class="compare" id="compare">
+      <img src="img/page_hero_spom.jpg" width="1920" height="1080" alt="A granite boulder resting on a patch of river pebbles bedded in rippled sand, low sun. With Silhouette POM each pebble stands on the sand with its own shadow, sand shows between the pebbles and the edge of the patch is ragged.">
+      <img class="before" id="before" src="img/page_hero_plain.jpg" width="1920" height="1080" alt="The same scene with ordinary parallax and an alpha mask. The patch is a flat cut-out: its edge slices through pebbles, there is no sand between them and its shadow is one flat shape.">
+      <span class="divider"></span>
+      <input type="range" id="slider" min="0" max="100" value="61" aria-label="Position of the divider between the two renders">
+    </div>
+    <div class="sides"><span id="left-name">Parallax with an alpha mask</span><span>Silhouette POM</span></div>
+    <fieldset class="pick">
+      <legend>Left of the line</legend>
+      <label><input type="radio" name="left" value="plain" checked> Parallax with an alpha mask</label>
+      <label><input type="radio" name="left" value="displacement"> True displacement on a dense mesh</label>
+    </fieldset>
+    <p class="note">The pebble patch is one square of 2 triangles. As true displacement it takes 1,685,268. The sand and the boulder are real geometry, the same in every version. EEVEE, Blender 5.3. How this scene was set up, and what is not in the add-on yet: <a href="#hero-setup">below</a>.</p>
+  </div>
+</header>
+
+<main>
+
+<section>
+  <div class="wrap split">
+    <div>
+      <h2>The outline gives parallax away</h2>
+      <p>Ordinary parallax mapping moves the texture inside each face. At the edge of a curved object nothing moves, so the stones look deep in the middle of the sphere and painted on at its rim.</p>
+      <p>Silhouette POM knows how the surface curves under each pixel. Near the rim, a view ray that would pass over the relief without touching it is dropped, and the outline follows the stones.</p>
+      <table>
+        <caption>Outline error against true displacement, in pixels. Blender 5.3, EEVEE, 16 steps. Close-ups on three photo textures, measured with an earlier version of the maps.</caption>
+        <thead><tr><th scope="col">View</th><th scope="col">Silhouette POM</th><th scope="col">Plain parallax</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Rim close-ups, sphere and cylinder</th><td class="ours">1.4 to 2.9</td><td>5.2 to 13.5</td></tr>
+          <tr><th scope="row">Whole sphere, test pattern, seen at 0° to 80°</th><td class="ours">0.6 to 0.9</td><td>4.5 to 5.7</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <figure>
+      <img src="img/limb_plain_vs_silhouette.jpg" width="1131" height="1362" loading="lazy" alt="Three rim close-ups in three columns: plain parallax keeps a smooth outline, Silhouette POM cuts it at the joints, true displacement looks nearly the same as Silhouette POM.">
+      <figcaption>Rim close-ups. The right column is the same height map as real geometry on a dense mesh: the target.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="dark" id="hero-setup">
+  <div class="wrap split flip">
+    <figure>
+      <img src="img/gravel_crop_near.jpg" width="1030" height="512" loading="lazy" alt="Close-up of the near edge of the pebble patch, twice. Silhouette POM on the left and true displacement on the right show the same pebbles, the same sand between them and the same shadows.">
+      <figcaption>Near edge of the patch at full size. Silhouette POM on the left, true displacement on the right.</figcaption>
+    </figure>
+    <div>
+      <h2>Relief with holes in it</h2>
+      <p>The Floor Cut input makes the lowest part of the relief transparent. Whatever lies under the mesh shows through: here, sand between the pebbles and around the patch. The cut is decided where the view ray lands in the relief, so the edge follows the pebbles.</p>
+      <table>
+        <caption>Pebble patch against true displacement, 1920 by 1080, EEVEE. Coverage counts the outline and the gaps between pebbles.</caption>
+        <thead><tr><th scope="col">Measure</th><th scope="col">Silhouette POM</th><th scope="col">Parallax with an alpha mask</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Coverage in common</th><td class="ours">98.7%</td><td>69.6%</td></tr>
+          <tr><th scope="row">Edge error, pixels</th><td class="ours">0.19</td><td>5.93</td></tr>
+        </tbody>
+      </table>
+      <p>What the scene needed beyond one click. The height map was lowered outside a hand-made mask by the scene script: the add-on has the Floor Cut input but no mask option yet. Relief Shadows was switched on, so the pebbles cast their own shadows on the sand. The march ran at 64 steps, twice the High preset. The left version keeps this add-on's self-shadowing, Wall Fix and ambient occlusion.</p>
+    </div>
+  </div>
+</section>
+
+<section class="dark">
+  <div class="wrap">
+    <h2 class="wide">The relief of a million triangles on four thousand</h2>
+    <p>Displacement needs geometry to push around. On the mesh you would actually keep in a scene, it has almost nothing to work with. Silhouette POM puts the relief in the material, so the mesh stays as it is.</p>
+    <figure class="polygons">
+      <img src="img/polygons_cobble.jpg" width="1800" height="1199" loading="lazy" alt="Three spheres with the same cobblestone texture set, each above a wireframe of its mesh. Silhouette POM on a coarse mesh and true displacement on a mesh so dense its wireframe is solid white both show deep joints and a notched outline. True displacement on the coarse mesh looks flat and smooth.">
+      <figcaption>Above, the render. Below, the mesh that produced it, edges drawn one pixel wide.</figcaption>
+    </figure>
+    <table>
+      <caption>Same height map, same depth of about 3 cm on a sphere about 1 m across. EEVEE in Blender 5.3, lit by an HDRI.</caption>
+      <thead><tr><th scope="col">Column</th><th scope="col">Relief made by</th><th scope="col">Triangles</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Left</th><td class="ours">Silhouette POM</td><td class="ours">3,968</td></tr>
+        <tr><th scope="row">Middle</th><td>Displacement, same mesh</td><td>3,968</td></tr>
+        <tr><th scope="row">Right</th><td>Displacement, dense mesh</td><td>1,046,528</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>From texture set to material</h2>
+    <ol class="steps">
+      <li><h3>Select the colour image</h3><p>In the Shader Editor, click the image node that feeds Base Color on your material.</p></li>
+      <li><h3>Set the depth</h3><p>Depth is a real length: 3 cm of relief is 3 cm, whatever the scale of the object. If the material has a Displacement node, its scale is used.</p></li>
+      <li><h3>Generate</h3><p>Open the SPOM tab in the Shader Editor sidebar (N) and click Generate Silhouette POM Material. Height, normal, roughness and ambient occlusion are picked up from the material, or from the files next to the colour image. A missing height, normal or ambient occlusion map is worked out from the ones you have. Roughness is never invented.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section class="dark">
+  <div class="wrap">
+    <h2>What the material does</h2>
+    <dl class="facts">
+      <div><dt>Breaks the silhouette on curved meshes</dt><dd>Anywhere the surface bulges toward the camera: spheres, cylinders, rounded forms. On open meshes such as walls and floors, the relief is also cut at the border of the texture.</dd></div>
+      <div><dt>Casts shadows inside the relief</dt><dd>Pick a light and the stones shadow the joints between them, following that light as it moves.</dd></div>
+      <div><dt>Opens the relief down to the ground</dt><dd>Floor Cut makes everything below a chosen height transparent, so real ground shows between stones.</dd></div>
+      <div><dt>Can cast the shadow of the relief</dt><dd>With Relief Shadows on, the shadow on other objects follows the stones, not the mesh. It is off by default: it costs render time, and in EEVEE it can leave a pale fringe on the dark side of curved objects.</dd></div>
+      <div><dt>Keeps every map in step</dt><dd>Colour, normal, roughness and ambient occlusion are all read at the displaced position, so highlights stay on the stones they belong to.</dd></div>
+      <div><dt>Lets you trade quality for speed afterwards</dt><dd>Steps, refinement and shadow steps are inputs on the node group: lower them while you work, raise them for the final render.</dd></div>
+      <div><dt>Reads the maps you already use</dt><dd>OpenGL and DirectX normal maps, 8-bit and 16-bit heights, packed AO, roughness and metal maps. File names from Poly Haven and ambientCG are recognised.</dd></div>
+      <div><dt>Turns banding into fine noise</dt><dd>Each pixel starts its ray at a slightly different depth. Over a few render samples the steps of the march disappear.</dd></div>
+    </dl>
+    <figure class="engines">
+      <img src="img/eevee_vs_cycles.jpg" width="1428" height="866" loading="lazy" alt="The same generated material rendered in EEVEE and in Cycles. The two look alike.">
+      <figcaption>One material, both engines. Against true displacement, the errors measured in EEVEE and in Cycles are the same within noise.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section>
+  <div class="wrap split flip">
+    <figure>
+      <img src="img/wallfix_cobble_userframing.jpg" width="1284" height="724" loading="lazy" alt="Close-up of one cobblestone at two depths. On the left the sides of the stone show vertical streaks. On the right the sides carry stone grain.">
+      <figcaption>Wall Fix off on the left, on on the right. Depth 3 cm above, 6 cm below.</figcaption>
+    </figure>
+    <div>
+      <h2>Stone sides without stretched pixels</h2>
+      <p>The side of a stone a few centimetres deep covers one to three pixels of the photo. Parallax and true displacement both smear those pixels down the whole side.</p>
+      <p>Wall Fix gives steep sides the grain of the surface above them and keeps their own tone, so dark joints stay dark. It costs three more texture reads and has its own strength input, down to off.</p>
+      <p>This part is still being worked on. The figure uses a photo texture, where it works best. On scanned texture sets with deep relief, rounded stone tops also count as steep, so Wall Fix changes them too, and sides can come out paler and smoother than the tops. On some rough stone walls it still leaves streaks and pale patches.</p>
+    </div>
+  </div>
+</section>
+
+<section class="dark">
+  <div class="wrap">
+    <h2>What it does not do</h2>
+    <ul class="limits">
+      <li>The relief is carved below the mesh. It can cut into the outline, never extend past it, so the object looks slightly smaller.</li>
+      <li>Parallax writes no depth. Where another object meets the surface, the edge follows the mesh, not the stones. So does the shadow the object casts, unless Relief Shadows is on. A fix for objects standing in the relief is being worked on.</li>
+      <li>Only bulging surfaces break the outline. Where the surface is hollow or saddle-shaped, it behaves like ordinary parallax.</li>
+      <li>Sharp edges between flat faces, such as the edges of a cube, stay straight.</li>
+      <li>The relief is cut at the border of the whole texture square, not at the borders of UV islands inside it.</li>
+      <li>Back faces are not drawn. A single-sided plane is invisible from behind.</li>
+      <li>Mesh edits are picked up when you leave Edit Mode. Deformation by modifiers or armatures is not: the relief keeps to the base mesh.</li>
+      <li>The scale of a Mapping node is used. Its rotation is not.</li>
+    </ul>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Silhouette POM is made by Amsy3D. It needs Blender 5.0 or later and is developed on Blender 5.3, on Windows. macOS and Linux have not been tested yet. Licence: GPL.</p>
+    <p>Step by step with screenshots: <a href="user-guide.md">user guide</a>. How it works, how it is measured and what is still open: <a href="development.md">development notes</a>.</p>
+    <p>The first scene uses Ganges River Pebbles, Aerial Beach 01, Dense Sand, Namaqualand Boulder 06 and the HDRI Spiaggia di Mondello, and the polygon comparison uses Cobblestone Floor 04 and the HDRI Autumn Field (Pure Sky), all from <a href="https://polyhaven.com">Poly Haven</a> (CC0). The rim close-ups, the two-engine figure and the Wall Fix figure are older renders from photos on Unsplash by Gareth David (cobblestone) and Wolfgang Weiser (stone wall), with height maps made from normal maps predicted from the photos by an earlier version of the pipeline.</p>
+  </div>
+</footer>
+
+<script>
+  const compare = document.getElementById('compare');
+  const slider = document.getElementById('slider');
+  const setPos = value => { slider.value = value; compare.style.setProperty('--pos', value + '%'); };
+  // One damped sweep of the divider on load, stopped by any input
+  let t0, sweep = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : requestAnimationFrame(function step(now) {
+    t0 ??= now;
+    const t = Math.min((now - t0) / 3500, 1);
+    setPos(61 + 34 * Math.sin(2 * Math.PI * t) * (1 - t));
+    sweep = t < 1 ? requestAnimationFrame(step) : 0;
+  });
+  const stop = () => cancelAnimationFrame(sweep);
+  slider.addEventListener('pointerdown', stop);
+  slider.addEventListener('keydown', stop);
+  slider.addEventListener('input', e => compare.style.setProperty('--pos', e.target.value + '%'));
+  const alts = {
+    plain: 'The same scene with ordinary parallax and an alpha mask. The patch is a flat cut-out: its edge slices through pebbles, there is no sand between them and its shadow is one flat shape.',
+    displacement: 'The same scene with the height map as real geometry on a dense mesh. It looks the same as Silhouette POM, pebble for pebble.'
+  };
+  document.querySelectorAll('input[name=left]').forEach(radio => radio.addEventListener('change', e => {
+    const before = document.getElementById('before');
+    before.src = 'img/page_hero_' + e.target.value + '.jpg';
+    before.alt = alts[e.target.value];
+    document.getElementById('left-name').textContent = e.target.parentNode.textContent.trim();
+  }));
+</script>
+</body>
+</html>

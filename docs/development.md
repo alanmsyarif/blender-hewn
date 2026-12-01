@@ -1,0 +1,388 @@
+# Silhouette POM — development notes
+
+Maintainer : Amsy3D. Target : Blender 5.0+ (developed on 5.3), EEVEE first, Cycles supported.
+
+This document explains how the add-on works, how it is verified, and how it compares to the alternatives.
+
+Two generations of figures are mixed here, and each is labelled :
+
+- **Scanned sets** : Poly Haven CC0 texture sets, through the current code.
+- **Photo figures** : older renders of three Unsplash photos whose height was integrated from a predicted normal map. That prediction step is no longer part of the add-on. The shader is the same; the maps and the Wall Fix code are older.
+
+Contents :
+
+- [Result](#result)
+- [Pipeline](#pipeline)
+- [Maps](#maps)
+- [Shader](#shader)
+- [Comparisons](#comparisons)
+- [Verification](#verification)
+- [Measurements](#measurements)
+- [Development setup](#development-setup)
+- [Limits](#limits)
+- [Open work](#open-work)
+
+## Result
+
+### Pebble patch on sand (scanned sets)
+
+A granite boulder on a patch of river pebbles bedded in rippled sand. Left to right : ordinary parallax with an alpha mask, Silhouette POM, and the same height as true displacement on a dense mesh (ground truth). Same camera, sun and sky. EEVEE, 1920×1080, 256 samples.
+
+![pebble patch, three versions](img/gravel_three.jpg)
+
+Near edge at 100 %, Silhouette POM left, ground truth right :
+
+![near edge, POM and ground truth](img/gravel_crop_near.jpg)
+
+Parallax with an alpha mask left, Silhouette POM right :
+
+![near edge, alpha mask and POM](img/gravel_crop_near_plain.jpg)
+
+The mesh behind each version, edges one pixel wide :
+
+![polygons](img/gravel_polygons.jpg)
+
+| Part | Triangles |
+|---|---|
+| Pebble patch, Silhouette POM | 2 |
+| Pebble patch, ground truth (2 mm grid) | 1,685,268 |
+| Sand (real geometry, identical in every version) | 6,013,512 |
+| Boulder (scan, identical in every version) | 109,114 |
+
+What this scene uses that one click does not give :
+
+- **The patch outline is data prepared by the scene script.** The scanned height is lowered outside a hand-made mask (`h' = clip(h − (1 − mask), 0, 1)`), and `Floor Cut` then removes everything below the sand level. The add-on has the `Floor Cut` input; it has no mask option yet.
+- **`Relief Shadows` is on** (off by default, see [Relief shadows](#relief-shadows)), so pebbles at the fringe cast their own shadows on the sand.
+- **64 steps, 4 refines, 16 shadow steps** : twice the High preset.
+- The scan's undulation wider than 15 cm was removed, so the pebbles sit on flat sand (9.9 cm of relief kept).
+
+Script : `dev/scene_gravel.py`. Numbers are under [Pebble patch against two baselines](#pebble-patch-against-two-baselines).
+
+### Sphere and plane (photo figures)
+
+Top to bottom : colour + normal map only, Silhouette POM, true displacement on a dense mesh.
+
+![cobblestone](img/hero_cobble.jpg)
+
+![stone wall](img/hero_stonewall.jpg)
+
+![brick](img/hero_brick.jpg)
+
+The relief is carved below the mesh, so the sphere is slightly smaller than in the first row. That is expected.
+
+## Pipeline
+
+```mermaid
+flowchart LR
+    mat[Material and files<br/>next to the colour image] --> find[find_maps]
+    find --> height[Height]
+    find --> normal[Normal]
+    find --> other[Roughness, AO]
+    normal -. no height .-> height
+    height -. no normal / no AO .-> derived[Derived normal, AO]
+    height --> wall[Wall, base, detail maps]
+    mesh[Active mesh] --> bake[Bake per corner<br/>pom_dPdu, pom_dPdv, pom_II]
+    height & normal & other & derived & wall & bake --> group[Silhouette POM<br/>node group]
+    light[Light object] -. drivers .-> group
+    group --> bsdf[Principled BSDF]
+```
+
+| Step | File | Entry point |
+|---|---|---|
+| Find the user's maps | `module_pom.py`, `module_pbr_maps.py` | `find_maps(material, color_node)`, `map_role`, `sibling_maps` |
+| Height conventions, derived maps | `module_pbr_maps.py` | `height_from_file`, `maps_from_height`, `apply` (sets without a height) |
+| Mesh bake, images, node group, wiring | `module_pom.py` | `generate(obj, material, color_node, maps, depth, quality, tile, light, relief_shadows)` |
+| UI | `__init__.py` | operator `spom.generate`, properties `scene.spom` |
+
+The add-on has no dependency beyond what Blender ships. The zip is 0.041 MB.
+
+## Maps
+
+All of `module_pbr_maps.py` is numpy.
+
+**Detection.** In this order :
+
+1. What is wired in the material : a height into a Displacement or Bump node, a normal through a Normal Map node, roughness directly or as a channel of an ARM / ORM map through Separate Color, AO multiplied into the base colour.
+2. Files next to the colour image named like it : Poly Haven (`diff/disp/nor_gl/nor_dx/rough/ao/arm`), ambientCG (`Color/Displacement/NormalGL/NormalDX/Roughness/AmbientOcclusion`) and common names (`albedo/basecolor/height/bump/normal/nrm/roughness/ao`), same resolution token preferred.
+
+The sources are remembered on the group node, so a re-run finds them again. A colour image with neither a height nor a normal map is refused and nothing is created.
+
+**Height.**
+
+- 8-bit, 16-bit or float. 8-bit terraces are smoothed away, never by more than half a level.
+- The file range used is its 0.1 % to 99.99 % percentiles : the deepest pits are clipped, the tops kept.
+- With a Displacement node, Depth = its Scale × that range, and its link to the Material Output is muted (displacement would add the relief twice). Mid-level is ignored : the mesh is the top of the relief.
+- Height 1.0 is the top of the surface (the mesh), 0.0 the deepest point. `Invert relief` is for maps where white is deep.
+- It is packed in the .blend as a 16-bit PNG : 8-bit height terraces under parallax.
+
+**Normal.** OpenGL or DirectX from the file name (`gl` / `dx`), else decided by comparing with the height's slopes, or forced in the panel. A missing normal map is derived from the height at the panel depth.
+
+**No height map.** The normal map is integrated (`apply`) : a screened Poisson solve, long wavelengths damped and tilt removed, crevices separated from the top surface by a morphological closing, steepest gradients sharpened. This is the fallback, not the main path; a scanned height is always better.
+
+**AO** is taken from the set. If the set has none it is computed from the height (horizon based, 8 directions). **Roughness is never invented** : without a roughness map the Principled's value is left alone.
+
+**Wall**, **base** and **detail** maps serve the Wall Fix (see [Wall fix](#wall-fix)). They are computed at 2K for larger sets (`WALL_MAX_SIZE`).
+
+Images are named `<material>_pom_<map>`, so two materials using one colour image keep separate maps.
+
+`python module_pbr_maps.py` runs an assert self-check.
+
+## Shader
+
+### Mesh bake
+
+Blender shader nodes have no screen-space derivative, so everything the ray march needs from the surface is baked per face corner on the active mesh :
+
+- `pom_dPdu`, `pom_dPdv` : position derivatives with respect to the UV map, object space. They give the tangent frame (mirrored UVs included) and the size of the texture in world units, which is why **Depth is a real length** and object scale behaves.
+- `pom_II` = (L, 2M, N) : the second fundamental form in UV coordinates, i.e. how fast the surface bends away below its tangent plane in each UV direction.
+
+Values are area-weighted per triangle and averaged over corners that share vertex, UV, normal and UV orientation. That keeps UV seams, sharp edges and mirrored islands separate (flat faces get zero curvature).
+
+The bake is on the base mesh. A `depsgraph_update_post` handler (`__init__.py`) re-bakes it whenever a mesh carrying these attributes changes in Object mode (leaving Edit / Sculpt mode included), compared by a fingerprint of positions, corners, corner normals and the render UV map, so light or object moves cost no re-bake. Deformation by modifiers is not covered. Check: `dev/refresh_test.py`.
+
+### Ray march
+
+The view ray is expressed in the (dP/du, dP/dv, N) basis : a UV velocity (a, b) and a depth rate c per world unit. With `q = (a², ab, b²)·pom_II` the normal curvature along the ray, the depth of the ray below the curved surface after a distance t is
+
+```
+d(t) = c·t − ½·q·t²
+```
+
+On a flat surface (q = 0) this is ordinary parallax occlusion mapping. On a convex surface the ground bends away under the ray, so near the outline the ray comes back out through the top of the relief volume before reaching `Depth`. Those rays are discarded : this is what breaks the silhouette on spheres and cylinders. Concave and saddle directions clamp q to 0 and fall back to plain POM.
+
+- **Loop** : a Repeat zone, so `Steps` is a live group input and all qualities share one compiled shader.
+- **Refinement** : `Refine Steps` secant (regula falsi) samples between the last sample above and the first below the height field. This removes stair-stepping far more cheaply than more linear steps.
+- **Dither** : a per-pixel random start offset. Render sample accumulation turns step banding into fine noise.
+- **Clip** : in Clip mode, rays whose displaced mesh UV leaves the unit square (minus `Clip Margin`) are discarded, which cuts the silhouette at the borders of open meshes. `Tile` disables this for seamless textures.
+- **Floor Cut** : a hit whose height is below `Floor Cut` is transparent, so whatever lies under the mesh shows through. The test is made at the displaced UV (where the ray lands), not where it enters the mesh. At 0, the default, the render is pixel-identical to a material without it. Cost : one height sample. The floor is at `(Floor Cut − 1) × Depth` below the mesh.
+- Back faces are discarded.
+
+### Shading
+
+Colour, normal, roughness and AO are all sampled at the displaced UV. AO multiplies the base colour and the specular level.
+
+**Self-shadow** : from the hit point a short march goes toward the light and compares against the height field, weighting near occluders more (soft edge controlled by `Shadow Softness`). Shader nodes expose no light direction, so the operator adds drivers from the picked light to the `Light Direction` input (sun : its axis; other lights : direction from the object origin). Without a light the shadow nodes are not built.
+
+Material settings : dithered render method (binary alpha, no sorting).
+
+### Relief shadows
+
+By default the mesh casts the shadow (`use_transparent_shadow` off), so the shadow outline on other objects follows the mesh, not the relief.
+
+With `Relief Shadows` on, shadow rays run the march too. A shadow ray reaches the layer from behind, so on back faces the incoming direction and the normal are flipped back, and back faces stay opaque for shadow rays only. Camera rays are unchanged : outline metrics and limb frames are identical on and off.
+
+Measured on a cobble sphere on a ground plane, cast shadow edge against ground truth (Blender 5.3, scanned set) :
+
+| | Off | On |
+|---|---|---|
+| Sphere at 45°, EEVEE | 3.26 px | 0.37 px |
+| Sphere at 45°, Cycles | 3.28 px | 0.19 px |
+
+Why it is off by default :
+
+- **EEVEE, curved meshes** : stone edges just past the terminator come out too pale. Colour error against ground truth rises by about 3 % (0.0272 → 0.0278 on the sphere at 45°). It also appears with the material flag alone, so it comes from EEVEE's transparent shadow maps, probably looked up at the mesh surface and not at the displaced hit point.
+- **Cost** at 16 steps, 1280×720, 128 samples, plane and sphere on a ground : Cycles about +24 %, EEVEE about +40 %.
+
+On a flat patch (the pebble scene) no such fringe was seen.
+
+### Wall fix
+
+A relief wall a few centimetres deep covers one to three texels, which get smeared down the whole wall. This is independent of the view and of the step count : true displacement shows the same streaks. The fix gives walls their own texture coordinate and transfers detail instead of replacing colour :
+
+- `wall_map` : a pixel is wall where `slope · depth_px > 0.3` and the total drop exceeds 3 px. Each wall pixel walks uphill until the slope is gentle and records the distance to the wall's top edge and the height climbed. RG = uphill direction × (edge distance + 1) / `WALL_RANGE`, B = height climbed. Orientation is smoothed as a doubled angle so the facing walls of a narrow groove do not cancel.
+- `detail_maps` : `base` is the colour blurred **along** the walls only, so the profile across the wall survives and dark mortar stays dark. `detail` is the colour over its blurred luminance (high-frequency grain), stored ÷2.
+- Shader : `fold = uv + up · (edge + climb · Depth / texel)` lands on the plateau past the wall's top edge, at matched texel density. `colour = lerp(colour, base(uv) · 2 · detail(fold), mask)`, with `mask = smoothstep(WALL_SLOPES)` of drop / edge × `Wall Fix`. The wall normal comes from the height field, tilt clamped at `MAX_WALL_SLOPE`. Fold, mask and normal follow the live `Depth` input. Cost : 3 extra texture samples.
+
+Photo figures, rendered before the `MAX_WALL_SLOPE` clamp. `Wall Fix` 0 on the left, 1 on the right. One stone close-up, depth 0.03 (top) and 0.06 (bottom) :
+
+![wall fix cobble close-up](img/wallfix_cobble_userframing.jpg)
+
+![wall fix cobble](img/wallfix_cobble.jpg)
+
+Brick keeps its dark joints :
+
+![wall fix brick](img/wallfix_brick.jpg)
+
+Stone wall is only partly clean : the large pit wall is fixed, but some small walls keep vertical structure and a few patches come out whitish and glossy.
+
+![wall fix stonewall](img/wallfix_stonewall.jpg)
+
+**On scanned sets it is not clean.** With 5 cm of scanned relief, rounded stone tops count as walls too : seen head-on, 33 % (cobble) and 28 % (stone wall) of pixels differ by more than 2/255 between `Wall Fix` 0 and 1. Cobble flanks get stone grain but come out paler and smoother than the tops, with a pale band on some lower flanks. Stone wall faces are cleaner but blurrier, and thin ledges keep streaks. There is no figure of this yet. See [Open work](#open-work).
+
+### Group inputs
+
+| Input | Meaning |
+|---|---|
+| Vector | Texture coordinates (same as the colour image node) |
+| Depth | Relief depth in world units |
+| UV Scale | Scale of the Mapping node feeding the image, if any |
+| Tile | 1 : relief wraps across UV borders. 0 : clip at the UV square |
+| Clip Margin | Inset of the clip rectangle, in UV units |
+| Steps, Refine Steps | Linear march steps and secant refinements (Low 8+3, Medium 16+2, High 32+3) |
+| Normal Strength, AO Strength | Shading controls |
+| Dither | Ray start jitter, 0 to disable |
+| Wall Fix | Re-texturing of steep walls, 0 to disable |
+| Floor Cut | Heights below it are transparent, 0 to disable |
+| Shadow Steps, Shadow Strength, Shadow Softness, Light Direction | Self-shadow, present when a light was picked (Low 4, Medium 6, High 8 steps) |
+
+Re-running the operator keeps tweaked inputs, except Depth, Tile, UV Scale and the step counts, which come from the panel and the Mapping node.
+
+## Comparisons
+
+### Pebble patch against two baselines
+
+Patch coverage against ground truth, 1920×1080. Coverage is the alpha of the patch alone, so it counts the outline **and** the gaps between pebbles. IoU is the coverage both have in common over the coverage either has.
+
+| | IoU | Edge error |
+|---|---|---|
+| EEVEE, Silhouette POM | 0.9868 | 0.19 px |
+| EEVEE, alpha mask | 0.6957 | 5.93 px |
+| EEVEE, entry cut | 0.6116 | 6.74 px |
+| Cycles, Silhouette POM | 0.9850 | 0.20 px |
+| Cycles, alpha mask | 0.6949 | 5.62 px |
+| Cycles, entry cut | 0.6101 | 6.40 px |
+
+- **Alpha mask** is what a plain parallax user can build today : the same masked height and maps, no floor cut, and the same mask (thresholded at 0.5) as alpha on the mesh. It keeps this add-on's self-shadowing, Wall Fix and AO, which favours it. Its error is the outline plus the missing gaps between pebbles.
+- **Entry cut** isolates the one idea : everything identical to Silhouette POM, except that the Floor Cut test reads the height where the ray enters the mesh instead of where it lands.
+
+![entry cut, POM, ground truth](img/gravel_isolated.jpg)
+
+![near edge, entry cut and POM](img/gravel_crop_near_entry.jpg)
+
+Entry cut scores below the alpha mask because it puts every hole in the wrong place, which counts twice : a missing hole and a false one. Wrongly opaque / wrongly transparent pixels, EEVEE : entry cut 80,312 / 88,269, alpha mask 133,098 / 15,027, Silhouette POM 2,453 / 2,258.
+
+Over the patch area, Silhouette POM differs from ground truth by 3.6/255 on average in EEVEE (5.7 % of pixels above 16/255) and 2.8/255 in Cycles (3.9 %).
+
+Cycles, same three versions :
+
+![pebble patch in Cycles](img/gravel_three_cycles.jpg)
+
+### Plain POM against Silhouette POM (photo figures)
+
+Close-ups of the outline of a sphere and a cylinder. Plain POM (no curvature term) keeps the smooth mesh outline; Silhouette POM cuts it where the relief does.
+
+![limb](img/limb_plain_vs_silhouette.jpg)
+
+Mismatched outline pixels per outline pixel against ground truth (Blender 5.3, EEVEE, Medium, three photo textures) :
+
+| Case | Silhouette POM | Plain POM |
+|---|---|---|
+| Sphere and cylinder limb close-ups | 1.4–2.9 px | 5.2–13.5 px |
+| Synthetic sphere, limb close-up | 2.4 px | 23.9 px |
+| Synthetic sphere at 0° / 45° / 80° | 0.6 / 0.9 / 0.8 px | 4.5 / 5.0 / 5.7 px |
+
+### Scanned sets against their own displacement
+
+`dev/maps_test.py` runs the operator on a Poly Haven set and compares with a dense mesh displaced by the set's scanned height. 4K sets, Medium, EEVEE, Blender 5.3 :
+
+| View | Outline error |
+|---|---|
+| Sphere limb | 2.2–2.6 px |
+| Cylinder limb | 0.9–1.1 px |
+| Plane at 45° | 0.04–0.07 px |
+| Plane edge at 80° | 0.5–1.7 px |
+
+Cycles is equal or slightly better. **16 steps are too few for about 5 cm of scanned relief at grazing angles** : stone wall edge at 80°, 1.72 / 0.76 / 0.45 px at 16 / 32 / 64 steps.
+
+### Against the reference shader (photo figure)
+
+The starting reference was the Blender Artists "Parallax shader with silhouette clipping" (Evandro Costa, after Binary and Zelouille). Its node graph is nine chained offset passes (`uv += (h·scale + bias)·view`) with alpha cut where the shifted UV leaves `[m, 1−m]`. There is no occlusion march, no refinement, no curvature and no shadow, and its other maps do not follow the parallax. Rebuilt in the harness (`--reference`) and rendered at a plane edge seen at 80° :
+
+![reference](img/reference_vs_spom.jpg)
+
+| Synthetic plane | Silhouette POM | Reference-style |
+|---|---|---|
+| Edge at 80°, outline error | 0.0 px | 21.6 px |
+| 80° view, colour MAE | 0.007 | 0.072 |
+
+(The reference panel above was rendered in Blender 4.4 during the first development round; the other two in 5.3.)
+
+### EEVEE against Cycles (photo figure)
+
+The same material, generated through the operator, in both engines :
+
+![eevee vs cycles](img/eevee_vs_cycles.jpg)
+
+Ground-truth metrics are the same within noise.
+
+### Dither at 1 and 16 samples (photo figure)
+
+![dither](img/dither_1_vs_16_samples.jpg)
+
+At one sample the ray jitter shows as dotted outlines on relief edges; at EEVEE's default 16 viewport samples it has converged.
+
+### Step and refinement split
+
+Mean error against a 256+4 reference, 16 AA samples :
+
+| Steps + refines | 8+1 | 8+3 | 12+3 | 16+2 | 32+3 |
+|---|---|---|---|---|---|
+| Mean error | 3.35 | 2.43 | 1.13 | 0.82 | 0.35 |
+
+## Verification
+
+`tests/pom_harness.py` builds materials through `module_pom.generate` (the operator's own path) and renders them next to ground truth : a densely subdivided mesh actually displaced by the same height map, with the same material at Depth 0. It writes PNGs and composites and prints silhouette IoU, outline error in pixels and colour MAE for a plane, a sphere and a cylinder at 0°, 45°, 80° plus limb and edge close-ups.
+
+```
+blender -b --factory-startup --python tests/pom_harness.py -- --out DIR --synthetic
+```
+
+Options : `--engine cycles`, `--quality`, `--depth`, `--shapes`, `--views`, `--flat` (plain POM), `--reference`, `--timing`, `--sun x,y,z`, `--relief-shadows off|on|flag`, `--ground GAP` (a ground plane to receive the cast shadow; alpha metrics mean nothing then). Give `--out` as an absolute path.
+
+`dev/maps_test.py` is the end-to-end test on a PBR set : operator through the panel, re-run idempotence (tweaked inputs kept, no extra nodes or images), two materials on one colour image, save → reopen, zip install and restart. `dev/detect_test.py` covers map detection. Commands are in `dev/README.md`.
+
+**Synthetic sign test.** A hemisphere bump, a pit and an "F" with a matching normal map. It proves the parallax direction, the height / normal sign agreement and the V flip : inverted or mirrored relief is the most likely bug and no metric on a texture catches it.
+
+![synthetic](img/synthetic_sign_test.jpg)
+
+Metrics are not enough on their own. Every change to the shader was also judged by opening the renders, at 100% crops for artefacts.
+
+Cases checked against ground truth : UVs rotated 90° (0.44 px), mirrored UV islands (0.43 px EEVEE, 0.30 px Cycles), a sphere rotated, translated and scaled non-uniformly (0.38 px whole view, 1.14 px at the limb), orthographic camera (0.78 px). Looked at and fine : triangulated mesh, flat shading, n-gon caps, Subdivision modifier, camera very close, cube.
+
+## Measurements
+
+Measured on an RTX 5050.
+
+- Shader compile on 5.3 : about 1.3–1.5 s, one shader for every quality. Changing `Steps` does not recompile.
+- Generate at 4K on scanned Poly Haven sets : about 13 s for the maps and 2.4 s for the material.
+- `.blend` with two 4K materials : 95 MB.
+- Pebble scene, 1920×1080, first render of each version, shader compile included. EEVEE, 256 samples : Silhouette POM 13.7 s, ground truth 18.2 s. Cycles, 128 samples and denoise : Silhouette POM 54.0 s, ground truth 27.9 s. An earlier Cycles run of this scene took far longer and the difference is unexplained, so treat the Cycles figures as provisional.
+- Per-sample render cost against step count : **not yet measured reliably**, see [Open work](#open-work).
+
+## Development setup
+
+- Never test against the real user scripts folder. Set `BLENDER_USER_SCRIPTS` to a temp directory and create its `addons` folder **before** starting Blender, otherwise it is not on `sys.path`.
+- Driving the operator headless : switch an area to `NODE_EDITOR`, set `space.node_tree` to the material tree, and call `bpy.ops.spom.generate()` inside `bpy.context.temp_override(window=, area=, region=, material=)`.
+- Wire nodes by socket name. Socket order changes between Blender versions (Vector Transform gained an input at index 0 in 5.x, which silently removed all parallax).
+- Generated images must be packed, or they come back blank after save and reopen. Blender's own `pack()` stores the float height as uncompressed EXR (15.7 MB); `module_pom._png` writes a 16-bit PNG instead (2.1 MB).
+- `bpy_prop_array` step slicing fails on Blender 5.0. `np.array(img.pixels)` takes about 10 s at 4K : use `foreach_get`.
+- Test sets : `python dev/fetch_polyhaven.py work/ph cobblestone_floor_04 rustic_stone_wall_02`. `work/` is git-ignored.
+
+Scripts under `dev/` are documented in `dev/README.md`.
+
+## Limits
+
+- POM writes no depth : intersections with other objects follow the mesh, not the relief. So does the cast shadow, unless `Relief Shadows` is on.
+- The relief can only cut into the silhouette, never extend it.
+- Back faces are discarded : a single-sided plane is invisible from behind.
+- A Mapping node's scale is used, its rotation is not.
+- Only the UV square is clipped, not island borders inside it. Flat faces meeting at a sharp edge (a cube) do not break the silhouette at that edge.
+- UV sphere poles pinch as the texture does; non-seamless textures show their tile seam.
+- Self-shadow darkens the base colour, so it also darkens ambient light slightly. Turning the shading normal away from the light instead was tried and was no closer to ground truth.
+- AO and the wall / no-wall decision are baked for the panel Depth. The `Depth` input rescales the relief, the wall fold and its fade, but not the AO.
+
+## Open work
+
+- **Patch mask.** `Floor Cut` is in the add-on, the mask that shapes a patch is not : the pebble scene lowers the height outside a mask in its own script.
+- **Relief shadows in EEVEE** : pale fringe past the terminator on curved meshes. Cost at 64 steps not measured. Tried on one scanned set only (cobble).
+- **Wall fix.** Not clean on scanned sets (see [Wall fix](#wall-fix)). On photo heights : faint smear on some lower cobble walls, dark specks in narrow crevices, whitish glossy patches on stone wall. Ideas not tried yet : clamp the detail ratio to about 0.5–1.5 or take its square root, cap the fold length on small stones.
+- **Per-sample cost.** Earlier offline EEVEE renders on 5.3 measured 40–60 ms per sample with or without the material, and 4 steps could not be told from 512, so the measurement did not isolate the shader. `dev/perf.py` is not written.
+- **Figures.** `dev/compare.py` only renders the wall-fix comparison. The photo figures are not reproducible from the repo and should be redone on scanned sets : limb close-ups, reference shader (its panel is a Blender 4.4 render), quality presets, EEVEE against Cycles, Wall Fix.
+- Not tested : normal-only sets at 4K, the viewport, macOS and Linux.
+- Mapping rotation, UV island border clipping, sharp-edge silhouettes.
+
+## Credits
+
+Scanned sets, models and HDRIs, all from [Poly Haven](https://polyhaven.com) (CC0) : Ganges River Pebbles, Aerial Beach 01, Dense Sand, Namaqualand Boulder 06, Spiaggia di Mondello, Cobblestone Floor 04, Rustic Stone Wall 02.
+
+Photo figures : Unsplash photos by Gareth David (cobblestone), Wolfgang Weiser (stone wall) and Bernard Hermant (brick wall), with height maps integrated from normal maps predicted from the photos by an earlier version of the pipeline.

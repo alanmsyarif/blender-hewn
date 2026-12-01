@@ -1,0 +1,861 @@
+import os
+import struct
+import zlib
+import bpy
+import numpy as np
+
+try:
+    from . import module_pbr_maps
+except ImportError:  # tests : the add-on folder is on sys.path
+    import module_pbr_maps
+
+
+# Panel quality -> group inputs (Steps, Refine Steps, Shadow Steps)
+QUALITY_PRESETS = {'LOW': (8, 3, 4), 'MEDIUM': (16, 2, 6), 'HIGH': (32, 3, 8)}
+# Lowest cosine used for the ray slope: bounds parallax travel at grazing angles
+MIN_COS = 0.05
+# Wall Fix fades in between these wall slopes (tangent of the wall angle)
+WALL_SLOPES = (0.2, 0.5)
+MAX_WALL_SLOPE = 2.5
+# Range (pixels) of the wall map's edge vectors (module_pbr_maps.WALL_RANGE)
+WALL_RANGE = 64
+NODE_NAME = 'Silhouette POM'
+# Object map nodes (module_contact) and the bisection steps of brackets that hold an object
+OBJECTS = 'SPOM Objects'
+OBJECT_REFINES = 6
+
+
+# ------------------------------------------------------------------------
+#    Mesh data : UV frame & curvature baked as corner attributes
+# ------------------------------------------------------------------------
+
+
+def _mesh_arrays(mesh):
+    """Triangle corners, corner vertex indices, vertex positions & corner UVs and normals."""
+    uv_layer = next((uv for uv in mesh.uv_layers if uv.active_render), None)
+    if uv_layer is None:
+        raise ValueError('Mesh has no UV map')
+    mesh.calc_loop_triangles()
+    tri_loops = np.empty(len(mesh.loop_triangles) * 3, np.int32)
+    mesh.loop_triangles.foreach_get('loops', tri_loops)
+    tri_loops = tri_loops.reshape(-1, 3)
+    n_loops = len(mesh.loops)
+    loop_vert = np.empty(n_loops, np.int32)
+    mesh.loops.foreach_get('vertex_index', loop_vert)
+    co = np.empty(len(mesh.vertices) * 3, np.float32)
+    mesh.vertices.foreach_get('co', co)
+    uv = np.empty(n_loops * 2, np.float32)
+    uv_layer.data.foreach_get('uv', uv)
+    nrm = np.empty(n_loops * 3, np.float32)
+    mesh.corner_normals.foreach_get('vector', nrm)
+    return tri_loops, loop_vert, co.reshape(-1, 3), uv.reshape(-1, 2), nrm.reshape(-1, 3)
+
+
+def texture_size(obj, color_node):
+    """Approximate world size of the image of 'color_node' on 'obj' : sqrt(mesh area / UV area),
+    divided by the scale of a Mapping node feeding the image node."""
+    tri_loops, loop_vert, co, uv, _ = _mesh_arrays(obj.data)
+    matrix = np.array(obj.matrix_world)
+    P = (co @ matrix[:3, :3].T)[loop_vert[tri_loops]]
+    UV = uv[tri_loops]
+    area = np.linalg.norm(np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]), axis=1).sum()
+    dUV1, dUV2 = UV[:, 1] - UV[:, 0], UV[:, 2] - UV[:, 0]
+    uv_area = np.abs(dUV1[:, 0] * dUV2[:, 1] - dUV1[:, 1] * dUV2[:, 0]).sum()
+    size = np.sqrt(area / max(uv_area, 1e-12))
+    source = upstream(color_node.inputs['Vector'])
+    if source is not None and source.node.bl_idname == 'ShaderNodeMapping':
+        size /= max(np.mean(np.abs(source.node.inputs['Scale'].default_value[:2])), 1e-6)
+    return size
+
+
+def bake_surface_attributes(mesh):
+    """Stores per corner, in object space : 'pom_dPdu', 'pom_dPdv' (position derivatives
+    w.r.t. the active render UV map) and 'pom_II' = (L, 2M, N), the second fundamental form
+    in UV coordinates (how fast the surface bends away below its tangent plane)."""
+    tri_loops, loop_vert, co, uv, nrm = _mesh_arrays(mesh)
+    # Per triangle : solve [du dv] @ [dX/du ; dX/dv] = dX along two edges, for X = P, N
+    P, N, UV = co[loop_vert[tri_loops]], nrm[tri_loops], uv[tri_loops]
+    dP, dN, dUV = P[:, 1:] - P[:, :1], N[:, 1:] - N[:, :1], UV[:, 1:] - UV[:, :1]
+    det = dUV[:, 0, 0] * dUV[:, 1, 1] - dUV[:, 0, 1] * dUV[:, 1, 0]
+    valid = np.abs(det) > 1e-12
+    dUV[~valid] = np.eye(2)
+    inv = np.linalg.inv(dUV)
+    Pu, Pv = np.swapaxes(inv @ dP, 0, 1)
+    Nu, Nv = np.swapaxes(inv @ dN, 0, 1)
+    II = np.stack([np.sum(Nu * Pu, 1), np.sum(Nu * Pv + Nv * Pu, 1), np.sum(Nv * Pv, 1)], 1)
+    values = np.concatenate([Pu, Pv, II], 1)
+    # Area weights, degenerate UV triangles ignored
+    weight = np.linalg.norm(np.cross(dP[:, 0], dP[:, 1]), axis=1) * valid
+
+    # Average to corners sharing vertex, UV, normal and UV orientation (respects UV seams, sharp
+    # edges & mirror seams, where mirrored islands share UVs but have opposite frames)
+    mirrored = np.zeros(len(loop_vert))
+    mirrored[tri_loops] = (det < 0)[:, None]
+    keys = np.column_stack([loop_vert, np.round(uv * 1e5), np.round(nrm * 1e3), mirrored]).astype(np.int64)
+    _, group = np.unique(keys, axis=0, return_inverse=True)
+    group = group.ravel()
+    acc = np.zeros((group.max() + 1, 9))
+    wsum = np.zeros(group.max() + 1)
+    tri_groups = group[tri_loops]
+    for k in range(3):
+        np.add.at(acc, tri_groups[:, k], values * weight[:, None])
+        np.add.at(wsum, tri_groups[:, k], weight)
+    corner_values = (acc / np.maximum(wsum, 1e-30)[:, None])[group].astype(np.float32)
+
+    for i, name in enumerate(('pom_dPdu', 'pom_dPdv', 'pom_II')):
+        attr = mesh.attributes.get(name)
+        if attr is not None and (attr.domain != 'CORNER' or attr.data_type != 'FLOAT_VECTOR'):
+            mesh.attributes.remove(attr)
+            attr = None
+        if attr is None:
+            attr = mesh.attributes.new(name, 'FLOAT_VECTOR', 'CORNER')
+        attr.data.foreach_set('vector', corner_values[:, 3 * i:3 * i + 3].ravel())
+    mesh.update()
+
+
+# ------------------------------------------------------------------------
+#    Images
+# ------------------------------------------------------------------------
+
+
+def _png(img):
+    """PNG file bytes of a H,W,C (C = 1 or 3, top row first) uint8 or uint16 array."""
+    rows = np.ascontiguousarray(img, img.dtype.newbyteorder('>')).view(np.uint8).reshape(img.shape[0], -1)
+    up = rows.copy()
+    up[1:] -= rows[:-1]  # 'Up' filter : smooth maps compress better
+
+    def chunk(tag, data):
+        return struct.pack('>I', len(data)) + tag + data + struct.pack('>I', zlib.crc32(tag + data))
+    header = struct.pack('>IIBBBBB', img.shape[1], img.shape[0], 8 * img.itemsize, {1: 0, 3: 2}[img.shape[2]], 0, 0, 0)
+    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', header) +
+            chunk(b'IDAT', zlib.compress(np.insert(up, 0, 2, axis=1).tobytes(), 1)) + chunk(b'IEND', b''))
+
+
+def new_image(name, np_img, is_float):
+    """Creates (or updates) a Non-Color image from a C,H,W or H,W array in [0,1], packed in the
+    .blend as a PNG (16 bit if 'is_float' : 6x smaller than the float EXR Blender would pack)."""
+    img = np.moveaxis(np_img[None] if np_img.ndim == 2 else np_img[:3], 0, -1)
+    dtype = np.uint16 if is_float else np.uint8
+    data = _png((np.clip(img, 0, 1) * np.iinfo(dtype).max + 0.5).astype(dtype))
+    bl_img = bpy.data.images.new(name, 1, 1)
+    bl_img.pack(data=data, data_len=len(data))
+    bl_img.filepath_raw = f'//{bpy.path.clean_name(name)}.png'  # where File > External Data > Unpack would write it
+    bl_img.source = 'FILE'
+    bl_img.colorspace_settings.name = 'Non-Color'
+    old = bpy.data.images.get(name)
+    if old is not None and old != bl_img:
+        # Re-run : replace the previous image everywhere
+        old.user_remap(bl_img)
+        bpy.data.images.remove(old)
+        bl_img.name = name
+    return bl_img
+
+
+# ------------------------------------------------------------------------
+#    Node groups
+# ------------------------------------------------------------------------
+
+
+class _Tree:
+    """Small helper to write node math as code. Values are linked if they are
+    sockets, otherwise set as default values. None leaves an input untouched."""
+
+    def __init__(self, node_tree):
+        self.nt = node_tree
+
+    def node(self, type, *inputs, **props):
+        n = self.nt.nodes.new(type)
+        count = len(self.nt.nodes)
+        n.location = (200 * (count // 8), -150 * (count % 8))
+        for name, value in props.items():
+            setattr(n, name, value)
+        for socket, value in zip(n.inputs, inputs):
+            self.set(socket, value)
+        return n
+
+    def set(self, socket, value):
+        if isinstance(value, bpy.types.NodeSocket):
+            self.nt.links.new(value, socket)
+        elif value is not None:
+            socket.default_value = value
+
+    def math(self, op, *inputs, clamp=False):
+        return self.node('ShaderNodeMath', *inputs, operation=op, use_clamp=clamp).outputs[0]
+
+    def vmath(self, op, *inputs):
+        n = self.node('ShaderNodeVectorMath', *inputs, operation=op)
+        return n.outputs['Value'] if op in ('DOT_PRODUCT', 'LENGTH') else n.outputs['Vector']
+
+    def scale(self, vector, factor):
+        n = self.node('ShaderNodeVectorMath', vector, operation='SCALE')
+        self.set(n.inputs['Scale'], factor)
+        return n.outputs['Vector']
+
+    def lerp(self, a, b, factor):
+        return self.math('MULTIPLY_ADD', self.math('SUBTRACT', b, a), factor, a)
+
+    def named(self, type, inputs, **props):
+        """Node with inputs set by socket name (socket order differs between Blender versions)."""
+        n = self.node(type, **props)
+        for name, value in inputs.items():
+            self.set(n.inputs[name], value)
+        return n
+
+    def tex(self, image, vector):
+        return self.named('ShaderNodeTexImage', {'Vector': vector}, image=image).outputs['Color']
+
+    def repeat(self, iterations, **items):
+        """Repeat zone with float 'items' (initial values). Returns the zone input outputs (the items
+        at the current iteration, and 'Iteration') and the zone output node: link each item's next
+        value to its input, read the final values from its outputs."""
+        zone_in, zone_out = self.node('GeometryNodeRepeatInput'), self.node('GeometryNodeRepeatOutput')
+        zone_in.pair_with_output(zone_out)
+        for name, value in items.items():
+            zone_out.repeat_items.new('FLOAT', name)
+            self.set(zone_in.inputs[name], value)
+        self.set(zone_in.inputs['Iterations'], iterations)
+        return zone_in.outputs, zone_out
+
+
+def _vlerp(t, a, b, factor):
+    return t.vmath('MULTIPLY_ADD', t.vmath('SUBTRACT', b, a), factor, a)
+
+
+def _new_group(name, inputs, outputs):
+    node_tree = bpy.data.node_groups.get(name)
+    if node_tree is None:
+        node_tree = bpy.data.node_groups.new(name, 'ShaderNodeTree')
+    node_tree.nodes.clear()
+    node_tree.interface.clear()
+    for socket_name, socket_type, *default in inputs:
+        socket = node_tree.interface.new_socket(socket_name, in_out='INPUT', socket_type='NodeSocket' + socket_type)
+        if default:
+            socket.default_value = default[0]
+    for socket_name, socket_type in outputs:
+        node_tree.interface.new_socket(socket_name, in_out='OUTPUT', socket_type='NodeSocket' + socket_type)
+    tree = _Tree(node_tree)
+    return tree, tree.node('NodeGroupInput').outputs, tree.node('NodeGroupOutput').inputs
+
+
+def _objects(t, ray, uv, below, below_prev=None):
+    """Object map (module_contact) at box coordinates uv, the ray 'below' = -(its height) there. The map holds per floor
+    texel the top (R) and bottom (G) of the objects inside the relief layer as heights (1 = floor surface) and where
+    they are (B = 1). Returns gated
+    signed distances (> 0: true; -1000 without a map): 'point' the ray is inside an object, 'top' inside an outline
+    and below its top, 'swept' (with 'below_prev', the ray at the previous step) the step went through an object; and
+    'present' (1 inside an outline)."""
+    # Closest: no mipmaps. Linear filtering in EEVEE picks a mip level from the screen derivatives of the march UV
+    # (jittered per pixel), which blurs the outline at grazing views (thin pole at 82 deg: IoU 0.86 vs 0.96)
+    node = t.named('ShaderNodeTexImage', {'Vector': uv}, extension='CLIP', interpolation='Closest')
+    node.label = OBJECTS
+    rgb = t.node('ShaderNodeSeparateColor', node.outputs['Color']).outputs
+    gate = lambda x: t.math('MULTIPLY_ADD', x, ray['ObjGate'], ray['ObjOff'])  # noqa: E731
+    edge = t.math('MULTIPLY_ADD', rgb['Blue'], 1000.0, -500.0)  # sharp, continuous outline at B = 0.5
+    under_top = t.math('MINIMUM', t.math('ADD', rgb['Red'], below), edge)
+    over_bottom = lambda b: t.math('MULTIPLY', t.math('ADD', rgb['Green'], b), -1.0)  # noqa: E731
+    out = dict(point=gate(t.math('MINIMUM', under_top, over_bottom(below))), top=gate(under_top),
+               present=t.math('MULTIPLY', t.math('GREATER_THAN', rgb['Blue'], 0.5), ray['ObjGate']))
+    if below_prev is not None:
+        out['swept'] = gate(t.math('MINIMUM', under_top, over_bottom(below_prev)))
+    return out
+
+
+def _obj_uv(t, ray, s):
+    return t.vmath('MULTIPLY_ADD', ray['ObjVel'], s, ray['ObjUV'])
+
+
+def _below(t, ray, s):
+    """Ray depth minus 1 (= -ray height) at ray fraction s."""
+    return t.math('MULTIPLY_ADD', t.math('MULTIPLY_ADD', ray['NB'], s, ray['A']), s, -1.0)
+
+
+def _ray_f(t, ray, s):
+    """Signed distance (in depth units) of the ray below the height field at ray fraction s.
+    Ray depth is r(s) = s * (A + NB * s) (quadratic : the surface bends away under the ray)."""
+    h = t.tex(ray['height'], t.vmath('MULTIPLY_ADD', ray['Vel'], s, ray['UV']))
+    return t.math('ADD', h, _below(t, ray, s))
+
+
+def _secant(t, state):
+    w = t.math('DIVIDE', state['FLo'], t.math('SUBTRACT', state['FLo'], state['FHi']), clamp=True)
+    return t.lerp(state['SLo'], state['SHi'], w)
+
+
+def _march(t, ray, steps, refines, jitter):
+    """Linear march keeping the bracket (SLo, FLo) .. (SHi, FHi) around the first hit, then secant
+    (regula falsi) refinement. Returns the final state outputs."""
+    state, zone = t.repeat(steps, Found=0.0, SLo=0.0, FLo=-1.0, SHi=0.0, FHi=0.0)
+    s = t.math('ADD', t.math('DIVIDE', t.math('ADD', state['Iteration'], 1.0), steps), jitter)
+    f = _ray_f(t, ray, s)
+    found = t.math('MAXIMUM', state['Found'], t.math('GREATER_THAN', f, 0.0))
+    t.set(zone.inputs['Found'], found)
+    t.set(zone.inputs['SLo'], t.lerp(s, state['SLo'], found))
+    t.set(zone.inputs['FLo'], t.lerp(f, state['FLo'], found))
+    t.set(zone.inputs['SHi'], t.lerp(s, state['SHi'], state['Found']))
+    t.set(zone.inputs['FHi'], t.lerp(f, state['FHi'], state['Found']))
+
+    state, zone = t.repeat(refines, **{k: zone.outputs[k] for k in ('Found', 'SLo', 'FLo', 'SHi', 'FHi')})
+    s = _secant(t, state)
+    f = _ray_f(t, ray, s)
+    hit = t.math('GREATER_THAN', f, 0.0)
+    t.set(zone.inputs['Found'], state['Found'])
+    t.set(zone.inputs['SLo'], t.lerp(s, state['SLo'], hit))
+    t.set(zone.inputs['FLo'], t.lerp(f, state['FLo'], hit))
+    t.set(zone.inputs['SHi'], t.lerp(state['SHi'], s, hit))
+    t.set(zone.inputs['FHi'], t.lerp(state['FHi'], f, hit))
+    return zone.outputs
+
+
+def _object_march(t, ray, steps, jitter):
+    """First object of the object map along the ray (same samples as the relief march). Two candidates, each refined by
+    bisection: A, the first step that went through an object (thin slabs, walls between two samples), bisected on
+    'inside an outline and below its top' then kept if the ray is inside the object there (a ray that entered the
+    outline below the object passes under it); B, the first sample inside an object, bisected on 'inside' (undercut
+    faces: the ray entered the outline below the object, then the object's underside came down to it). A first, else B.
+    Iterations are set by set_objects (0 without a map). Returns (hit 0/1, ray fraction, ray fraction where it first
+    is inside an outline (2: never))."""
+    state, zone = t.repeat(0, Found=0.0, SLo=0.0, SHi=0.0, PFound=0.0, PLo=0.0, PHi=0.0, In=0.0, SIn=2.0)
+    state['Iteration'].node.label = OBJECTS + ' March'
+    s = t.math('ADD', t.math('DIVIDE', t.math('ADD', state['Iteration'], 1.0), steps), jitter)
+    prev = t.math('SUBTRACT', s, t.math('DIVIDE', 1.0, steps))
+    obj = _objects(t, ray, _obj_uv(t, ray, s), _below(t, ray, s), _below(t, ray, prev))
+    for found, lo, hi, test in (('Found', 'SLo', 'SHi', obj['swept']), ('PFound', 'PLo', 'PHi', obj['point'])):
+        t.set(zone.inputs[found], t.math('MAXIMUM', state[found], t.math('GREATER_THAN', test, 0.0)))
+        t.set(zone.inputs[lo], t.lerp(prev, state[lo], state[found]))
+        t.set(zone.inputs[hi], t.lerp(s, state[hi], state[found]))
+    # First sample inside an outline (at any depth): shadow rays (see build_group)
+    t.set(zone.inputs['In'], t.math('MAXIMUM', state['In'], obj['present']))
+    t.set(zone.inputs['SIn'], t.lerp(state['SIn'], s, t.math('MULTIPLY', obj['present'], t.math('SUBTRACT', 1.0, state['In']))))
+    s_in = zone.outputs['SIn']
+
+    keys = ('Found', 'SLo', 'SHi', 'PFound', 'PLo', 'PHi')
+    state, zone = t.repeat(0, **{k: zone.outputs[k] for k in keys})
+    state['Iteration'].node.label = OBJECTS + ' Refine'
+    for k in ('Found', 'PFound'):
+        t.set(zone.inputs[k], state[k])
+    for lo, hi, test in (('SLo', 'SHi', 'top'), ('PLo', 'PHi', 'point')):
+        s = t.math('MULTIPLY', t.math('ADD', state[lo], state[hi]), 0.5)
+        up = t.math('GREATER_THAN', _objects(t, ray, _obj_uv(t, ray, s), _below(t, ray, s))[test], 0.0)
+        t.set(zone.inputs[lo], t.lerp(s, state[lo], up))
+        t.set(zone.inputs[hi], t.lerp(state[hi], s, up))
+
+    s = zone.outputs['SHi']
+    point = _objects(t, ray, _obj_uv(t, ray, s), _below(t, ray, s))['point']
+    hit_a = t.math('MULTIPLY', zone.outputs['Found'], t.math('GREATER_THAN', point, 0.0))
+    hit = t.math('MAXIMUM', hit_a, zone.outputs['PFound'])
+    return hit, t.lerp(zone.outputs['PHi'], s, hit_a), s_in
+
+
+def build_group(name, color_img, images, shadow, relief_shadows=False):
+    """Builds (or rebuilds) the POM node group 'name'. 'images' holds Blender images for 'height',
+    'normal' and optionally 'ao', 'roughness' & 'wall' (with 'base' & 'detail'). 'relief_shadows' : shadow
+    rays reaching a back face run the march too, seen from the front (see generate)."""
+    steps, refines, shadow_steps = QUALITY_PRESETS['MEDIUM']
+    inputs = [('Vector', 'Vector'), ('Depth', 'Float', 0.03), ('UV Scale', 'Vector', (1.0, 1.0, 1.0)),
+              ('Tile', 'Float', 0.0), ('Clip Margin', 'Float', 0.0), ('Steps', 'Int', steps),
+              ('Refine Steps', 'Int', refines), ('Normal Strength', 'Float', 1.0),
+              ('AO Strength', 'Float', 1.0), ('Dither', 'Float', 1.0), ('Wall Fix', 'Float', 1.0),
+              ('Floor Cut', 'Float', 0.0)]
+    if shadow:
+        inputs += [('Shadow Steps', 'Int', shadow_steps), ('Shadow Strength', 'Float', 1.0),
+                   ('Shadow Softness', 'Float', 0.2), ('Light Direction', 'Vector', (0.0, 0.0, 1.0))]
+    outputs = [('Base Color', 'Color'), ('Roughness', 'Float'), ('Specular', 'Float'),
+               ('Normal', 'Vector'), ('Alpha', 'Float')]
+    t, i, o = _new_group(name, inputs, outputs)
+    floor_cut = t.nt.interface.items_tree['Floor Cut']
+    floor_cut.min_value, floor_cut.max_value = 0.0, 1.0
+
+    # World space frame : UV derivatives (baked) & shading normal
+    geo = t.node('ShaderNodeNewGeometry').outputs
+    view, normal, back = geo['Incoming'], geo['Normal'], geo['Backfacing']
+    # Object map (module_contact) gate: object property 'spom_objects' of the floor, 1 with a map
+    obj_gate = t.node('ShaderNodeAttribute', attribute_type='OBJECT', attribute_name='spom_objects').outputs['Fac']
+    path = t.node('ShaderNodeLightPath').outputs
+    is_shadow = path['Is Shadow Ray']
+    # Back faces : incoming & normal flipped to the front, kept for shadow rays (they march the relief) with Relief
+    # Shadows. With an object map, for every ray but camera rays: Cycles shadow and bounce rays from the objects' sunk
+    # part hit the floor from below, and must meet the stones between them and the light / the scene above
+    under = t.math('MULTIPLY', t.math('SUBTRACT', 1.0, path['Is Camera Ray']), obj_gate)
+    flip = t.math('MAXIMUM', is_shadow, under) if relief_shadows else under
+    sign = t.math('MULTIPLY_ADD', back if relief_shadows else t.math('MULTIPLY', back, flip), -2.0, 1.0)
+    view, normal = t.scale(view, sign), t.scale(normal, sign)
+    back = t.math('MULTIPLY', back, t.math('SUBTRACT', 1.0, flip))
+    def attribute(attr_name):
+        return t.node('ShaderNodeAttribute', attribute_name=attr_name).outputs['Vector']
+    def to_world(vector):
+        return t.named('ShaderNodeVectorTransform', {'Vector': vector}, vector_type='VECTOR',
+                       convert_from='OBJECT', convert_to='WORLD').outputs['Vector']
+    tu_obj, tv_obj = attribute('pom_dPdu'), attribute('pom_dPdv')
+    tu, tv = to_world(tu_obj), to_world(tv_obj)
+    tv_x_n = t.vmath('CROSS_PRODUCT', tv, normal)
+    n_x_tu = t.vmath('CROSS_PRODUCT', normal, tu)
+    tu_x_tv = t.vmath('CROSS_PRODUCT', tu, tv)
+    inv_det = t.math('DIVIDE', 1.0, t.vmath('DOT_PRODUCT', tu, tv_x_n))
+
+    def decompose(vector):
+        """Coordinates of a world vector in the (dP/du, dP/dv, N) basis."""
+        v = t.scale(vector, inv_det)
+        return [t.vmath('DOT_PRODUCT', v, axis) for axis in (tv_x_n, n_x_tu, tu_x_tv)]
+
+    # View ray going into the surface : UV velocity (a, b) & depth rate c per world unit
+    a, b, c = decompose(t.scale(view, -1.0))
+    c = t.math('MAXIMUM', t.math('MULTIPLY', c, -1.0), MIN_COS)
+    vel = t.node('ShaderNodeCombineXYZ', a, b, 0.0).outputs[0]
+
+    # Normal curvature along the ray (world units) : q = (a², ab, b²).(L, 2M, N) * object scale
+    ab2 = t.node('ShaderNodeCombineXYZ', t.math('MULTIPLY', a, a), t.math('MULTIPLY', a, b),
+                 t.math('MULTIPLY', b, b)).outputs[0]
+    obj_scale = t.math('SQRT', t.math('DIVIDE', t.vmath('LENGTH', tu_x_tv),
+                                      t.vmath('LENGTH', t.vmath('CROSS_PRODUCT', tu_obj, tv_obj))))
+    q = t.math('MULTIPLY', t.vmath('DOT_PRODUCT', ab2, attribute('pom_II')), obj_scale)
+    q = t.math('MAXIMUM', q, 0.0)  # concave / saddle directions : plain POM
+
+    # Ray depth below the curved surface : d(t) = c t - q t² / 2. March until it reaches 'Depth',
+    # or until it exits back through the top (convex surface, near silhouettes) -> discard
+    depth = i['Depth']
+    disc = t.math('MULTIPLY_ADD', t.math('MULTIPLY', q, depth), -2.0, t.math('MULTIPLY', c, c))
+    reaches_bottom = t.math('GREATER_THAN', disc, 0.0)
+    t_bottom = t.math('DIVIDE', t.math('MULTIPLY', depth, 2.0), t.math('ADD', c, t.math('SQRT', disc)))
+    # Select with products, not a lerp : t_exit can be huge when q ~ 0 (inf - inf = NaN)
+    t_exit = t.math('MINIMUM', t.math('DIVIDE', t.math('MULTIPLY', c, 2.0), q), 1e4)
+    t_max = t.math('MULTIPLY_ADD', t_bottom, reaches_bottom,
+                   t.math('MULTIPLY', t_exit, t.math('SUBTRACT', 1.0, reaches_bottom)))
+    # Contact patch (module_contact): real displaced geometry, no march (its UV is the hit), always opaque
+    patch = t.node('ShaderNodeAttribute', attribute_type='OBJECT', attribute_name='spom_patch').outputs['Fac']
+    t_max = t.math('MULTIPLY', t_max, t.math('SUBTRACT', 1.0, patch))
+    # In ray fraction s = t / t_max, depth fraction r(s) = s (A + NB s)
+    A = t.math('DIVIDE', t.math('MULTIPLY', c, t_max), depth)
+    NB = t.math('DIVIDE', t.math('MULTIPLY', t.math('MULTIPLY', t_max, t_max), q),
+                t.math('MULTIPLY', depth, -2.0))
+    vel_mesh = t.scale(vel, t_max)
+    vel_tex = t.vmath('MULTIPLY', vel_mesh, i['UV Scale'])
+
+    # Object map in mesh UV, box (origin, size) set by set_objects: uv -> (uv - origin) / size
+    mesh_uv = t.node('ShaderNodeTexCoord').outputs['UV']
+    obj_map = t.node('ShaderNodeVectorMath', mesh_uv, operation='MULTIPLY_ADD')
+    obj_map.name = OBJECTS + ' Map'
+    obj_scale = t.node('ShaderNodeVectorMath', vel_mesh, operation='MULTIPLY')
+    obj_scale.name = OBJECTS + ' Scale'
+    ray = dict(height=images['height'], UV=i['Vector'], Vel=vel_tex, A=A, NB=NB, ObjUV=obj_map.outputs['Vector'],
+               ObjVel=obj_scale.outputs['Vector'], ObjGate=obj_gate,
+               ObjOff=t.math('MULTIPLY', t.math('SUBTRACT', obj_gate, 1.0), 1000.0))
+    # Per pixel random start (changes every render sample) : turns step banding into noise
+    noise = t.named('ShaderNodeTexWhiteNoise', {'Vector': t.scale(geo['Position'], 1e3)}, noise_dimensions='3D')
+    jitter = t.math('DIVIDE', t.math('MULTIPLY', noise.outputs['Value'], i['Dither']),
+                    t.math('MULTIPLY', i['Steps'], -1.0))
+    state = _march(t, ray, i['Steps'], i['Refine Steps'], jitter)
+    found = state['Found']
+    s = t.lerp(1.0, _secant(t, state), found)
+    uv = t.vmath('MULTIPLY_ADD', vel_tex, s, i['Vector'])
+    uv_mesh = t.vmath('MULTIPLY_ADD', vel_mesh, s, t.node('ShaderNodeTexCoord').outputs['UV'])
+
+    # Alpha : ray hit (or reached bottom), inside UV square (minus margin) unless tiling, front faces only.
+    # Floor Cut : hits below that height are transparent (the geometry under the relief shows)
+    centered = t.vmath('ABSOLUTE', t.vmath('SUBTRACT', uv_mesh, (0.5, 0.5, 0.0)))
+    centered = t.node('ShaderNodeSeparateXYZ', centered).outputs
+    inside = t.math('LESS_THAN', t.math('MAXIMUM', centered[0], centered[1]),
+                    t.math('SUBTRACT', 0.5, i['Clip Margin']))
+    alpha = t.math('MULTIPLY', t.math('MAXIMUM', found, reaches_bottom), t.lerp(inside, 1.0, i['Tile']))
+    alpha = t.math('MAXIMUM', alpha, patch)
+    hit_height = t.tex(images['height'], uv)
+    keep = t.math('SUBTRACT', 1.0, t.math('LESS_THAN', hit_height, i['Floor Cut']))
+    alpha = t.math('MULTIPLY', t.math('MULTIPLY', alpha, keep), t.math('SUBTRACT', 1.0, back))
+    # Object map: the ray met an object (high end of the final bracket inside one) -> transparent, the object's own
+    # sunk surface behind the floor shows; to shadow rays too (light reaches it between the stones)
+    obj_hit, s_obj, s_in = _object_march(t, ray, i['Steps'], jitter)
+    obj_first = t.math('MULTIPLY', obj_hit, t.math('LESS_THAN', s_obj, s))
+    alpha = t.math('MULTIPLY', alpha, t.math('SUBTRACT', 1.0, obj_first))
+    # Shadow rays: only the objects' sunk parts receive light through the floor (the floor shades itself at its surface
+    # with its own march), so the floor lets a light ray through once it reaches an object's outline before the stones,
+    # whatever its depth there: a thin 'ray meets the object' band would be lost in the shadow map's texels (EEVEE)
+    clear = t.math('SUBTRACT', 1.0, t.math('LESS_THAN', s_in, s))
+    # Floor around a contact patch (object property 'spom_contact'): transparent where the ray hits the relief inside
+    # the patch, and to shadow rays a bit further (the patch's own geometry casts and receives there). The mask is a
+    # distance field in mesh UV (0.5 at the patch margin), set by set_contact
+    cut_by = t.math('MULTIPLY', t.node('ShaderNodeAttribute', attribute_type='OBJECT',
+                                       attribute_name='spom_contact').outputs['Fac'], t.math('SUBTRACT', 1.0, patch))
+
+    def contact_mask(vector, suffix, threshold):
+        mapped = t.node('ShaderNodeVectorMath', vector, operation='MULTIPLY_ADD')
+        mapped.name = 'SPOM Contact Map' + suffix
+        mask = t.named('ShaderNodeTexImage', {'Vector': mapped.outputs['Vector']}, extension='CLIP')
+        mask.name = 'SPOM Contact' + suffix
+        return t.math('SUBTRACT', 1.0, t.math('MULTIPLY', cut_by, t.math('GREATER_THAN', mask.outputs['Color'], threshold)))
+    shadow_threshold = t.node('ShaderNodeValue')
+    shadow_threshold.name = 'SPOM Contact Threshold'
+    shadow_keep = contact_mask(t.node('ShaderNodeTexCoord').outputs['UV'], ' Shadow', shadow_threshold.outputs[0])
+    # Shadow rays (transparent shadows on): the relief casts (Relief Shadows) or the mesh does, minus the cut
+    shadow_alpha = t.math('MULTIPLY', t.math('MULTIPLY', alpha, shadow_keep) if relief_shadows else shadow_keep, clear)
+    t.set(o['Alpha'], t.lerp(t.math('MULTIPLY', alpha, contact_mask(uv_mesh, '', 0.5)), shadow_alpha,
+                             t.node('ShaderNodeLightPath').outputs['Is Shadow Ray']))
+
+    # Shading from the maps at the displaced UV
+    occlusion = 1.0
+    if 'ao' in images:
+        occlusion = t.lerp(1.0, t.tex(images['ao'], uv), i['AO Strength'])
+    t.set(o['Specular'], t.math('MULTIPLY', occlusion, 0.5))
+    if 'roughness' in images:
+        t.set(o['Roughness'], t.tex(images['roughness'], uv))
+    shading_normal = t.named('ShaderNodeNormalMap', {'Strength': i['Normal Strength'],
+                                                     'Color': t.tex(images['normal'], uv)}).outputs['Normal']
+    color = t.tex(color_img, uv)
+    hit_depth = t.math('MULTIPLY', s, t.math('MULTIPLY_ADD', NB, s, A))
+    hit_depth = t.lerp(hit_depth, t.math('SUBTRACT', 1.0, hit_height), patch)  # self-shadow as on the floor
+
+    if 'wall' in images:
+        # Steep walls cover a few photo texels, stretched into streaks. Fold the plateau over the
+        # wall's top edge : the grain comes from the plateau, as far beyond the edge as the hit is
+        # below it, the tone from the blurred photo at the hit (dark mortar stays dark)
+        wall = t.node('ShaderNodeSeparateXYZ', t.tex(images['wall'], uv)).outputs
+        to_edge = t.node('ShaderNodeCombineXYZ', t.math('MULTIPLY_ADD', wall[0], 2.0 * WALL_RANGE, -WALL_RANGE),
+                         t.math('MULTIPLY_ADD', wall[1], 2.0 * WALL_RANGE, -WALL_RANGE), 0.0).outputs[0]
+        length = t.vmath('LENGTH', to_edge)
+        edge = t.math('MAXIMUM', t.math('SUBTRACT', length, 1.0), 0.0)  # pixels to the edge
+        # One pixel uphill in texture space & in world space
+        up_tex = t.vmath('DIVIDE', t.scale(to_edge, t.math('DIVIDE', 1.0, t.math('MAXIMUM', length, 1e-3))),
+                         (*color_img.size, 1.0))
+        up_mesh = t.node('ShaderNodeSeparateXYZ', t.vmath('DIVIDE', up_tex, i['UV Scale'])).outputs
+        up_world = t.vmath('MULTIPLY_ADD', tu, up_mesh[0], t.scale(tv, up_mesh[1]))
+        texel = t.math('MAXIMUM', t.vmath('LENGTH', up_world), 1e-9)
+        # Pixels below the plateau (map, not the ray depth: the march's error would ripple the fold)
+        drop = t.math('DIVIDE', t.math('MULTIPLY', wall[2], depth), texel)
+        # Live slope (follows the Depth input) : only steep walls, not the bumps of the tops
+        slope = t.math('DIVIDE', drop, t.math('MAXIMUM', edge, 0.5))
+        mask = t.math('MULTIPLY', t.named('ShaderNodeMapRange', {'Value': slope, 'From Min': WALL_SLOPES[0],
+                                                                  'From Max': WALL_SLOPES[1]},
+                                          interpolation_type='SMOOTHSTEP').outputs['Result'], i['Wall Fix'])
+        fold = t.vmath('MULTIPLY_ADD', up_tex, t.math('ADD', edge, drop), uv)
+        fixed = t.scale(t.tex(images['base'], uv), t.math('MULTIPLY', t.tex(images['detail'], fold), 2.0))
+        color = _vlerp(t, color, fixed, mask)
+        # Height field normal (the photo's normal map is meaningless on walls), tilted at most
+        # MAX_WALL_SLOPE : EEVEE shades near horizontal bent normals with black blotches
+        tilt = t.math('MINIMUM', slope, MAX_WALL_SLOPE)
+        wall_normal = t.vmath('NORMALIZE', t.vmath('MULTIPLY_ADD', up_world,
+                                                   t.math('DIVIDE', tilt, t.math('MULTIPLY', texel, -1.0)), normal))
+        shading_normal = t.vmath('NORMALIZE', _vlerp(t, shading_normal, wall_normal, mask))
+
+    if shadow:
+        # Soft self-shadow : march from the hit point towards the light up to the top surface
+        light = t.vmath('NORMALIZE', i['Light Direction'])
+        la, lb, lc = decompose(light)
+        travel = t.math('DIVIDE', t.math('MULTIPLY', hit_depth, depth), t.math('MAXIMUM', lc, MIN_COS))
+        light_mesh = t.scale(t.node('ShaderNodeCombineXYZ', la, lb, 0.0).outputs[0], travel)
+        light_vel = t.vmath('MULTIPLY', light_mesh, i['UV Scale'])
+        # Sample at fraction f of the way up, occlusion weighted by g = 1 - f (near occluders: harder). Objects in the
+        # relief layer (object map) are not occluders here: their cast shadow (EEVEE / Cycles) already removes the
+        # light, and this darkening scales the base colour, so it would remove the sky light too (black where true
+        # displacement is dim; measured worse against it)
+        state, zone = t.repeat(i['Shadow Steps'], Occ=0.0)
+        f = t.math('DIVIDE', t.math('ADD', state['Iteration'], 1.0), t.math('ADD', i['Shadow Steps'], 1.0))
+        g = t.math('SUBTRACT', 1.0, f)
+        h = t.tex(images['height'], t.vmath('MULTIPLY_ADD', light_vel, f, uv))
+        below = t.math('MULTIPLY_ADD', hit_depth, g, -1.0)
+        occ = t.math('MULTIPLY', t.math('ADD', h, below), g)
+        t.set(zone.inputs['Occ'], t.math('MAXIMUM', state['Occ'], occ))
+        darkening = t.math('MULTIPLY', t.math('DIVIDE', zone.outputs['Occ'], i['Shadow Softness'], clamp=True),
+                           i['Shadow Strength'])
+        occlusion = t.math('MULTIPLY', occlusion, t.math('SUBTRACT', 1.0, darkening))
+    t.set(o['Normal'], shading_normal)
+    t.set(o['Base Color'], t.scale(color, occlusion))
+    set_contact(t.nt, images.get('contact'))
+    set_objects(t.nt, images.get('objects'))
+    return t.nt
+
+
+def set_objects(group, image):
+    """Object map of the group (module_contact), None: none. The image holds its UV box (origin, size)."""
+    box = tuple(image['spom_box']) if image is not None else (0.0, 0.0, 1.0, 1.0)
+    for node in group.nodes:
+        if node.label == OBJECTS:
+            node.image = image
+        elif node.label == OBJECTS + ' Refine':
+            node.inputs['Iterations'].default_value = OBJECT_REFINES if image is not None else 0
+        elif node.label == OBJECTS + ' March':  # as many steps as the relief march
+            steps = next(n for n in group.nodes if n.bl_idname == 'NodeGroupInput').outputs['Steps']
+            if image is None:
+                for link in node.inputs['Iterations'].links:
+                    group.links.remove(link)
+                node.inputs['Iterations'].default_value = 0
+            elif not node.inputs['Iterations'].is_linked:
+                group.links.new(steps, node.inputs['Iterations'])
+        elif node.name.startswith(OBJECTS + ' Scale'):
+            node.inputs[1].default_value = (1 / box[2], 1 / box[3], 0.0)
+        elif node.name == OBJECTS + ' Map':
+            node.inputs[1].default_value = (1 / box[2], 1 / box[3], 0.0)
+            node.inputs[2].default_value = (-box[0] / box[2], -box[1] / box[3], 0.0)
+
+
+def set_contact(group, image):
+    """Contact mask of the group (module_contact), None: no cut. The image holds its UV box (origin, size) and
+    the shadow threshold."""
+    box = tuple(image['spom_box']) if image is not None else (0.0, 0.0, 1.0, 1.0)
+    for suffix in ('', ' Shadow'):
+        group.nodes['SPOM Contact' + suffix].image = image
+        mapped = group.nodes['SPOM Contact Map' + suffix]
+        mapped.inputs[1].default_value = (1 / box[2], 1 / box[3], 0.0)
+        mapped.inputs[2].default_value = (-box[0] / box[2], -box[1] / box[3], 0.0)
+    group.nodes['SPOM Contact Threshold'].outputs[0].default_value = image['spom_shadow'] if image is not None else 0.5
+
+
+# ------------------------------------------------------------------------
+#    Existing maps of the material
+# ------------------------------------------------------------------------
+
+
+def upstream(socket):
+    """Output socket linked into 'socket' (through reroutes), or None."""
+    while socket.is_linked:
+        link = socket.links[0]
+        if link.from_node.bl_idname != 'NodeReroute':
+            return link.from_socket
+        socket = link.from_node.inputs[0]
+    return None
+
+
+def _image(socket):
+    """(image, channel) feeding 'socket' : an Image Texture (channel None) or one channel of it through a
+    Separate Color node (channel 0..2), else None."""
+    out = upstream(socket)
+    if out is None:
+        return None
+    node, channel = out.node, None
+    if node.bl_idname == 'ShaderNodeSeparateColor' and node.mode == 'RGB':
+        channel = ('Red', 'Green', 'Blue').index(out.name)
+        out = upstream(node.inputs['Color'])
+        node = out.node if out else None
+    if node is not None and node.bl_idname == 'ShaderNodeTexImage' and node.image is not None:
+        return node.image, channel
+    return None
+
+
+def find_bsdf(color_node, pom=None):
+    """Principled BSDF whose Base Color the colour node (through any nodes) or the POM group feeds, or None."""
+    todo, seen = [color_node] + ([pom] if pom else []), set()
+    while todo:
+        for out in todo.pop().outputs:
+            for link in out.links:
+                node = link.to_node
+                if node.bl_idname == 'ShaderNodeBsdfPrincipled' and link.to_socket.name == 'Base Color':
+                    return node
+                if node.name not in seen:
+                    seen.add(node.name)
+                    todo.append(node)
+    return None
+
+
+def find_maps(material, color_node):
+    """Existing maps around the colour image node : ({role: (image, channel)}, displacement node, notes) for the
+    roles 'height', 'normal', 'roughness' & 'ao' (channel None = whole image, else 0..2 of a packed map). Looked
+    for in : the Principled BSDF's inputs and a Displacement node, the record of a previous run (the BSDF's inputs
+    then come from the group), files next to the colour image named like it (loaded as Non-Color)."""
+    nt = material.node_tree
+    pom = nt.nodes.get(NODE_NAME)
+    found, notes = {}, []
+
+    def add(role, source, how):
+        if source is not None and role not in found:
+            found[role] = source
+            notes.append(f'{role} = {source[0].name}{"" if source[1] is None else " " + "RGB"[source[1]]} ({how})')
+
+    disp = None
+    for node in nt.nodes:
+        if node.bl_idname == 'ShaderNodeDisplacement' and _image(node.inputs['Height']):
+            if disp is None or node.outputs['Displacement'].is_linked:
+                disp = node
+    if disp is not None:
+        add('height', _image(disp.inputs['Height']), 'Displacement node')
+
+    bsdf = find_bsdf(color_node, pom)
+    if bsdf is not None:
+        add('roughness', _image(bsdf.inputs['Roughness']), 'linked')
+        source = upstream(bsdf.inputs['Roughness'])
+        if 'roughness' not in found and source is not None and source.node != pom:
+            notes.append(f'roughness : linked through {source.node.name}, left as it is (not parallax shifted)')
+        out = upstream(bsdf.inputs['Normal'])
+        while out is not None and out.node.bl_idname == 'ShaderNodeBump':
+            add('height', _image(out.node.inputs['Height']), 'Bump node')
+            out = upstream(out.node.inputs['Normal'])
+        if out is not None and out.node.bl_idname == 'ShaderNodeNormalMap':
+            add('normal', _image(out.node.inputs['Color']), 'linked')
+        # Base colour chain : AO multiplied in is used, other nodes are bypassed (the group feeds the BSDF)
+        todo = [upstream(bsdf.inputs['Base Color'])]
+        while todo:
+            out = todo.pop()
+            if out is None or out.node in (color_node, pom):
+                continue
+            node = out.node
+            multiply = node.bl_idname == 'ShaderNodeMix' and node.blend_type == 'MULTIPLY'
+            for socket in node.inputs:
+                image = _image(socket) if multiply else None
+                if image is not None and image[0] != color_node.image:
+                    add('ao', image, f'multiplied by {node.name}')
+                elif socket.is_linked:
+                    todo.append(upstream(socket))
+            if not multiply:
+                notes.append(f'base color : {node.name} bypassed')
+    # ARM / ORM packed map : AO in red
+    rough = found.get('roughness')
+    if rough is not None and rough[1] == 1 and module_pbr_maps.map_role(rough[0].filepath or rough[0].name)[0] == 'arm':
+        add('ao', (rough[0], 0), 'red of the ARM map')
+
+    if pom is not None:
+        for role, record in pom.get('spom_maps', {}).items():
+            image = bpy.data.images.get(record['image'])
+            if image is not None:
+                add(role, (image, None if record['channel'] < 0 else record['channel']), 'as in the last run')
+
+    path = bpy.path.abspath(color_node.image.filepath) if color_node.image.source == 'FILE' else ''
+    if os.path.isfile(path):
+        folder = os.path.dirname(path)
+        siblings = module_pbr_maps.sibling_maps(os.path.basename(path), os.listdir(folder))
+        for role, (name, _) in sorted(siblings.items(), key=lambda item: item[0] == 'arm'):  # own files first
+            for role, channel in ((('ao', 0), ('roughness', 1)) if role == 'arm' else ((role, None),)):
+                if role not in found:
+                    image = bpy.data.images.load(os.path.join(folder, name), check_existing=True)
+                    image.colorspace_settings.name = 'Non-Color'
+                    add(role, (image, channel), 'file name')
+    return found, disp, notes
+
+
+def read_image(image, channel=None, shape=None):
+    """Data values of 'image' (top row first, float32) : H,W of 'channel' or C,H,W RGB if None, whatever its colour
+    space (read from a Non-Color copy if needed), resized to 'shape' (H,W) if given."""
+    img = image
+    if image.colorspace_settings.name != 'Non-Color' or (shape is not None and tuple(image.size)[::-1] != tuple(shape)):
+        img = image.copy()
+        img.colorspace_settings.name = 'Non-Color'
+        if shape is not None:
+            img.scale(shape[1], shape[0])
+    width, height, channels = img.size[0], img.size[1], img.channels
+    pixels = np.empty(width * height * channels, np.float32)
+    img.pixels.foreach_get(pixels)
+    if img is not image:
+        bpy.data.images.remove(img)
+    pixels = pixels.reshape(height, width, channels)[::-1]
+    if channel is not None:
+        return pixels[..., min(channel, channels - 1)].copy()
+    return np.ascontiguousarray(np.moveaxis(pixels[..., [0, min(1, channels - 1), min(2, channels - 1)]], -1, 0))
+
+
+# ------------------------------------------------------------------------
+#    Material setup
+# ------------------------------------------------------------------------
+
+
+def _set_light_drivers(node, light, obj):
+    """Light Direction (world, towards the light) follows the light object."""
+    socket = node.inputs['Light Direction']
+    for k in range(3):
+        driver = socket.driver_add('default_value', k).driver
+        driver.type = 'SCRIPTED'
+        if light.data.type == 'SUN':
+            # Sun shines along its local -Z : direction to the light is its world Z axis
+            var = driver.variables.new()
+            var.name, var.type = 'z', 'SINGLE_PROP'
+            var.targets[0].id = light
+            var.targets[0].data_path = f'matrix_world[2][{k}]'  # RNA matrices are column major
+            driver.expression = 'z'
+        else:
+            # Positional lights : direction from the object origin (approximation)
+            for var_name, target in (('light', light), ('obj', obj)):
+                var = driver.variables.new()
+                var.name, var.type = var_name, 'TRANSFORMS'
+                var.targets[0].id = target
+                var.targets[0].transform_type = 'LOC_' + 'XYZ'[k]
+                var.targets[0].transform_space = 'WORLD_SPACE'
+            driver.expression = 'light - obj'
+
+
+def generate(obj, material, color_node, maps, depth=0.03, quality='MEDIUM', tile=False, light=None,
+             relief_shadows=False):
+    """Creates the map images, bakes 'obj' surface attributes and wires a POM node group between
+    'color_node' and the Principled BSDF of 'material'. 'maps' : dict of numpy arrays (C,H,W or H,W)
+    with 'height' (1 = top surface) & 'normal', optionally 'ao', 'roughness', 'wall', 'base' & 'detail'.
+    'relief_shadows' : the relief casts the shadows (marched along the light) instead of the mesh."""
+    node_tree = material.node_tree
+    nodes, links = node_tree.nodes, node_tree.links
+    pom = nodes.get(NODE_NAME)
+    tweaked = {s.name: s.default_value[:] if s.type == 'VECTOR' else s.default_value
+               for s in pom.inputs if hasattr(s, 'default_value')} if pom else {}
+
+    # Principled BSDF the color image was connected to (or the one already wired), else new one.
+    # Looked up first : rebuilding the group below drops the links of its outputs
+    bsdf = find_bsdf(color_node, pom)
+
+    # Images per material (as the group) : two materials using the same photo keep their own maps.
+    # Blender images in 'maps' (the user's own maps) are used as they are
+    images = {key: maps[key] if isinstance(maps[key], bpy.types.Image) else
+              new_image(f'{material.name}_pom_{key}', maps[key], is_float=(key == 'height'))
+              for key in ('height', 'normal', 'ao', 'roughness', 'wall', 'base', 'detail') if key in maps}
+    if 'base' in images:
+        images['base'].colorspace_settings.name = color_node.image.colorspace_settings.name
+    contact = bpy.data.images.get(f'{material.name}_pom_contact')  # contact patch (module_contact) kept on re-run
+    if contact is not None:
+        images['contact'] = contact
+    objects = bpy.data.images.get(f'{material.name}_pom_objects')  # object map (module_contact) kept on re-run
+    if objects is not None:
+        images['objects'] = objects
+    bake_surface_attributes(obj.data)
+    # One group per material : rebuilding a group drops the output links of all its users
+    group = build_group(f'{NODE_NAME} {material.name}', color_node.image, images, shadow=light is not None,
+                        relief_shadows=relief_shadows)
+
+    if node_tree.animation_data is not None:
+        for fcurve in list(node_tree.animation_data.drivers):
+            if fcurve.data_path.startswith(f'nodes["{NODE_NAME}"]'):
+                node_tree.animation_data.drivers.remove(fcurve)
+    if pom is None:
+        pom = nodes.new('ShaderNodeGroup')
+        pom.name = pom.label = NODE_NAME
+        pom.location = (color_node.location[0] + color_node.width * 1.3, color_node.location[1])
+        pom.width = 220
+    pom.node_tree = group
+    # Re-run keeps the inputs the user tweaked (rebuilt sockets would otherwise read 0)
+    for item in group.interface.items_tree:
+        if item.in_out == 'INPUT' and hasattr(item, 'default_value'):
+            pom.inputs[item.name].default_value = tweaked.get(item.name, item.default_value)
+    pom.inputs['Depth'].default_value = depth
+    for name, value in zip(('Steps', 'Refine Steps', 'Shadow Steps'), QUALITY_PRESETS[quality]):
+        if name in pom.inputs:
+            pom.inputs[name].default_value = value
+    pom.inputs['Tile'].default_value = float(tile)
+
+    # Same texture coordinates as the color image (e.g. from a Mapping node, whose scale is used)
+    pom.inputs['UV Scale'].default_value = (1.0, 1.0, 1.0)
+    source = upstream(color_node.inputs['Vector'])
+    if source is not None:
+        if source.node.bl_idname == 'ShaderNodeMapping' and not source.node.inputs['Scale'].is_linked:
+            pom.inputs['UV Scale'].default_value = source.node.inputs['Scale'].default_value
+    else:
+        uv_node = nodes.get(NODE_NAME + ' UV') or nodes.new('ShaderNodeTexCoord')
+        uv_node.name = uv_node.label = NODE_NAME + ' UV'
+        uv_node.location = (color_node.location[0] - 200, color_node.location[1])
+        source = uv_node.outputs['UV']
+    links.new(source, pom.inputs['Vector'])
+
+    if bsdf is None:
+        bsdf = nodes.new('ShaderNodeBsdfPrincipled')
+        bsdf.location = (pom.location[0] + 300, pom.location[1])
+        output = next((n for n in nodes if n.bl_idname == 'ShaderNodeOutputMaterial'), None)
+        if output is None:
+            output = nodes.new('ShaderNodeOutputMaterial')
+            output.location = (bsdf.location[0] + 300, bsdf.location[1])
+        links.new(bsdf.outputs['BSDF'], output.inputs['Surface'])
+    wiring = [('Base Color', 'Base Color'), ('Specular', 'Specular IOR Level'), ('Normal', 'Normal'),
+              ('Alpha', 'Alpha')]
+    if 'roughness' in images:
+        wiring.append(('Roughness', 'Roughness'))
+    for from_name, to_name in wiring:
+        links.new(pom.outputs[from_name], bsdf.inputs[to_name])
+
+    if light is not None:
+        _set_light_drivers(pom, light, obj)
+
+    # Binary alpha : dithered (no sorting) in EEVEE. Transparent shadows (EEVEE shadow maps and Cycles
+    # shadow rays, 5.3) march the relief from the light : cast shadow outlines match true displacement, but
+    # EEVEE then lights a pale fringe on the dark side near the terminator. Off : opaque mesh shadows (a contact patch
+    # turns them on: the floor must let the light through to it, elsewhere its shadow alpha stays 1)
+    material.surface_render_method = 'DITHERED'
+    material.use_transparent_shadow = relief_shadows or contact is not None or objects is not None
+    pom['spom_relief_shadows'] = relief_shadows
+    return pom

@@ -1,0 +1,87 @@
+# Development scripts
+
+Run Blender scripts from the repo root. Never point them at your real Blender user folder: use a temp one.
+
+**Temp user scripts dir** (needed by `maps_test.py` / `detect_test.py`, which install the add-on there):
+
+    mkdir -p TMP/addons        # create 'addons' BEFORE starting Blender, or it is not on sys.path
+    export BLENDER_USER_SCRIPTS=TMP
+
+**Test sets**: Poly Haven CC0 maps (diff, disp, nor_gl, nor_dx, rough, ao, arm) into the git-ignored `work/`:
+
+    python dev/fetch_polyhaven.py work/ph cobblestone_floor_04 rustic_stone_wall_02 [--res 4k]
+
+**Checks**
+
+    python module_pbr_maps.py                                                    # self-check, no Blender
+    blender -b --factory-startup --python tests/pom_harness.py -- --out OUT --synthetic   # POM vs displaced ground truth
+        [--relief-shadows on --ground 0 --views v45,wide --sun=-0.8,0.15,0.55]   # cast shadows on a ground plane (no alpha metrics then)
+    blender -b --factory-startup --python dev/detect_test.py -- --set work/ph/cobblestone_floor_04 --work OUT   # map detection
+    blender -b --factory-startup --python dev/maps_test.py -- --color work/ph/cobblestone_floor_04/cobblestone_floor_04_diff_4k.jpg \
+        --out OUT --scale 0.06 [--setup color] [--engine cycles] [--shapes plane,sphere,cylinder] [--views v45,limb] \
+        [--disp 8BIT_COPY --gt-disp 16BIT_ORIGINAL] [--normal NOR_DX] [--raw-height] [--wallfix] [--check-mute] [--save FILE]
+
+**Mesh refresh** (floor with POM, an edge extruded into a wall and unwrapped in Edit mode: leaving Edit mode must re-bake
+the `pom_*` attributes; renders `wall_stale.png` / `wall_refreshed.png`; checks that moving a light or object does not
+re-bake):
+
+    blender -b --factory-startup --python dev/refresh_test.py -- --set work/ph/cobblestone_floor_04 --out ABS_OUT
+
+**Contact auto update** (object scaled / Depth raised after the contact: the handler notices, the timer rebuilds; a
+light move does not; object map: an animated object is re-baked on every frame change, and on every frame of a Render
+Animation (from the render depsgraph); renders before / stale / rebuilt):
+
+    blender -b --factory-startup --python dev/contact_auto_test.py -- --set work/ph/cobblestone_floor_04 --out ABS_OUT [--method map|patch]
+
+**Contact** (objects on the floor: POM only | Patch | Object Map | ref = patch over the whole floor | ground truth = the
+floor as a dense mesh displaced by the material's height image; object masks (floor = holdout) give IoU / edge px vs
+ground truth and a 'which object did the camera ray hit' error map (red: object only in the variant, blue: only in the
+ground truth); EEVEE or Cycles; `--check` adds the functional checks of both methods: patch height vs the image sampled
+in numpy, Depth driver, re-run / move / Generate re-run / remove / save -> reopen; `--perf` times POM only vs patch vs
+map). Scenes: `flat` (cylinder + sphere), `curved` (post on a sphere floor), `pole` (12 mm pole), `suzanne` (the user's
+case: 8 m floor, Mapping 4, subdivided Suzanne partly buried, low camera; `--depth 0.09` / `0.176`), `gravel` (tilted
+box pushed into ganges_river_pebbles):
+
+    blender -b --factory-startup --python dev/contact_test.py -- --set work/ph/cobblestone_floor_04 --out ABS_OUT         [--scenes flat,curved,pole,suzanne,gravel] [--views v45,v70,v82] [--engine cycles] [--methods patch,map]         [--depth 0.09] [--no-ref] [--check] [--perf --views v70 --samples 64]
+
+**Contact on the 2020 Pixel Depth Offset sample** (patch D9198's `pom-sample.blend`, Camera-1: a cube sitting in gravel on
+a bumpy floor; floor raised 12 mm for its Midlevel 0.7; POM only | object map | patch | true displacement, crops on the
+cube's base with error maps):
+
+    blender -b --factory-startup --python dev/contact_sample.py -- --blend work/pom-sample.blend --out ABS_OUT [--engine cycles]
+
+`maps_test.py`: `--setup linked` (default) wires colour, roughness, normal (Normal Map) and height (Displacement node, Scale
+`--scale`, as the Poly Haven add-on does: 0.06 cobblestone_floor_04, 0.08 rustic_stone_wall_02); `--setup color` wires only
+the colour and lets the operator find the maps by file name. Ground truth = dense mesh displaced by the scanned height. On the
+first shape it also checks the panel, re-run idempotence, two materials on one colour image, save -> reopen in a fresh
+Blender, and the add-on disabling. See its docstring.
+
+**Zip install** (as a user, no dependency step): `--zip` builds the add-on zip (root modules, LICENSE, readme) if missing and
+installs it through Preferences; run again with `--installed` in a new Blender on the same TMP to check after a restart:
+
+    blender -b --factory-startup --python dev/maps_test.py -- --zip OUT/SilhouettePOM.zip --color COLOR --out OUT --shapes plane --views v45
+    blender -b --factory-startup --python dev/maps_test.py -- --installed --color COLOR --out OUT --shapes plane --views v45
+
+**Comparisons** (WIP: only the Wall Fix section exists; MAPS holds `<case>_normal.png`, an OpenGL normal map of each photo,
+formerly written by the removed `cli.py`)
+
+    blender -b --factory-startup --python dev/compare.py -- --maps MAPS --out OUT --case cobble=COBBLE.jpg \
+        --case stonewall=STONEWALL.jpg:invert --case brick=BRICK.jpg --only wallfix
+    blender -b --factory-startup --python dev/wf_debug.py -- MAPS cobble COBBLE.jpg 0 0.03 70 0.5 0.12,-0.05 0.3,-0.7,0.5 OUT --debug fold
+
+Test photos used before the PBR sets (not in the repo): Unsplash 1585750629540-b9d37137562a (cobble), 1763633856253-e7f6a9cbd16c
+(stonewall, needs invert), 1518714049508-96a3054cdaef (brick).
+
+`perf.py` (Task 4 shader timing) is not written yet.
+
+**User guide figures** (`docs/img/guide_*`): UI screenshots need a Blender window (no `-b`; covers the screen ~1.5 min,
+open every PNG, frames can come out stale, re-run), before / after renders are headless:
+
+    BLENDER_USER_SCRIPTS=TMP blender --gpu-backend vulkan --factory-startup -p 0 0 1920 1080 --python dev/guide_shots.py --         --set work/ph/cobblestone_floor_04 --out ABS_SHOTS
+    BLENDER_USER_SCRIPTS=TMP blender -b --factory-startup --python dev/guide_renders.py -- --set work/ph/cobblestone_floor_04 --out RENDERS
+    python dev/guide_figures.py ABS_SHOTS RENDERS
+
+**Polygon comparison** (product page figure: POM | displacement on the same mesh | displacement on a dense mesh, wireframes below; prints triangle counts)
+
+    python dev/fetch_polyhaven.py work/ph cobblestone_floor_04
+    blender -b --factory-startup --python dev/polygons.py -- --set work/ph/cobblestone_floor_04 --out work/polygons \n        --hdri HDRI.hdr      # optional: HDRI lighting (the figure uses Poly Haven autumn_field_puresky, 1k)
