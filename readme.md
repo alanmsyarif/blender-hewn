@@ -6,7 +6,7 @@ A Blender 5 add-on that turns the PBR texture set you already have into relief w
 
 <sub>EEVEE, Blender 5.3. Top: Poly Haven `cobblestone_floor_04` on a UV sphere, 5 cm relief, 32 steps. Bottom: Poly Haven `ganges_river_pebbles`, 10 cm relief, 16 steps, Contact with the default Object Map. Right column: the same material on a dense mesh truly displaced by the same height map. Bottom left is Silhouette POM with Contact off: there it meets the object like any parallax shader, on the flat mesh.</sub>
 
-**[Download v0.2.0](https://github.com/alanmsyarif/blender-silhouette-pom/releases/tag/v0.2.0)** · [User guide](docs/user-guide.md) · [How it works and how it is measured](docs/development.md)
+**[Download v0.2.1](https://github.com/alanmsyarif/blender-silhouette-pom/releases/tag/v0.2.1)** · [User guide](docs/user-guide.md) · [How it works and how it is measured](docs/development.md)
 
 Blender 5.0 or newer, EEVEE and Cycles. Tested on Blender 5.0 and 5.3, Windows.
 
@@ -14,7 +14,7 @@ Blender 5.0 or newer, EEVEE and Cycles. Tested on Blender 5.0 and 5.3, Windows.
 
 **Install**
 
-1. Download `SilhouettePOM-v0.2.0.zip` from [Releases](https://github.com/alanmsyarif/blender-silhouette-pom/releases). Do not unzip it.
+1. Download `SilhouettePOM-v0.2.1.zip` from [Releases](https://github.com/alanmsyarif/blender-silhouette-pom/releases). Do not unzip it.
 2. **Edit > Preferences > Add-ons**, drop-down arrow at the top right, **Install from Disk...**, pick the zip, tick **Silhouette POM**. No Python packages to install.
 3. If an older copy was installed, restart Blender once.
 

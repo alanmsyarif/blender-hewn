@@ -2,7 +2,7 @@ bl_info = {
     'name': 'Silhouette POM',
     'description': 'Parallax occlusion material with broken silhouettes, from a PBR texture set',
     'author': 'Amsy3D',
-    'version': (0, 2, 0),
+    'version': (0, 2, 1),
     'blender': (5, 0, 0),
     'location': 'Node Editor > SPOM',
     'category': 'Material',
@@ -192,6 +192,7 @@ class SPOM_OT_ContactPatch(Operator):
             self.report({'ERROR'}, str(e))
             return {'CANCELLED'}
         _contact_seen[floor.name] = _contact_fingerprint(floor)  # settle moved objects: no auto rebuild for that
+        _refresh_viewport(floor)
         drops = ''.join(f', settled {d * 1000:+.1f} mm' for d in info['drops'])
         what = f'object map {info["shape"][1]} x {info["shape"][0]}' if props.contact_method_enum == 'MAP' else \
             f'patch, {info["triangles"]:,} triangles'
@@ -220,6 +221,7 @@ class SPOM_OT_ContactRemove(Operator):
         except ValueError as e:
             self.report({'ERROR'}, str(e))
             return {'CANCELLED'}
+        _refresh_viewport(floor)
         return {'FINISHED'}
 
 
@@ -391,6 +393,19 @@ def _contact_fingerprint(floor, depsgraph=None):
     return hash(tuple(items))
 
 
+def _refresh_viewport(floor):
+    """EEVEE's viewport can keep drawing the floor with its material's previous object map / contact state after
+    the node group changes in a running session (seen on 5.3 with 0.1.0 and 0.2.0; final renders and reopened files
+    are right). A change of a material setting re-syncs it: flip backface culling twice around a depsgraph update."""
+    from . import module_contact
+    material = module_contact.pom_material(floor)
+    if material is None:
+        return
+    material.use_backface_culling = not material.use_backface_culling
+    bpy.context.view_layer.update()
+    material.use_backface_culling = not material.use_backface_culling
+
+
 def _contact_timer():
     import time
     from . import module_contact
@@ -404,6 +419,7 @@ def _contact_timer():
         floor = bpy.data.objects.get(name)
         if floor is not None:
             _rebuild_contact(floor)
+            _refresh_viewport(floor)
     return CONTACT_QUIET / 2 if _contact_changed else None
 
 
