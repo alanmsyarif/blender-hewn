@@ -150,12 +150,14 @@ d(t) = c·t − ½·q·t²
 
 On a flat surface (q = 0) this is ordinary parallax occlusion mapping. On a convex surface the ground bends away under the ray, so near the outline the ray comes back out through the top of the relief volume before reaching `Depth`. Those rays are discarded : this is what breaks the silhouette on spheres and cylinders. Concave and saddle directions clamp q to 0 and fall back to plain POM.
 
-- **Loop** : a Repeat zone, so `Steps` is a live group input and all qualities share one compiled shader.
+- **Loop** : a Repeat zone, so `Steps` is a live group input and all qualities share one compiled shader. It compiles to a real `for` loop with one count for the whole pixel and no early exit, so every step costs a height fetch even after the hit (37–72 % of march fetches come after the first hit at grazing views).
+- **Step count, EEVEE** : with `Step Texels` > 0 each pixel takes `n = clamp(texels crossed by the ray / Step Texels, Steps, Max Steps)` steps (presets 32 / 16 / 8 texels, `Max Steps` 128), and the height is sampled Closest in this march. A ray skimming the surface at 82° crosses hundreds of texels and gets many steps; one at 45° gets `Steps`. A fixed count wastes steps on the second and starves the first. Most of the gain on grazing planes comes from the Closest sampling: with Linear the per-pixel march only matches the fixed-Steps curve. `Step Texels` 0 gives the fixed count (render identical to before).
+- **Step count, Cycles** : Cycles runs a Repeat zone whose count varies per pixel 0 times (seen on 5.0.1 and 5.3.0, not documented). The group uses this as an engine switch: a detector zone with a non-constant count tells EEVEE from Cycles, and Cycles marches the constant `min(Steps, 64)` (32 below Blender 5.3) (the object-map test `min(Steps, 32)`). Larger counts overflow Cycles' SVM stack ("out of SVM stack space", console only, the material renders without its shader).
 - **Refinement** : `Refine Steps` secant (regula falsi) samples between the last sample above and the first below the height field. This removes stair-stepping far more cheaply than more linear steps.
 - **Dither** : a per-pixel random start offset. Render sample accumulation turns step banding into fine noise.
 - **Clip** : in Clip mode, rays whose displaced mesh UV leaves the unit square (minus `Clip Margin`) are discarded, which cuts the silhouette at the borders of open meshes. `Tile` disables this for seamless textures.
 - **Floor Cut** : a hit whose height is below `Floor Cut` is transparent, so whatever lies under the mesh shows through. The test is made at the displaced UV (where the ray lands), not where it enters the mesh. At 0, the default, the render is pixel-identical to a material without it. Cost : one height sample. The floor is at `(Floor Cut − 1) × Depth` below the mesh.
-- Back faces are discarded.
+- Back faces are discarded, and the material has back-face culling on: EEVEE marches the material twice (depth prepass for the dithered alpha, then shading) and otherwise marched the back faces in the prepass. Sphere frame −13 % at 16 steps, −21 % at 64, EEVEE render identical.
 
 ### Shading
 
@@ -218,7 +220,8 @@ Stone wall is only partly clean : the large pit wall is fixed, but some small wa
 | UV Scale | Scale of the Mapping node feeding the image, if any |
 | Tile | 1 : relief wraps across UV borders. 0 : clip at the UV square |
 | Clip Margin | Inset of the clip rectangle, in UV units |
-| Steps, Refine Steps | Linear march steps and secant refinements (Low 8+3, Medium 16+2, High 32+3) |
+| Steps, Refine Steps | Linear march steps and secant refinements (Low 8+3, Medium 16+2, High 32+3). EEVEE with Step Texels on: fewest steps of a ray. Cycles: at most 64 |
+| Step Texels, Max Steps | EEVEE per-pixel step count: one step per this many height texels crossed (Low 32, Medium 16, High 8; 0 = fixed Steps), at most Max Steps (128) |
 | Normal Strength, AO Strength | Shading controls |
 | Dither | Ray start jitter, 0 to disable |
 | Wall Fix | Re-texturing of steep walls, 0 to disable |
@@ -347,7 +350,8 @@ Measured on an RTX 5050.
 - Generate at 4K on scanned Poly Haven sets : about 13 s for the maps and 2.4 s for the material.
 - `.blend` with two 4K materials : 95 MB.
 - Pebble scene, 1920×1080, first render of each version, shader compile included. EEVEE, 256 samples : Silhouette POM 13.7 s, ground truth 18.2 s. Cycles, 128 samples and denoise : Silhouette POM 54.0 s, ground truth 27.9 s. An earlier Cycles run of this scene took far longer and the difference is unexplained, so treat the Cycles figures as provisional.
-- Per-sample render cost against step count : **not yet measured reliably**, see [Open work](#open-work).
+- Per-sample GPU cost (`dev/perf.py`; GPU events from `--gpu-backend opengl --profile-gpu`, Vulkan gives none headless; Vulkan wall-clock slope agrees within ~10 %). EEVEE, 1920×1080, cobble plane at a grazing view, fixed Steps : plain Principled 7.8 ms, Steps 16 11.5 ms, 64 18.1 ms, 128 24.6 ms, 512 71 ms. Linear in Steps : about 0.12 ms per step on a plane, 0.20 on a sphere.
+- Per-pixel step count against fixed Steps (`dev/perf.py`, 3 scanned sets × plane / sphere / cylinder × 45° / 70° / 82°, error vs true displacement against GPU time) : with the final code (the `Steps` floor), below the fixed-Steps curve on 23 of the 25 views with valid timing. Stone wall plane at 82° : outline 3.58 → 0.38 px at about the old Medium cost; spheres and cylinders about 10 % cheaper and sharper. The two misses are the pebble cylinder at 45° / 70° (its error against true displacement grows with Steps, unexplained; below the curve against a 256-step reference). Timing noise of up to 1.4 ms between rounds on this machine: single views can swap.
 
 ## Development setup
 
@@ -363,6 +367,7 @@ Scripts under `dev/` are documented in `dev/README.md`.
 ## Limits
 
 - POM writes no depth : intersections with other objects follow the mesh, not the relief. So does the cast shadow, unless `Relief Shadows` is on.
+- Cycles marches at most 64 steps (the object-map test 32); more overflows the SVM stack. On Blender 5.0 the ceiling is lower (Steps 64 overflows, the material renders black; 32 works; 48 not tested), so `CYCLES_MAX_STEPS` is 32 below 5.3 (5.1 / 5.2 untested). The cap is fixed in the graph at Generate.
 - The relief can only cut into the silhouette, never extend it.
 - Back faces are discarded : a single-sided plane is invisible from behind.
 - A Mapping node's scale is used, its rotation is not.
@@ -376,7 +381,7 @@ Scripts under `dev/` are documented in `dev/README.md`.
 - **Patch mask.** `Floor Cut` is in the add-on, the mask that shapes a patch is not : the pebble scene lowers the height outside a mask in its own script.
 - **Relief shadows in EEVEE** : pale fringe past the terminator on curved meshes. Cost at 64 steps not measured. Tried on one scanned set only (cobble).
 - **Wall fix.** Not clean on scanned sets (see [Wall fix](#wall-fix)). On photo heights : faint smear on some lower cobble walls, dark specks in narrow crevices, whitish glossy patches on stone wall. Ideas not tried yet : clamp the detail ratio to about 0.5–1.5 or take its square root, cap the fold length on small stones.
-- **Per-sample cost.** Earlier offline EEVEE renders on 5.3 measured 40–60 ms per sample with or without the material, and 4 steps could not be told from 512, so the measurement did not isolate the shader. `dev/perf.py` is not written.
+- **Performance.** Viewport cost not measured. Not built : cone stepping (simulated, no gain at 82°, 31–33 s precompute per 4K map), an early exit (the Repeat zone has none).
 - **Figures.** `dev/compare.py` only renders the wall-fix comparison. The photo figures are not reproducible from the repo and should be redone on scanned sets : limb close-ups, reference shader (its panel is a Blender 4.4 render), quality presets, EEVEE against Cycles, Wall Fix.
 - Not tested : normal-only sets at 4K, the viewport, macOS and Linux.
 - Mapping rotation, UV island border clipping, sharp-edge silhouettes.

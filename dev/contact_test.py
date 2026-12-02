@@ -586,7 +586,7 @@ def report(args, kind, views, frames, cam, info, results, normal):
             rows.append([up(error_map(cut(f[x + '_mask'][0], contact_px)[..., 3], cut(f['gt_mask'][0], contact_px)[..., 3]))
                          if x + '_mask' in f else blank for x in variants])
             rows.append([C.half(error_map(f[x + '_mask'][0][..., 3], f['gt_mask'][0][..., 3]))
-                         if x + '_mask' in f else C.half(blank[:2 * size[1]]) for x in variants])
+                         if x + '_mask' in f else np.zeros_like(C.half(img[x])) for x in variants])
         rows += [[up(cut(img[x], near)) for x in variants],
                  [up(cut(img[x], side)) for x in variants],
                  [C.half(diff4(img[x], img['pom'])) for x in variants]]

@@ -49,6 +49,8 @@ Plain parallax draws relief inside the mesh but keeps the mesh's outline, and an
 | Triangles, pebble patch | 2 | 2 | 1,685,268 |
 | Triangles, cobble sphere | 3,968 | 3,968 | 1,046,528 |
 
+All three start from the same height map. Plain parallax is a shader: each pixel follows the view ray into the height map and shows where it hits, on an unchanged mesh. Silhouette POM is the same shader with the ray bending along the surface, so near the outline rays that pass under the relief miss and the pixel turns transparent; Contact does the same for objects resting on it. Displacement moves the vertices of a dense mesh: real geometry, right in every case, at a million triangles. Row by row, including render time: [user guide](docs/user-guide.md#plain-parallax-silhouette-pom-and-real-displacement).
+
 The Object Map adds no triangles and about 16 % to the EEVEE frame time over Silhouette POM alone. The first two rows are the hero image above. Error in px = pixels that differ from true displacement per pixel of its outline, about the mean offset of the outline. "Plain parallax" is this add-on's own shader with the curvature term removed (sphere) or with Contact off (box): standard parallax occlusion mapping, not another product. Triangle counts: [pebble patch](docs/img/gravel_polygons.jpg), [cobble sphere](docs/img/polygons_cobble.jpg). Sources: [For developers](#for-developers).
 
 ## Features
@@ -77,7 +79,7 @@ The Object Map adds no triangles and about 16 % to the EEVEE frame time over Sil
 - A Mapping node's scale is used, its rotation is not.
 - Deformation by modifiers or armatures is not followed (the bake is on the base mesh).
 - Wall Fix is not clean on every scanned set: with deep relief it also changes rounded stone tops, and sides can come out paler than the tops.
-- Deep relief seen edge-on needs more steps (32 to 64) than the default 16.
+- Deep relief seen edge-on: EEVEE adds steps on grazing rays by itself (Step Texels); in Cycles raise Steps to 32–64. Cycles marches at most 64 steps on Blender 5.3, 32 on older 5.x.
 - macOS and Linux are untested.
 
 ## Troubleshooting

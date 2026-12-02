@@ -10,8 +10,15 @@ except ImportError:  # tests : the add-on folder is on sys.path
     import module_pbr_maps
 
 
-# Panel quality -> group inputs (Steps, Refine Steps, Shadow Steps)
-QUALITY_PRESETS = {'LOW': (8, 3, 4), 'MEDIUM': (16, 2, 6), 'HIGH': (32, 3, 8)}
+# Panel quality -> group inputs (Steps, Refine Steps, Shadow Steps, Step Texels)
+QUALITY_PRESETS = {'LOW': (8, 3, 4, 32.0), 'MEDIUM': (16, 2, 6, 16.0), 'HIGH': (32, 3, 8, 8.0)}
+# EEVEE per-pixel march (Step Texels > 0): most steps of a ray (default of the Max Steps input)
+MAX_STEPS = 128
+# Cycles unrolls the march: Steps above this overflow its SVM stack ('out of SVM stack space' at 128 on 5.3; on 5.0
+# already at 64, material black; 32 works). 5.1 / 5.2 untested: treated like 5.0. Fixed in the graph at Generate.
+CYCLES_MAX_STEPS = 64 if bpy.app.version >= (5, 3, 0) else 32
+# Same for the object march (object map on): 48 fits, 64 overflows (Blender 5.3, any Shadow Steps / Relief Shadows)
+CYCLES_MAX_OBJECT_STEPS = 32
 # Lowest cosine used for the ray slope: bounds parallax travel at grazing angles
 MIN_COS = 0.05
 # Wall Fix fades in between these wall slopes (tangent of the wall angle)
@@ -23,6 +30,7 @@ NODE_NAME = 'Silhouette POM'
 # Object map nodes (module_contact) and the bisection steps of brackets that hold an object
 OBJECTS = 'SPOM Objects'
 OBJECT_REFINES = 6
+STEPS = 'SPOM Steps'
 
 
 # ------------------------------------------------------------------------
@@ -171,6 +179,9 @@ class _Tree:
             setattr(n, name, value)
         for socket, value in zip(n.inputs, inputs):
             self.set(socket, value)
+        if type == 'ShaderNodeTexImage':
+            # Setting the (identity) texture mapping marks it as such: EEVEE then skips a 4x4 matrix per lookup
+            n.texture_mapping.scale = (1.0, 1.0, 1.0)
         return n
 
     def set(self, socket, value):
@@ -269,11 +280,13 @@ def _below(t, ray, s):
     return t.math('MULTIPLY_ADD', t.math('MULTIPLY_ADD', ray['NB'], s, ray['A']), s, -1.0)
 
 
-def _ray_f(t, ray, s):
+def _ray_f(t, ray, s, label='', interpolation='Linear'):
     """Signed distance (in depth units) of the ray below the height field at ray fraction s.
     Ray depth is r(s) = s * (A + NB * s) (quadratic : the surface bends away under the ray)."""
-    h = t.tex(ray['height'], t.vmath('MULTIPLY_ADD', ray['Vel'], s, ray['UV']))
-    return t.math('ADD', h, _below(t, ray, s))
+    node = t.named('ShaderNodeTexImage', {'Vector': t.vmath('MULTIPLY_ADD', ray['Vel'], s, ray['UV'])},
+                   image=ray['height'], interpolation=interpolation)
+    node.label = label
+    return t.math('ADD', node.outputs['Color'], _below(t, ray, s))
 
 
 def _secant(t, state):
@@ -281,20 +294,35 @@ def _secant(t, state):
     return t.lerp(state['SLo'], state['SHi'], w)
 
 
-def _march(t, ray, steps, refines, jitter):
-    """Linear march keeping the bracket (SLo, FLo) .. (SHi, FHi) around the first hit, then secant
-    (regula falsi) refinement. Returns the final state outputs."""
-    state, zone = t.repeat(steps, Found=0.0, SLo=0.0, FLo=-1.0, SHi=0.0, FHi=0.0)
+def _linear(t, ray, steps, count, jitter, init, per_pixel=False):
+    """'count' march steps of 1 / 'steps' (ray fraction) from the bracket state 'init'. 'per_pixel': fractional
+    'steps' (s at most 1), height sampled Closest: EEVEE picks Linear's mip level from the screen derivatives of the
+    jittered march UV (a mip of about one step length: blurred relief at grazing views), Closest reads the full
+    resolution, and is cheaper (cobble plane 82 deg: edge 0.28 -> 0.18 px, 5.75 -> 4.87 ms)"""
+    state, zone = t.repeat(count, **init)
     s = t.math('ADD', t.math('DIVIDE', t.math('ADD', state['Iteration'], 1.0), steps), jitter)
-    f = _ray_f(t, ray, s)
+    if per_pixel:
+        s = t.math('MINIMUM', s, 1.0)
+    f = _ray_f(t, ray, s, 'SPOM Per Pixel March' if per_pixel else 'SPOM March', 'Closest' if per_pixel else 'Linear')
     found = t.math('MAXIMUM', state['Found'], t.math('GREATER_THAN', f, 0.0))
     t.set(zone.inputs['Found'], found)
     t.set(zone.inputs['SLo'], t.lerp(s, state['SLo'], found))
     t.set(zone.inputs['FLo'], t.lerp(f, state['FLo'], found))
     t.set(zone.inputs['SHi'], t.lerp(s, state['SHi'], state['Found']))
     t.set(zone.inputs['FHi'], t.lerp(f, state['FHi'], state['Found']))
+    return {k: zone.outputs[k] for k in ('Found', 'SLo', 'FLo', 'SHi', 'FHi')}
 
-    state, zone = t.repeat(refines, **{k: zone.outputs[k] for k in ('Found', 'SLo', 'FLo', 'SHi', 'FHi')})
+
+def _march(t, ray, steps, refines, jitter, per_pixel=None):
+    """Linear march keeping the bracket (SLo, FLo) .. (SHi, FHi) around the first hit, then secant
+    (regula falsi) refinement. 'per_pixel' = (steps, count, jitter, count of the first march): a second linear march
+    after the first (each runs 0 times when the other one is used, see build_group). Returns the final state."""
+    init = dict(Found=0.0, SLo=0.0, FLo=-1.0, SHi=0.0, FHi=0.0)
+    state = _linear(t, ray, steps, steps if per_pixel is None else per_pixel[3], jitter, init)
+    if per_pixel is not None:
+        state = _linear(t, ray, *per_pixel[:3], state, per_pixel=True)
+
+    state, zone = t.repeat(refines, **state)
     s = _secant(t, state)
     f = _ray_f(t, ray, s)
     hit = t.math('GREATER_THAN', f, 0.0)
@@ -316,7 +344,11 @@ def _object_march(t, ray, steps, jitter):
     is inside an outline (2: never))."""
     state, zone = t.repeat(0, Found=0.0, SLo=0.0, SHi=0.0, PFound=0.0, PLo=0.0, PHi=0.0, In=0.0, SIn=2.0)
     state['Iteration'].node.label = OBJECTS + ' March'
-    s = t.math('ADD', t.math('DIVIDE', t.math('ADD', state['Iteration'], 1.0), steps), jitter)
+    # min(jitter, SIn) = jitter (<= 0; SIn >= 0), but tied to the loop state: Cycles unrolls the steps and compiles them
+    # in sweeps over ready nodes, so values that depend only on the step index are computed for every step up front and
+    # held on the SVM stack (Blender 5.3, object map: overflow from Steps 32 without the tie, from 64 with it)
+    tied = t.math('MINIMUM', jitter, state['SIn'])
+    s = t.math('ADD', t.math('DIVIDE', t.math('ADD', state['Iteration'], 1.0), steps), tied)
     prev = t.math('SUBTRACT', s, t.math('DIVIDE', 1.0, steps))
     obj = _objects(t, ray, _obj_uv(t, ray, s), _below(t, ray, s), _below(t, ray, prev))
     for found, lo, hi, test in (('Found', 'SLo', 'SHi', obj['swept']), ('PFound', 'PLo', 'PHi', obj['point'])):
@@ -346,16 +378,25 @@ def _object_march(t, ray, steps, jitter):
     return hit, t.lerp(zone.outputs['PHi'], s, hit_a), s_in
 
 
+def _is_eevee(t):
+    """1 in EEVEE, 0 in Cycles: Cycles unrolls Repeat zones and runs one with a count that is not a constant 0 times
+    (Blender 5.0 - 5.3), EEVEE loops per pixel. Constant in Cycles, so counts computed from it stay constant there."""
+    count = t.node('ShaderNodeAttribute', attribute_type='OBJECT', attribute_name='spom_engine').outputs['Fac']
+    _, zone = t.repeat(t.math('MAXIMUM', count, 1.0), Eevee=0.0)
+    t.set(zone.inputs['Eevee'], 1.0)
+    return zone.outputs['Eevee']
+
+
 def build_group(name, color_img, images, shadow, relief_shadows=False):
     """Builds (or rebuilds) the POM node group 'name'. 'images' holds Blender images for 'height',
     'normal' and optionally 'ao', 'roughness' & 'wall' (with 'base' & 'detail'). 'relief_shadows' : shadow
     rays reaching a back face run the march too, seen from the front (see generate)."""
-    steps, refines, shadow_steps = QUALITY_PRESETS['MEDIUM']
+    steps, refines, shadow_steps, step_texels = QUALITY_PRESETS['MEDIUM']
     inputs = [('Vector', 'Vector'), ('Depth', 'Float', 0.03), ('UV Scale', 'Vector', (1.0, 1.0, 1.0)),
               ('Tile', 'Float', 0.0), ('Clip Margin', 'Float', 0.0), ('Steps', 'Int', steps),
               ('Refine Steps', 'Int', refines), ('Normal Strength', 'Float', 1.0),
               ('AO Strength', 'Float', 1.0), ('Dither', 'Float', 1.0), ('Wall Fix', 'Float', 1.0),
-              ('Floor Cut', 'Float', 0.0)]
+              ('Floor Cut', 'Float', 0.0), ('Step Texels', 'Float', step_texels), ('Max Steps', 'Int', MAX_STEPS)]
     if shadow:
         inputs += [('Shadow Steps', 'Int', shadow_steps), ('Shadow Strength', 'Float', 1.0),
                    ('Shadow Softness', 'Float', 0.2), ('Light Direction', 'Vector', (0.0, 0.0, 1.0))]
@@ -441,9 +482,26 @@ def build_group(name, color_img, images, shadow, relief_shadows=False):
                ObjOff=t.math('MULTIPLY', t.math('SUBTRACT', obj_gate, 1.0), 1000.0))
     # Per pixel random start (changes every render sample) : turns step banding into noise
     noise = t.named('ShaderNodeTexWhiteNoise', {'Vector': t.scale(geo['Position'], 1e3)}, noise_dimensions='3D')
-    jitter = t.math('DIVIDE', t.math('MULTIPLY', noise.outputs['Value'], i['Dither']),
-                    t.math('MULTIPLY', i['Steps'], -1.0))
-    state = _march(t, ray, i['Steps'], i['Refine Steps'], jitter)
+    dither = t.math('MULTIPLY', noise.outputs['Value'], i['Dither'])
+    # Steps, at most CYCLES_MAX_STEPS in Cycles (constant there); the object march at most CYCLES_MAX_OBJECT_STEPS
+    eevee = _is_eevee(t)
+    cycles_max = lambda n: t.math('MULTIPLY_ADD', i['Steps'], eevee, t.math(  # noqa: E731
+        'MULTIPLY', t.math('MINIMUM', i['Steps'], n), t.math('SUBTRACT', 1.0, eevee)))
+    steps = cycles_max(CYCLES_MAX_STEPS)
+    jitter = t.math('DIVIDE', dither, t.math('MULTIPLY', steps, -1.0))
+    obj_steps = cycles_max(CYCLES_MAX_OBJECT_STEPS)
+    obj_steps.node.name = STEPS  # the object march's count (set_objects)
+    # Step Texels > 0, EEVEE: as many steps as the ray crosses texels of the height map / Step Texels (grazing rays
+    # cross hundreds, near normal ones a few), between Steps and Max Steps. Cycles keeps Steps (constant count).
+    # At least Steps, not 4: at 45 deg rays cross only 9-12 steps' worth of texels at Step Texels 16, too few on stone
+    # wall (plane FLIP .0732 at 4, .0638 at 16 = Steps of the preset, ~+0.2 ms; nothing changes at 82 deg)
+    per_pixel = t.math('MULTIPLY', eevee, t.math('GREATER_THAN', i['Step Texels'], 0.0))
+    texels = t.vmath('LENGTH', t.vmath('MULTIPLY', vel_tex, (*images['height'].size, 0.0)))
+    n_px = t.math('MINIMUM', t.math('MAXIMUM', t.math('DIVIDE', texels, i['Step Texels']), i['Steps']), i['Max Steps'])
+    state = _march(t, ray, steps, i['Refine Steps'], jitter,
+                   (n_px, t.math('MULTIPLY', t.math('CEIL', n_px), per_pixel),
+                    t.math('DIVIDE', dither, t.math('MULTIPLY', n_px, -1.0)),
+                    t.math('MULTIPLY', steps, t.math('SUBTRACT', 1.0, per_pixel))))
     found = state['Found']
     s = t.lerp(1.0, _secant(t, state), found)
     uv = t.vmath('MULTIPLY_ADD', vel_tex, s, i['Vector'])
@@ -462,7 +520,7 @@ def build_group(name, color_img, images, shadow, relief_shadows=False):
     alpha = t.math('MULTIPLY', t.math('MULTIPLY', alpha, keep), t.math('SUBTRACT', 1.0, back))
     # Object map: the ray met an object (high end of the final bracket inside one) -> transparent, the object's own
     # sunk surface behind the floor shows; to shadow rays too (light reaches it between the stones)
-    obj_hit, s_obj, s_in = _object_march(t, ray, i['Steps'], jitter)
+    obj_hit, s_obj, s_in = _object_march(t, ray, obj_steps, t.math('DIVIDE', dither, t.math('MULTIPLY', obj_steps, -1.0)))
     obj_first = t.math('MULTIPLY', obj_hit, t.math('LESS_THAN', s_obj, s))
     alpha = t.math('MULTIPLY', alpha, t.math('SUBTRACT', 1.0, obj_first))
     # Shadow rays: only the objects' sunk parts receive light through the floor (the floor shades itself at its surface
@@ -570,8 +628,9 @@ def set_objects(group, image):
             node.image = image
         elif node.label == OBJECTS + ' Refine':
             node.inputs['Iterations'].default_value = OBJECT_REFINES if image is not None else 0
-        elif node.label == OBJECTS + ' March':  # as many steps as the relief march
-            steps = next(n for n in group.nodes if n.bl_idname == 'NodeGroupInput').outputs['Steps']
+        elif node.label == OBJECTS + ' March':  # as many steps as the relief march (Cycles: at most CYCLES_MAX_OBJECT_STEPS)
+            clamped = group.nodes.get(STEPS)  # (groups before Step Texels: none)
+            steps = clamped.outputs[0] if clamped else                 next(n for n in group.nodes if n.bl_idname == 'NodeGroupInput').outputs['Steps']
             if image is None:
                 for link in node.inputs['Iterations'].links:
                     group.links.remove(link)
@@ -815,7 +874,7 @@ def generate(obj, material, color_node, maps, depth=0.03, quality='MEDIUM', tile
         if item.in_out == 'INPUT' and hasattr(item, 'default_value'):
             pom.inputs[item.name].default_value = tweaked.get(item.name, item.default_value)
     pom.inputs['Depth'].default_value = depth
-    for name, value in zip(('Steps', 'Refine Steps', 'Shadow Steps'), QUALITY_PRESETS[quality]):
+    for name, value in zip(('Steps', 'Refine Steps', 'Shadow Steps', 'Step Texels'), QUALITY_PRESETS[quality]):
         if name in pom.inputs:
             pom.inputs[name].default_value = value
     pom.inputs['Tile'].default_value = float(tile)
@@ -856,6 +915,9 @@ def generate(obj, material, color_node, maps, depth=0.03, quality='MEDIUM', tile
     # EEVEE then lights a pale fringe on the dark side near the terminator. Off : opaque mesh shadows (a contact patch
     # turns them on: the floor must let the light through to it, elsewhere its shadow alpha stays 1)
     material.surface_render_method = 'DITHERED'
+    # Back faces are transparent to camera rays anyway (Alpha): culled, EEVEE no longer marches them in its depth
+    # prepass (sphere frame -13 % at 16 steps). Shadows keep them (use_backface_culling_shadow untouched)
+    material.use_backface_culling = True
     material.use_transparent_shadow = relief_shadows or contact is not None or objects is not None
     pom['spom_relief_shadows'] = relief_shadows
     return pom

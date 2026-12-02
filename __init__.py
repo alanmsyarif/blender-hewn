@@ -28,11 +28,11 @@ class SPOMProperties(PropertyGroup):
     )
     quality_enum: EnumProperty(
         name='Quality',
-        description='Ray march steps (Steps inputs of the node group, can be tweaked afterwards). '
+        description='Ray march density (Step Texels and Steps inputs of the node group, can be tweaked afterwards). '
                     'Higher is cleaner at grazing angles but slower to render',
-        items=[('LOW', 'Low', '8 steps'),
-               ('MEDIUM', 'Medium', '16 steps'),
-               ('HIGH', 'High', '32 steps')],
+        items=[('LOW', 'Low', 'EEVEE: a step every 32 texels of the ray, at least 8. Cycles: 8 steps'),
+               ('MEDIUM', 'Medium', 'EEVEE: a step every 16 texels of the ray, at least 16. Cycles: 16 steps'),
+               ('HIGH', 'High', 'EEVEE: a step every 8 texels of the ray, at least 32. Cycles: 32 steps')],
         default='MEDIUM'
     )
     tile_bool: BoolProperty(
@@ -322,6 +322,15 @@ class SPOM_PT_Panel(Panel):
         layout.prop(props, 'light')
         layout.prop(props, 'relief_shadows_bool', text='Relief Shadows')
         layout.operator('spom.generate')
+        from . import module_pom
+        mat = context.object.active_material
+        pom = mat.node_tree.nodes.get(module_pom.NODE_NAME) if mat and mat.node_tree else None
+        if pom is not None and 'Steps' in pom.inputs:
+            steps = pom.inputs['Steps'].default_value
+            if steps > module_pom.CYCLES_MAX_STEPS:
+                layout.label(text=f'Cycles marches {module_pom.CYCLES_MAX_STEPS} of the {steps} Steps', icon='INFO')
+            if steps > module_pom.CYCLES_MAX_OBJECT_STEPS and context.object.get('spom_objects'):
+                layout.label(text=f'Cycles: object map marches {module_pom.CYCLES_MAX_OBJECT_STEPS} steps', icon='INFO')
         layout.label(text='Contact (objects, then floor)')
         layout.row().prop(props, 'contact_method_enum', expand=True)
         if props.contact_method_enum == 'PATCH':

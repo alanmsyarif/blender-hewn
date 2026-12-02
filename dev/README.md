@@ -72,7 +72,15 @@ formerly written by the removed `cli.py`)
 Test photos used before the PBR sets (not in the repo): Unsplash 1585750629540-b9d37137562a (cobble), 1763633856253-e7f6a9cbd16c
 (stonewall, needs invert), 1518714049508-96a3054cdaef (brick).
 
-`perf.py` (Task 4 shader timing) is not written yet.
+**GPU cost and accuracy** (`perf.py`; EEVEE GPU time needs the OpenGL backend + `--profile-gpu`, Vulkan gives none headless;
+run from OUT, profile.json lands in the CWD; RES = temp user resources dir, for the optional Parallax Node competitor zip;
+then parse / score with a venv holding `flip-evaluator numpy pillow`):
+
+    cd OUT && BLENDER_USER_SCRIPTS=TMP BLENDER_USER_RESOURCES=RES blender -b --factory-startup --gpu-backend opengl --profile-gpu \
+        --python REPO/dev/perf.py -- --mode time --set work/ph/cobblestone_floor_04 --out OUT [--competitor ZIP] [--engine cycles]
+    blender -b --factory-startup --python dev/perf.py -- --mode quality|flicker --set SET --scale 0.06 --out OUT [--engine cycles]
+    VENV/python dev/perf.py --parse OUT          # GPU ms/sample per variant (Prepass / Shading / Shadow passes), wall clock
+    VENV/python dev/perf.py --score OUT          # NVIDIA FLIP + edge px vs true displacement, flicker, composites in OUT/score
 
 **User guide figures** (`docs/img/guide_*`): UI screenshots need a Blender window (no `-b`; covers the screen ~1.5 min,
 open every PNG, frames can come out stale, re-run), before / after renders are headless:

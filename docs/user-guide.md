@@ -7,6 +7,45 @@ geometry.
 Blender 5.0 or newer, EEVEE and Cycles. Screenshots: Blender 5.3 on Windows, Shading workspace, Poly Haven
 `cobblestone_floor_04` (CC0) on a UV sphere.
 
+## Plain parallax, Silhouette POM and real displacement
+
+Three ways to turn a height map into relief:
+
+- **Plain parallax occlusion mapping (POM)** is a shader trick. For every pixel the shader follows the view ray into
+  the height map and shows the texel where the ray first hits the relief. The mesh does not change: the relief looks
+  deep from the front, but the outline stays the smooth outline of the mesh and anything standing on it meets the flat
+  surface.
+- **Silhouette POM** is the same shader trick with the missing parts added. The ray bends with the surface: near the
+  outline of a sphere the ray passes under the stones and comes back out without hitting one, and that pixel turns
+  transparent, so the outline breaks stone by stone. Depth is in scene units, the relief is cut at the border of open
+  meshes, and Contact makes objects sink in between the stones. The mesh still does not change.
+- **Real displacement** moves the vertices of a dense mesh (Subdivision + Displace, or the material's Displacement
+  output). The relief is real geometry, so everything is right, at the price of hundreds of thousands to millions of
+  triangles.
+
+| | Plain POM | Silhouette POM | Real displacement |
+|---|---|---|---|
+| Extra geometry | none | none | dense mesh: 1,046,528 triangles for the cobble sphere (3,968 without) |
+| Relief seen from the front | yes | yes | yes |
+| Outline of curved meshes | smooth, the mesh's | breaks, cut inward only (the object looks slightly smaller) | breaks, inward and outward |
+| Outline at a sharp edge (cube) | straight | straight | breaks |
+| Objects resting on the surface | meet the flat mesh on a straight line | sink in with Contact | right |
+| Other intersections, cast shadow on other objects | follow the mesh | follow the mesh (cast shadow follows the relief with Relief Shadows) | right |
+| Self-shadow of the relief | not part of the technique | toward one picked light | every light |
+| Grazing views | layers or blur unless Steps is high | EEVEE adds steps on grazing rays by itself; Cycles: raise Steps | right, up to the mesh density |
+| Steep walls stretch the texture | yes | yes (Wall Fix softens it) | yes |
+| Cost | per pixel, grows with Steps | per pixel, a little more | per triangle: memory, scene build time |
+
+Measured against real displacement, same camera and light (EEVEE, Blender 5.3): sphere outline 37 px off with plain POM,
+2.6 px with Silhouette POM; contact outline of a box on pebbles 48 px vs 0.3 px. Render time depends on the engine: on
+the pebble scene (1920x1080) EEVEE took 13.7 s for Silhouette POM and 18.2 s for the 1.7 M-triangle displaced mesh,
+while Cycles took 54 s and 28 s: in Cycles a displaced mesh can be the faster option when it fits in memory.
+
+When to use which: Silhouette POM for large or curved surfaces seen at mid distance, EEVEE, scenes where millions of
+triangles are too heavy, and objects that move on the floor. Real displacement for hero close-ups where the relief must
+stick out past the outline, objects cut through it, or cube edges must break. Plain POM is enough on flat surfaces
+whose outline is never seen.
+
 ## 1. Install
 
 1. Download `SilhouettePOM-v0.1.0.zip` from the
@@ -66,7 +105,7 @@ The screenshot predates the **Contact (objects, then floor)** section, which sit
 | Setting | What it does |
 |---|---|
 | **Depth** | Relief depth in scene units, carved **below** the mesh surface (the mesh is the top of the relief). Ignored when the material has a Displacement node: then Depth = the node's Scale x the height range used (51 mm here: Scale 0.06). |
-| **Quality** | Low / Medium / High = 8 / 16 / 32 ray-march steps. More is cleaner at grazing angles, slower to render. Deep relief seen edge-on (about 5 cm at 80°) needs 32 or more. Can be changed afterwards on the node (Steps). |
+| **Quality** | How densely rays are marched. EEVEE: a step every 32 / 16 / 8 texels of the height map along each ray (Low / Medium / High, **Step Texels**), so grazing rays get many steps and near-normal ones 8 / 16 / 32 (**Steps**). Cycles: 8 / 16 / 32 steps per ray (**Steps**). Higher is cleaner at grazing angles, slower to render. Can be changed afterwards on the node. |
 | **Seamless (tile)** | Relief continues across UV borders. **Tick it for closed meshes** (sphere, cylinder) and tiling textures. Unticked, rays leaving the UV square are discarded, which cuts the outline at the borders of open meshes (planes, walls). |
 | **Invert relief** | For height maps where white is deep. |
 | **Normal Map** | Convention of an existing normal map. Auto reads `gl` / `dx` in the file name, otherwise guesses from the height's slopes. |
@@ -117,7 +156,9 @@ immediately, no re-run needed.
 | **Depth** | Relief depth. Rescales the relief live, but AO and the wall decision were baked for the Depth at Generate: re-run for large changes. |
 | UV Scale, Tile | Set from the Mapping node and the Seamless option. Re-run rather than editing them. |
 | **Clip Margin** | Insets the UV square used for clipping on open meshes. |
-| **Steps**, **Refine Steps** | Ray-march steps and refinement steps (Quality preset). Raise Steps if layers or bands show at grazing angles. |
+| **Step Texels** | EEVEE: one march step per this many texels of the height map crossed by the ray (Quality preset: 32 / 16 / 8), never fewer than **Steps**. Lower = cleaner grazing views, slower. 0 = off: EEVEE then marches the fixed **Steps** like Cycles. |
+| **Max Steps** | EEVEE, Step Texels on: most steps one ray may take (default 128; at least **Steps** are always taken). Caps the cost of rays that skim the surface. |
+| **Steps**, **Refine Steps** | Cycles (and EEVEE with Step Texels 0): march steps per ray (Quality preset 8 / 16 / 32); EEVEE with Step Texels on: the fewest steps of a ray; raise it if layers or bands show at grazing angles. Cycles runs at most 64 on Blender 5.3 and 32 on older 5.x (more overflows its shader stack; the panel says so), and with an Object Map its object test at most 32. Refine Steps: refinement steps after the first hit, both engines. |
 | **Normal Strength**, **AO Strength** | Strength of the normal map and of the ambient occlusion. |
 | **Dither** | Per-pixel ray jitter: trades step banding for noise. 0 = off. |
 | **Wall Fix** | Steep relief walls (stone sides, brick joints) take their grain from the plateau above them, folded over the wall's edge, and their tone from the colour image blurred along the wall, instead of a few stretched texels. 3 extra texture samples. 0 = off. Not clean on every texture (see Limits). |
@@ -165,7 +206,8 @@ the stones in front never cover its base. **Contact** fixes this where objects t
 
 - **Closed meshes**: tick Seamless (tile), or the UV seam cuts the relief.
 - **Planes and walls** with Seamless off: the outline also breaks at the UV square's borders.
-- **Grazing views of deep relief** need more Steps (32–64). Check the outline at 100 % before a final render.
+- **Grazing views of deep relief**: EEVEE spends more steps there by itself (Step Texels); lower Step Texels if the
+  outline still looks soft. In Cycles raise Steps (32–64). Check the outline at 100 % before a final render.
 - **A patch with a ragged outline** (pebbles on sand): lower the height map outside the patch in an image editor and use
   Floor Cut. There is no mask option in the panel yet.
 - **Height map inside out** (stones read as holes): Invert relief and re-run.
@@ -173,6 +215,8 @@ the stones in front never cover its base. **Contact** fixes this where objects t
 
 ## 8. Limits
 
+- Cycles marches at most 32 steps on Blender 5.0 to 5.2 (64 on 5.3): more makes the shader too big for Cycles. The cap is
+  fixed when you Generate: re-run Generate when a file made on 5.3 is rendered with Cycles on an older 5.x.
 - The relief only **cuts into** the outline, never extends it: the object looks slightly smaller than with true
   displacement.
 - POM writes no depth: intersections with other objects follow the mesh, not the relief (Contact fixes this where
@@ -181,7 +225,8 @@ the stones in front never cover its base. **Contact** fixes this where objects t
   contacts away from UV seams and island borders.
 - Object Map: the part of an object **above** the floor still casts its shadow on the flat floor surface, not on the
   stones (the shadow lands up to Depth x tan(sun angle) off where the relief is deep). Objects thinner than one march
-  step (a thin pole seen at a grazing angle) can slip between two samples: raise Steps.
+  step (a thin pole seen at a grazing angle) can slip between two samples: raise Steps (the object map is sampled at
+  the fixed Steps, also in EEVEE).
 - Object Map in Cycles: with nothing below the floor, the sunk band of an object can read lighter than real geometry
   (its bounce rays going down meet nothing). A ground or a dark world below the floor hides it.
 - Blender 5.0, EEVEE: the thin sunk band of a contact object can shade differently from one render to the next (5.3 is
