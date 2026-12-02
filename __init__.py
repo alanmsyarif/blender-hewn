@@ -2,7 +2,7 @@ bl_info = {
     'name': 'Silhouette POM',
     'description': 'Parallax occlusion material with broken silhouettes, from a PBR texture set',
     'author': 'Amsy3D',
-    'version': (0, 1, 0),
+    'version': (0, 2, 0),
     'blender': (5, 0, 0),
     'location': 'Node Editor > SPOM',
     'category': 'Material',
