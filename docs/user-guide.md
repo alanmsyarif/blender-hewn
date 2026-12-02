@@ -48,7 +48,7 @@ whose outline is never seen.
 
 ## 1. Install
 
-1. Download `SilhouettePOM-v0.1.0.zip` from the
+1. Download `SilhouettePOM-v0.2.0.zip` from the
    [Releases page](https://github.com/alanmsyarif/blender-silhouette-pom/releases) (do not unzip it).
 2. **Edit > Preferences > Add-ons**, the drop-down arrow at the top right of the list, **Install from Disk...**, pick the zip.
 3. Tick **Silhouette POM** in the list. Nothing else to install: no Python packages, no model download.
