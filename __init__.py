@@ -2,7 +2,7 @@ bl_info = {
     'name': 'Silhouette POM',
     'description': 'Parallax occlusion material with broken silhouettes, from a PBR texture set',
     'author': 'Amsy3D',
-    'version': (0, 3, 0),
+    'version': (0, 3, 1),
     'blender': (5, 0, 0),
     'location': 'Node Editor > SPOM',
     'category': 'Material',
@@ -96,6 +96,15 @@ class SPOM_OT_Generate(Operator):
         return False
 
     def execute(self, context):
+        # Generate blocks Blender for 1-20 s (maps of a 4K set): Blender's progress cursor shows it is working
+        wm = context.window_manager
+        wm.progress_begin(0, 100)
+        try:
+            return self._generate(context, wm.progress_update)
+        finally:
+            wm.progress_end()
+
+    def _generate(self, context, progress):
         from . import module_pom, utils
         import time
 
@@ -117,10 +126,13 @@ class SPOM_OT_Generate(Operator):
                                    '(e.g. stone_diff.jpg + stone_disp.png / stone_nor_gl.png).')
             return {'CANCELLED'}
 
+        progress(10)
         color_pixels = utils.image_to_array(color_image)
         size = module_pom.texture_size(context.object, color_node)
+        progress(20)
         maps, depth = existing_maps(material, color_pixels, size, found, disp, notes, props)
         t1 = time.perf_counter()
+        progress(80)
 
         # Images, curvature bake & node group
         pom = module_pom.generate(context.object, material, color_node, maps,
@@ -374,7 +386,8 @@ def _contact_fingerprint(floor, objects, depsgraph=None):
     if material is not None:
         items += [material.name, material.node_tree.nodes[module_pom.NODE_NAME].inputs['Depth'].default_value]
     for obj in objects:
-        items += [obj.name, tuple(map(tuple, at(obj).matrix_world)), tuple(at(obj).dimensions)]  # dimensions: edits
+        items += [obj.name, tuple(map(tuple, at(obj).matrix_world)), tuple(at(obj).dimensions),  # dimensions: edits
+                  module_contact.relief_key(obj)]  # its own Silhouette POM relief (Depth, Mapping): baked from it
     return hash(tuple(items))
 
 
@@ -437,7 +450,12 @@ def _candidates(k, floor, boxes):
         return []
     hit = np.all((lo <= hi[k] + depth) & (hi >= lo[k] - depth), 1)
     hit[k] = False
-    return [o for o in (objects[i] for i in np.nonzero(hit)[0]) if o.type == 'MESH' and not o.get('spom_no_contact')]
+    # Two Silhouette POM objects touching: only the larger one (the ground) takes the other as a contact. A SPOM rock
+    # baking the floor it stands in cost ~1.7 s per move (relief split of the whole floor) for no visible gain.
+    size = (hi - lo).max(1)
+    return [objects[i] for i in np.nonzero(hit)[0] if objects[i].type == 'MESH'
+            and not objects[i].get('spom_no_contact')
+            and not (size[i] >= size[k] and module_contact.pom_material(objects[i]) is not None)]
 
 
 def _contact_state(floor, depsgraph=None):

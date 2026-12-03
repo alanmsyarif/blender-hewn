@@ -143,12 +143,31 @@ class _Surface:
         return np.einsum('nk,nkc->nc', bary, values[tri_id])
 
 
-def _object_mesh(objects, depsgraph=None):
+def _object_relief(obj):
+    """Relief of a contact object with its own Silhouette POM material (Depth > 0, height image found), else None."""
+    material = pom_material(obj)
+    if material is None:
+        return None
+    try:
+        relief = Relief(material)
+    except ValueError:  # no height image (ground-truth copies of a material...)
+        return None
+    return relief if relief.depth > 0 else None
+
+
+def relief_key(obj):
+    """What an object's own relief depends on (contact fingerprint), None without one."""
+    relief = _object_relief(obj)
+    return relief and (relief.material.name, relief.depth, relief.mapping, relief.pom.inputs['Tile'].default_value)
+
+
+def _object_mesh(objects, depsgraph=None, relief=False):
     """World vertices (V,3), triangles (T,3) and the index in 'objects' of each triangle of the objects' evaluated
     meshes ('depsgraph': the view layer's, or the render's while an animation renders: the original objects are not
-    moved then)."""
+    moved then). 'relief': also, per triangle, corner UVs (T,3,2), world unit corner normals (T,3,3) and the index in a
+    list of Relief (-1: none; objects with their own Silhouette POM material), and that list."""
     depsgraph = depsgraph or bpy.context.evaluated_depsgraph_get()
-    verts, tris, count = [], [], 0
+    verts, tris, count, corner_uv, corner_n, rid, reliefs = [], [], 0, [], [], [], []
     for obj in objects:
         evaluated = obj.evaluated_get(depsgraph)
         mesh = evaluated.to_mesh()
@@ -160,6 +179,24 @@ def _object_mesh(objects, depsgraph=None):
             mesh.calc_loop_triangles()
             tri = np.empty(len(mesh.loop_triangles) * 3, np.int32)
             mesh.loop_triangles.foreach_get('vertices', tri)
+            own = _object_relief(obj) if relief else None
+            if relief:
+                n_tri = len(tri) // 3
+                uv, nrm, r = np.zeros((n_tri, 3, 2)), np.zeros((n_tri, 3, 3)), np.full(n_tri, -1)
+                if own is not None and mesh.uv_layers:
+                    tri_loops, _, _, loop_uv, loop_n = module_pom._mesh_arrays(mesh)
+                    poly = np.empty(n_tri, np.int32)
+                    mesh.loop_triangles.foreach_get('polygon_index', poly)
+                    mat_index = np.empty(len(mesh.polygons), np.int32)
+                    mesh.polygons.foreach_get('material_index', mat_index)
+                    slots = [i for i, slot in enumerate(obj.material_slots) if slot.material == own.material]
+                    uv, nrm = loop_uv[tri_loops].astype(np.float64), loop_n[tri_loops] @ np.linalg.inv(matrix[:3, :3])
+                    nrm /= np.maximum(np.linalg.norm(nrm, axis=2, keepdims=True), 1e-12)
+                    r = np.where(np.isin(mat_index[poly], slots), len(reliefs), -1)
+                    reliefs.append(own)
+                corner_uv.append(uv)
+                corner_n.append(nrm)
+                rid.append(r)
         finally:
             evaluated.to_mesh_clear()
         verts.append(co)
@@ -169,6 +206,8 @@ def _object_mesh(objects, depsgraph=None):
     verts, tris = np.concatenate(verts), np.concatenate(tris)
     if not len(tris):
         raise ValueError('The selected objects have no faces')
+    if relief:
+        return verts, tris, owner, (np.concatenate(corner_uv), np.concatenate(corner_n), np.concatenate(rid), reliefs)
     return verts, tris, owner
 
 
@@ -389,20 +428,121 @@ def _floor_coords(surface, points, lo, hi):
 
 REFINE_EDGE = 1.0
 CULL = True  # _bake: drop the object triangles far from the floor first (tests switch it off to compare)
+# Contact objects with their own Silhouette POM material: baked from their relief surface (RELIEF off: flat mesh, the
+# 0.3.0 bake). Their triangles in the floor's layer are split until edges reach RELIEF_TEXELS of their height texels
+# (not finer than the floor's), at most RELIEF_MAX_TRIANGLES in all
+RELIEF = True
+RELIEF_TEXELS = 2.0
+RELIEF_MAX_TRIANGLES = 150_000
 
 
-def _subdivide(verts, tris, split):
-    """Each triangle flagged in 'split' into 4 (shared edge midpoints)."""
+def _subdivide(verts, tris, split, corners=()):
+    """Each triangle flagged in 'split' into 4 (shared edge midpoints). 'corners': per triangle corner arrays (T,3,...)
+    split along (midpoints: corner means); returned after verts, tris."""
     sel = tris[split]
     pairs = np.sort(np.stack([sel, np.roll(sel, -1, 1)], 2).reshape(-1, 2), 1)  # edges (0 1) (1 2) (2 0)
-    unique, inverse = np.unique(pairs, axis=0, return_inverse=True)
+    key = pairs[:, 0].astype(np.int64) * len(verts) + pairs[:, 1]  # same order as np.unique(pairs, axis=0), faster
+    _, first, inverse = np.unique(key, return_index=True, return_inverse=True)
+    unique = pairs[first]
     mid = len(verts) + inverse.reshape(-1, 3)
     verts = np.concatenate([verts, verts[unique].mean(1)])
     a, b, c = sel.T
     ab, bc, ca = mid.T
     new = np.concatenate([np.stack([a, ab, ca], 1), np.stack([ab, b, bc], 1), np.stack([ca, bc, c], 1),
                           np.stack([ab, bc, ca], 1)])
-    return verts, np.concatenate([tris[~split], new])
+    out = [verts, np.concatenate([tris[~split], new])]
+    for values in corners:
+        s = values[split]
+        A, B, C = s[:, 0], s[:, 1], s[:, 2]
+        AB, BC, CA = (A + B) / 2, (B + C) / 2, (C + A) / 2
+        out.append(np.concatenate([values[~split], np.stack([A, AB, CA], 1), np.stack([AB, B, BC], 1),
+                                   np.stack([CA, BC, C], 1), np.stack([AB, BC, CA], 1)]))
+    return out
+
+
+def _relief_offsets(verts, tris, corner_uv, corner_n, rid, reliefs):
+    """Per vertex world offset to the objects' relief surfaces, as their shaders carve it: -(1 - h(uv)) x Depth x the
+    interpolated unit normal at each corner, averaged over the corners of a vertex (UV seams, split normals: one
+    watertight surface, the shader's two sides differ there by the seam's height step)."""
+    offset = np.zeros((len(tris), 3, 3))
+    for k, relief in enumerate(reliefs):
+        sel = rid == k
+        n = corner_n[sel]
+        n = n / np.maximum(np.linalg.norm(n, axis=2, keepdims=True), 1e-12)
+        h = relief.height(corner_uv[sel].reshape(-1, 2)).reshape(-1, 3)
+        offset[sel] = -((1 - h) * relief.depth)[..., None] * n
+    total, count = np.zeros((len(verts), 3)), np.zeros(len(verts))
+    np.add.at(total, tris.ravel(), offset.reshape(-1, 3))
+    np.add.at(count, tris.ravel(), 1)
+    return total / np.maximum(count, 1)[:, None]
+
+
+def _relief_texel(verts, tris, corner_uv, rid, reliefs):
+    """Smallest world size of a height texel over the objects' reliefs."""
+    sizes = []
+    for k, relief in enumerate(reliefs):
+        sel = rid == k
+        P, UV = verts[tris[sel]].astype(np.float64), corner_uv[sel]
+        area = np.linalg.norm(np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]), axis=1).sum()
+        e1, e2 = UV[:, 1] - UV[:, 0], UV[:, 2] - UV[:, 0]
+        uv_area = np.abs(e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]).sum()
+        if uv_area > 0:
+            scale = np.maximum(np.abs(np.array(relief.mapping[2][:2])), 1e-9)
+            sizes.append(math.sqrt(area / uv_area) / (np.array(relief.image.size) * scale).max())
+    return min(sizes) if sizes else None
+
+
+def _relief_surface(verts, tris, owner, extra, band, edge_min):
+    """The objects' triangles with their own relief, split where they reach 'band' (lo, hi along the floor's mean
+    normal n: (n, lo, hi)) until edges are under 'edge_min' (or RELIEF_MAX_TRIANGLES), and displaced to the relief.
+    Returns verts, tris, owner (per triangle), the number of split levels."""
+    corner_uv, corner_n, rid, reliefs = extra
+    n, lo, hi = band
+    texel = _relief_texel(verts, tris, corner_uv, rid, reliefs)
+    if texel is None:
+        return verts, tris, owner, 0
+    target = max(RELIEF_TEXELS * texel, edge_min)
+    for level in range(16):
+        moved = verts + _relief_offsets(verts, tris, corner_uv, corner_n, rid, reliefs)
+        h = moved[tris] @ n
+        edges = np.linalg.norm(verts[tris] - verts[np.roll(tris, 1, 1)], axis=2).max(1)
+        split = (rid >= 0) & (edges > target) & (h.max(1) >= lo - 2 * edges) & (h.min(1) <= hi + 2 * edges)
+        if not split.any() or len(tris) + 3 * split.sum() > RELIEF_MAX_TRIANGLES:
+            return moved, tris, owner, level
+        per_tri = np.repeat(np.stack([rid, owner], 1)[:, None], 3, 1)  # (T,3,2): split as corners
+        verts, tris, corner_uv, corner_n, per_tri = _subdivide(verts, tris, split, (corner_uv, corner_n, per_tri))
+        rid, owner = per_tri[:, 0].T.astype(np.int64)
+    return verts + _relief_offsets(verts, tris, corner_uv, corner_n, rid, reliefs), tris, owner, level + 1
+
+
+def _crossings_vectorized(slab, origin, step, shape, eps):
+    """First and second crossing depths per texel centre (as _bake's loop over the triangles, in one pass: for many
+    small triangles). Equal to the loop but where crossings of a texel lie within 'eps' of each other."""
+    H, W = shape
+    uv, z = slab[..., :2], slab[..., 2]
+    j0, i0 = np.maximum(np.ceil((uv.min(1) - origin) / step - 0.5), 0).astype(np.int64).T
+    j1, i1 = np.minimum(np.floor((uv.max(1) - origin) / step - 0.5), (W - 1, H - 1)).astype(np.int64).T
+    nj, ni = np.maximum(j1 - j0 + 1, 0), np.maximum(i1 - i0 + 1, 0)
+    count = nj * ni
+    k = np.repeat(np.arange(len(slab)), count)
+    local = np.arange(count.sum()) - np.repeat(np.cumsum(count) - count, count)
+    jj, ii = j0[k] + local % nj[k], i0[k] + local // nj[k]
+    a, b, c = uv[k, 0], uv[k, 1], uv[k, 2]
+    det = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])
+    u = origin[0] + (jj + 0.5) * step[0] - a[:, 0]
+    v = origin[1] + (ii + 0.5) * step[1] - a[:, 1]
+    with np.errstate(divide='ignore', invalid='ignore'):
+        l1 = (u * (c[:, 1] - a[:, 1]) - v * (c[:, 0] - a[:, 0])) / det
+        l2 = ((b[:, 0] - a[:, 0]) * v - (b[:, 1] - a[:, 1]) * u) / det
+    l0 = 1 - l1 - l2
+    x = l0 * z[k, 0] + l1 * z[k, 1] + l2 * z[k, 2]
+    ok = (np.abs(det) >= 1e-18) & (l0 >= -1e-9) & (l1 >= -1e-9) & (l2 >= -1e-9) & (x > 0)
+    idx, x = ii[ok] * W + jj[ok], x[ok]
+    first, second = np.full(H * W, np.inf), np.full(H * W, np.inf)
+    np.minimum.at(first, idx, x)
+    later = x > first[idx] + eps
+    np.minimum.at(second, idx[later], x[later])
+    return first.reshape(H, W), second.reshape(H, W)
 
 
 def _bake(surface, relief, objects, depsgraph=None):
@@ -410,23 +550,38 @@ def _bake(surface, relief, objects, depsgraph=None):
     0 = Depth below) of the objects' first interval inside the relief layer, (0, 0) where none. Returns the C,H,W
     array (bottom row first), the box (u0, v0, width, height) and numbers for the report."""
     depth = relief.depth
-    verts, tris, owner = _object_mesh(objects, depsgraph)
+    verts, tris, owner, extra = _object_mesh(objects, depsgraph, relief=True)
+    if not RELIEF:
+        extra = (*extra[:3], [])
+    corner_uv, corner_n, rid, reliefs = extra
+    rid = np.where(rid < len(reliefs), rid, -1)
+    carve = max([r.depth for r in reliefs], default=0.0)  # their relief lies up to this inside their mesh
     empty = np.zeros((3, 4, 4), np.float32), (0.0, 0.0, 1e-6, 1e-6), dict(slab_triangles=0, shape=(4, 4), touching=[])
-    box = lo, hi = verts.min(0) - 2 * depth, verts.max(0) + 2 * depth  # (the same floor triangles with or without cull)
+    box = lo, hi = verts.min(0) - 2 * depth - carve, verts.max(0) + 2 * depth + carve  # (same floor triangles with or without cull)
+    near = surface.world[np.all((surface.world.min(1) <= hi) & (surface.world.max(1) >= lo), 1)]
     if CULL:
         # Only the triangles in the band of the nearby floor along its mean normal, +- 2 Depth (one big mesh above
         # the floor would otherwise go through the floor coordinates, a Python loop per vertex on curved floors)
-        near = surface.world[np.all((surface.world.min(1) <= hi) & (surface.world.max(1) >= lo), 1)]
         if not len(near):
             return empty
         n = _unit(np.cross(near[:, 1] - near[:, 0], near[:, 2] - near[:, 0]).sum(0))
         h, vh = near.reshape(-1, 3) @ n, verts @ n
         th = vh[tris]
-        keep = (th.max(1) >= h.min() - 2 * depth) & (th.min(1) <= h.max() + 2 * depth)
+        keep = (th.max(1) >= h.min() - 2 * depth - carve) & (th.min(1) <= h.max() + 2 * depth + carve)
         if not keep.any():
             return empty
         used, inverse = np.unique(tris[keep], return_inverse=True)
         verts, tris, owner = verts[used], inverse.reshape(-1, 3), owner[keep]
+        corner_uv, corner_n, rid = corner_uv[keep], corner_n[keep], rid[keep]
+    splits, relief_used = 0, bool((rid >= 0).any() and len(near))
+    if relief_used:
+        # Objects with their own relief: their relief surface, finely split in the floor's layer
+        n = _unit(np.cross(near[:, 1] - near[:, 0], near[:, 2] - near[:, 0]).sum(0))
+        h = near.reshape(-1, 3) @ n
+        floor_texel = _world_per_uv(surface) / (np.array(relief.image.size)
+                                                * np.maximum(np.abs(np.array(relief.mapping[2][:2])), 1e-9)).max()
+        verts, tris, owner, splits = _relief_surface(verts, tris, owner, (corner_uv, corner_n, rid, reliefs),
+                                                     (n, h.min() - depth, h.max()), floor_texel * TEXEL_MIN)
     coords, orient, curved = _floor_coords(surface, verts, *box)
     d = coords[tris, 2]
     touching = [objects[k] for k in np.unique(owner[(d.min(1) < depth) & (d.max(1) > 0)])]
@@ -453,7 +608,7 @@ def _bake(surface, relief, objects, depsgraph=None):
             ok = (f >= 0) & (f <= 1)
             pts.append((a[ok] + f[ok, None] * (b[ok] - a[ok]))[:, :2])
     pts = np.concatenate(pts)
-    info = dict(slab_triangles=len(slab), touching=touching)
+    info = dict(slab_triangles=len(slab), touching=touching, relief_levels=splits, relief_triangles=len(tris) if relief_used else 0)
     if not len(pts):
         return empty[0], empty[1], dict(info, shape=(4, 4))
     # Texel: MAP_MAX over the footprint, not finer than TEXEL_MIN height texels; square in world units
@@ -473,7 +628,9 @@ def _bake(surface, relief, objects, depsgraph=None):
     uv = slab[..., :2]
     j0, i0 = np.maximum(np.ceil((uv.min(1) - origin) / step - 0.5), 0).astype(np.int64).T
     j1, i1 = np.minimum(np.floor((uv.max(1) - origin) / step - 0.5), (W - 1, H - 1)).astype(np.int64).T
-    for k in np.nonzero((j0 <= j1) & (i0 <= i1))[0]:
+    if relief_used:  # many small triangles: in one pass (the loop below: ~20 us per triangle, kept for flat meshes)
+        first, second = _crossings_vectorized(slab, origin, step, (H, W), eps)
+    for k in (np.nonzero((j0 <= j1) & (i0 <= i1))[0] if not relief_used else ()):
         a, b, c = uv[k]
         det = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
         if abs(det) < 1e-18:

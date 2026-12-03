@@ -178,11 +178,17 @@ SCENES = {'pole': (None, 1.5, 1.0, None, 'v70,v82'),
           'suzanne': (None, 8.0, 4.0, None, 'user'),  # the user's case (work/extrude/depth_change.py)
           'gravel': ('ganges_river_pebbles', 2.16, 1.0, 0.12, 'v45'),
           # 1 m box sunk 3 cm in a 4 m floor, close low view of its face over the stones (dark fringe, 2026-12-03)
-          'box': ('cobblestone_floor_08', 4.0, 2.0, 0.06, 'v78')}
+          'box': ('cobblestone_floor_08', 4.0, 2.0, 0.06, 'v78'),
+          # A sphere with its own Silhouette POM material (rustic_stone_wall_02) sunk in the floor: map baked from its
+          # relief ('map') vs from its flat mesh ('flat', module_contact.RELIEF off); ground truth = both displaced
+          'spom': ('cobblestone_floor_08', 4.0, 2.0, 0.06, 'v45,v70,v82,c80')}
+SPOM_BLACK = 150  # spom scene (5.3): black px (ground truth lit) of the map at most POM only's + this. Map baked from the
+# rock's flat mesh: 1339-11129 px more at v70 / v82 / c80 (floor transparent where the rock's shader carves: a hole)
+SPOM_ROCK = ('rustic_stone_wall_02', 0.3, 0.035, 0.06, (2.0, 1.0))  # set, radius m, sunk m, Displacement scale, Mapping
 USER_CAMERA = ((0.6, -4.2, 0.55), (0.0, -0.8, 0.1))
 # Ground truth region (x0, x1, y0, y1) and grid step (m) of the large floors
 GT_REGION = {'suzanne': ((-2.2, 2.2, -2.7, 2.0), 0.003), 'gravel': ((-0.75, 0.75, -0.75, 0.75), 0.001),
-             'box': ((-0.8, 0.8, -1.3, -0.3), 0.0025)}
+             'box': ((-0.8, 0.8, -1.3, -0.3), 0.0025), 'spom': ((-0.6, 0.6, -0.75, 0.45), 0.0025)}
 FRINGE_MAX = 1000  # box scene, map: object pixels > 0.25 darker than ground truth (dark fringe of the floor's shadow on
 # the object's sunk face); Blender 5.3: 4396 before the outline-entry bisection (module_pom._object_march), 142 after.
 # Not asserted on 5.0-5.2: EEVEE 5.0 shades the whole sunk band of the face grey (known quirk, 2172 px with the fix)
@@ -242,6 +248,9 @@ def build_scene(args, kind, ctx, files, sun):
         suz.data.materials.append(solid_material('blue', (0.15, 0.3, 0.35)))
         objects = [suz]
         H.aim_light(sun, (-0.4, -0.6, 0.7))
+    elif kind == 'spom':
+        objects = [spom_rock(args, ctx)]
+        floor['spom_no_contact'] = True  # the rock (a Silhouette POM floor too) takes no map of this floor
     elif kind == 'box':
         objects = [solid('box', 'cube', (1.0,), (0.0, 0.0, -0.03), (0.8, 0.8, 0.8))]
         H.aim_light(sun, (-0.35, -0.75, 0.6))
@@ -258,6 +267,57 @@ def build_scene(args, kind, ctx, files, sun):
         H.aim_light(sun, (0.8, 0.25, 0.42))
     bpy.context.view_layer.update()
     return floor, mat, objects, normal, spec
+
+
+def spom_rock(args, ctx):
+    """UV sphere (harness mesh, texture tiled SPOM_ROCK Mapping) with its own Silhouette POM material, sunk in the
+    floor."""
+    set_name, radius, sunk, scale, uv_scale = SPOM_ROCK
+    files = M.set_files(glob.glob(os.path.join(os.path.dirname(args.set), set_name, '*_diff_*'))[0])
+    H.SHAPES['sphere'] = (True, True, uv_scale, True)
+    rock = H.make_object('sphere_rock', 'sphere', 128, 64, (1.0, 1.0))
+    rock.data.transform(Matrix.Scale(radius, 4))
+    rock.location = (0.0, 0.0, radius - sunk)
+    color_img = bpy.data.images.load(files['color'], check_existing=True)
+    values = M.file_values(files['height'], (color_img.size[1], color_img.size[0]))
+    _, lo, hi = module_pbr_maps.height_from_file(values, True)
+    scene = bpy.context.scene
+    scene.spom.tile_bool, scene.spom.depth = True, scale * (hi - lo)
+    mat = M.make_material('rock', files, 'linked', scale, uv_scale)
+    rock.data.materials.append(mat)
+    M.generate(ctx, rock, mat)
+    log(f'spom rock: radius {radius} m, sunk {sunk} m, depth '
+        f'{mat.node_tree.nodes[module_pom.NODE_NAME].inputs["Depth"].default_value * 1000:.1f} mm')
+    return rock
+
+
+def gt_rock(rock):
+    """The rock as a dense harness sphere displaced inward by its own height image and Depth, ground-truth material."""
+    mat = rock.data.materials[0]
+    _, radius, _, _, uv_scale = SPOM_ROCK
+    height = module_pom.read_image(bpy.data.images[f'{mat.name}_pom_height'], 0)
+    depth = mat.node_tree.nodes[module_pom.NODE_NAME].inputs['Depth'].default_value
+    H.SHAPES['sphere'] = (True, True, uv_scale, True)
+    gt = H.make_object('rock_gt', 'sphere', 1536, 768, (1.0, 1.0), height, depth / radius)
+    gt.data.transform(Matrix.Scale(radius, 4))
+    gt.matrix_world = rock.matrix_world
+    gt.data.materials.append(gt_material(mat))
+    module_pom.bake_surface_attributes(gt.data)
+    return gt
+
+
+def gt_material(mat):
+    """Copy of a Silhouette POM material that shades a truly displaced mesh: Depth 0, no normal map, no Wall Fix."""
+    gt_mat = mat.copy()
+    pom = gt_mat.node_tree.nodes[module_pom.NODE_NAME]
+    pom.inputs['Depth'].default_value = 0.0
+    pom.inputs['Normal Strength'].default_value = 0.0
+    pom.inputs['Wall Fix'].default_value = 0.0
+    for fc in list(gt_mat.node_tree.animation_data.drivers if gt_mat.node_tree.animation_data else []):
+        if 'Depth' in fc.data_path:
+            gt_mat.node_tree.animation_data.drivers.remove(fc)
+    gt_mat.use_transparent_shadow = False
+    return gt_mat
 
 
 def solid_material(name, color):
@@ -309,16 +369,7 @@ def gt_floor(floor, mat, spec):
         shape, nu, nv, size, uv_scale, tile = spec
         gt = H.make_object('floor_gt', shape, nu, nv, size, height, depth)
     gt.matrix_world = floor.matrix_world
-    gt_mat = mat.copy()
-    pom = gt_mat.node_tree.nodes[module_pom.NODE_NAME]
-    pom.inputs['Depth'].default_value = 0.0
-    pom.inputs['Normal Strength'].default_value = 0.0
-    pom.inputs['Wall Fix'].default_value = 0.0
-    for fc in list(gt_mat.node_tree.animation_data.drivers if gt_mat.node_tree.animation_data else []):
-        if 'Depth' in fc.data_path:
-            gt_mat.node_tree.animation_data.drivers.remove(fc)
-    gt_mat.use_transparent_shadow = False
-    gt.data.materials.append(gt_mat)
+    gt.data.materials.append(gt_material(mat))
     gt.data.materials.append(floor.data.materials[1])
     module_pom.bake_surface_attributes(gt.data)
     log(f'gt floor: {sum(len(p.vertices) - 2 for p in gt.data.polygons):,} triangles')
@@ -349,6 +400,8 @@ def views_for(args, kind, objects, normal):
                 continue
             elevation = float(view[1:])
             dist = {45: 1.1, 70: 1.0, 82: 1.0}.get(int(elevation), 1.0) + radius * 2
+            if view[0] == 'c':  # close low view at the contact
+                dist = 0.35 + radius
             if kind == 'box':
                 out.append((obj, view, elevation, 0.6, front_contact(obj), front_contact(obj)))
                 continue
@@ -454,6 +507,13 @@ def main():
         render_all('pom', [floor])
         info = dict(pom=(0, 0.0))
 
+        if kind == 'spom':  # before: the map baked from the rock's flat mesh
+            addon = sys.modules[M.NAME + '.module_contact']
+            addon.RELIEF = False
+            info['flat'] = (0, contact_op(ctx, floor, objects, False))
+            render_all('flat')
+            render_all('flat', [floor])
+            addon.RELIEF = True
         if 'map' in args.methods:
             info['map'] = (0, contact_op(ctx, floor, objects, False))
             if args.check and kind == args.scenes.split(',')[0]:
@@ -463,11 +523,16 @@ def main():
 
         if not args.no_gt:
             gt = gt_floor(floor, mat, spec)
+            rocks = [(o, gt_rock(o)) for o in objects if kind == 'spom']
+            for o, g in rocks:
+                o.hide_render = True
             floor.hide_render = True
             render_all('gt')
             render_all('gt', [gt])
             gt.hide_render = True
             floor.hide_render = False
+            for o, g in rocks:
+                o.hide_render, g.hide_render = False, True
         report(args, kind, views, frames, cam, info, results, normal)
         if module_contact.contacts(floor):
             remove_op(ctx, floor)
@@ -503,24 +568,30 @@ def report(args, kind, views, frames, cam, info, results, normal):
         contact_px = pixel(cam, contact)
         depth = bpy.data.objects['floor'].data.materials[0].node_tree.nodes[module_pom.NODE_NAME].inputs['Depth'].default_value
         size = (320, 180)  # 100% crops, shown at 200% (same size as the half frames)
-        variants = [x for x in ('pom', 'map', 'gt') if x in f]
+        variants = [x for x in ('pom', 'flat', 'map', 'gt') if x in f]
         img = {x: f[x][0] for x in variants}
         line = f'{kind} {obj.name} {view} {args.engine} depth {depth * 1000:.1f}mm:'
         cut = lambda a, c: crop(a, c, size)  # noqa: E731
         if 'gt' in img:
-            for x in ('pom', 'map'):
+            edges = {}
+            lum = lambda a: H.on_black(a)[..., :3].mean(-1)  # noqa: E731
+            for x in ('pom', 'flat', 'map'):
                 if x not in img:
                     continue
                 iou, edge = mask_metrics(cut(f[x + '_mask'][0], contact_px)[..., 3], cut(f['gt_mask'][0], contact_px)[..., 3])
+                # Black where the ground truth is lit: nothing (or an unlit sunk face) drawn behind a transparent floor
+                black = int(((lum(img[x]) < 0.03) & (lum(img['gt']) > 0.1)).sum())
+                edges[x] = black
                 wrong = int(((f[x + '_mask'][0][..., 3] > 0.5) ^ (f['gt_mask'][0][..., 3] > 0.5)).sum())
                 # Object seen in both, much darker than in the ground truth: its sunk part wrongly shadowed by the floor
-                lum = lambda a: H.on_black(a)[..., :3].mean(-1)  # noqa: E731
                 dark = int(((f[x + '_mask'][0][..., 3] > 0.5) & (f['gt_mask'][0][..., 3] > 0.5)
                             & (lum(img['gt']) - lum(img[x]) > 0.25)).sum())
                 line += f' {x}: IoU {iou:.4f} edge {edge:.2f}px frame {wrong}px MAE contact ' \
-                        f'{mae(cut(img[x], contact_px), cut(img["gt"], contact_px)):.4f} dark on object {dark}px |'
+                        f'{mae(cut(img[x], contact_px), cut(img["gt"], contact_px)):.4f} dark on object {dark}px black {black}px |'
                 if kind == 'box' and x == 'map' and bpy.app.version >= (5, 3, 0):
                     assert dark < FRINGE_MAX, f'box: dark fringe on the object, {dark} px'
+            if kind == 'spom' and bpy.app.version >= (5, 3, 0):  # the rock's relief baked: no hole at its carved base
+                assert edges['map'] <= edges['pom'] + SPOM_BLACK, f'spom {view}: black {edges["map"]} px (pom {edges["pom"]})'
         line += ' render ' + ' '.join(f'{x} {f[x][1]:.2f}s' for x in variants) + ' | ' + \
             ', '.join(f'{x} {tris:,} tris op {op:.3f}s' for x, (tris, op) in info.items() if x != 'pom')
         log('METRIC', line)

@@ -49,10 +49,12 @@ adds the functional checks: re-run / Generate re-run / remove / save -> reopen; 
 Scenes: `flat` (cylinder + sphere), `curved` (post on a sphere floor), `pole` (12 mm pole), `suzanne` (the user's case:
 8 m floor, Mapping 4, subdivided Suzanne partly buried, low camera; `--depth 0.09` / `0.176`), `gravel` (tilted box
 pushed into ganges_river_pebbles), `box` (1 m cube sunk 3 cm in cobblestone_floor_08, close low view of its face: asserts
-no dark fringe of the floor's shadow on the face, 5.3 only):
+no dark fringe of the floor's shadow on the face, 5.3 only), `spom` (0.3 m sphere with its own Silhouette POM material,
+rustic_stone_wall_02, sunk 3.5 cm in cobblestone_floor_08; adds a `flat` column = map baked from the sphere's flat mesh;
+ground truth displaces both; asserts the map shows no black gap under the sphere, 5.3 only):
 
     blender -b --factory-startup --python dev/contact_test.py -- --set work/ph/cobblestone_floor_04 --out ABS_OUT \
-        [--scenes flat,curved,pole,suzanne,gravel,box] [--views v45,v70,v82] [--engine cycles] [--methods map|none] \
+        [--scenes flat,curved,pole,suzanne,gravel,box,spom] [--views v45,v70,v82] [--engine cycles] [--methods map|none] \
         [--depth 0.09] [--check] [--perf --views v70 --samples 64]
 
 **0.2.x Contact Patch migration** (make a file with the released add-on from a worktree of a 0.2.x commit, in its own

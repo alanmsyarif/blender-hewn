@@ -48,7 +48,7 @@ whose outline is never seen.
 
 ## 1. Install
 
-1. Download `SilhouettePOM-v0.3.0.zip` from the
+1. Download `SilhouettePOM-v0.3.1.zip` from the
    [Releases page](https://github.com/alanmsyarif/blender-silhouette-pom/releases) (do not unzip it).
 2. **Edit > Preferences > Add-ons**, the drop-down arrow at the top right of the list, **Install from Disk...**, pick the zip.
 3. Tick **Silhouette POM** in the list. Nothing else to install: no Python packages, no model download.
@@ -211,6 +211,10 @@ and the object's own sunk surface shows. Light reaches the sunk part between the
   update. Shadow rays crossing the floor meet the stones, so light reaches the
   object's sunk part only between them. The floor's own self-shadow (toward the panel Light) ignores the objects:
   their real cast shadow already darkens the floor.
+- A contact object with its own Silhouette POM material (a POM rock on a POM floor) is baked from its relief, not its
+  flat mesh, so the floor does not open a dark gap where the rock's surface is carved in. Changing the rock's Depth or
+  Mapping rebuilds the map. The bake then takes longer (about 0.5 s instead of 0.2-0.4 s for a 0.3 m rock).
+  When two Silhouette POM objects touch, only the larger one (the ground) takes the other as a contact.
 - After editing the **floor** mesh, click Contact again: Auto update watches the contact objects and Depth, not the
   floor.
 - The floor's material gets **transparent shadows** while a contact exists, also an automatic one (light must reach
