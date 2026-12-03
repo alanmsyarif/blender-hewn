@@ -168,7 +168,7 @@
     <h2 class="wide">Objects that stand in the relief</h2>
     <p>Parallax writes no depth. An object standing on a parallax floor meets the flat mesh, so its base ends on a straight line above the stones.</p>
     <p>Contact bakes the part of the object that sits inside the relief into a small image under the floor. The march meets it along with the stones: where a stone comes first, the stone covers the object; where the object comes first, the floor lets the object's own surface show. It happens by itself: any mesh that reaches into the relief of a Silhouette POM floor sinks in, with nothing to select or click. Remove keeps an object out.</p>
-    <p>It adds no geometry, bakes in 0.1 to 2 seconds depending on how dense the object is, and follows objects that are added, moved, scaled, deleted or animated. The outline at the base stays smooth in close-ups.</p>
+    <p>It adds no geometry, bakes in 0.1 to 2 seconds depending on how dense the object is, and follows objects that are added, moved, scaled, deleted or animated. The outline at the base stays smooth in close-ups. A Silhouette POM rock on a Silhouette POM floor meets the floor with its own relief, not its flat mesh, so no gap opens under it.</p>
     <figure class="polygons">
       <img src="img/page_contact_base.jpg" width="2416" height="400" loading="lazy" alt="The base of a pale cylinder standing on cobblestones, three times. With parallax only the cylinder ends on a straight line above the stones. With Contact and with true displacement the base sits lower, down among the stones, and the two look the same.">
       <figcaption>Base of the cylinder at twice full size. Left: parallax only. Middle: Contact. Right: true displacement on a dense mesh, the target.</figcaption>
@@ -211,7 +211,7 @@
     <ol class="steps">
       <li><h3>Select the colour image</h3><p>In the Shader Editor, click the image node that feeds Base Color on your material.</p></li>
       <li><h3>Set the depth</h3><p>Depth is a real length: 3 cm of relief is 3 cm, whatever the scale of the object. If the material has a Displacement node, its scale is used.</p></li>
-      <li><h3>Generate</h3><p>Open the SPOM tab in the Shader Editor sidebar (N) and click Generate Silhouette POM Material. Height, normal, roughness and ambient occlusion are picked up from the material, or from the files next to the colour image. A missing height, normal or ambient occlusion map is worked out from the ones you have. Roughness is never invented.</p></li>
+      <li><h3>Generate</h3><p>Open the SPOM tab in the Shader Editor sidebar (N) and click Generate Silhouette POM Material. Height, normal, roughness and ambient occlusion are picked up from the material, or from the files next to the colour image. A missing height, normal or ambient occlusion map is worked out from the ones you have. Roughness is never invented. A 4K set takes about 17 seconds; the cursor counts the progress.</p></li>
     </ol>
   </div>
 </section>
@@ -257,7 +257,7 @@
     <ul class="limits">
       <li>The relief is carved below the mesh. It can cut into the outline, never extend past it, so the object looks slightly smaller.</li>
       <li>Parallax writes no depth. Contact covers objects standing in the relief. The shadow cast by the part of an object above the floor still lands on the flat surface, not on the stones.</li>
-      <li>Contact works for one floor per material: two floors sharing a material need their own copies. Objects far apart on one floor share one contact map, so their outlines get coarser.</li>
+      <li>Contact works for one floor per material: two floors sharing a material need their own copies. Objects far apart on one floor share one contact map, so their outlines get coarser. Where a Silhouette POM rock meets a Silhouette POM floor, the outline is less exact at very grazing views.</li>
       <li>Only bulging surfaces break the outline. Where the surface is hollow or saddle-shaped, it behaves like ordinary parallax.</li>
       <li>Sharp edges between flat faces, such as the edges of a cube, stay straight.</li>
       <li>The relief is cut at the border of the whole texture square, not at the borders of UV islands inside it.</li>

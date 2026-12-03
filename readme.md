@@ -24,7 +24,7 @@ The material needs a colour Image Texture node and a height or normal map, eithe
 
 1. Object Mode, the mesh selected (it needs a UV map). In the **Shader Editor**, click the colour **Image Texture** node.
 2. Press **N**, open the **SPOM** tab. Set **Depth**, the real depth of the relief in scene units: 2 to 5 cm suits cobblestones (ignored if the material has a Displacement node: its Scale is used). Tick **Seamless (tile)** when the texture repeats across the mesh, as on a sphere; leave it off on a floor or wall whose edges should cut the relief. Optional: pick a **Light** for self-shadows; raise **Quality** for deep relief seen at grazing angles.
-3. Click **Generate Silhouette POM Material**. A *Silhouette POM* node group is inserted between your images and the Principled BSDF; your image nodes stay. Running it again replaces its own nodes and keeps the inputs you changed.
+3. Click **Generate Silhouette POM Material**. A *Silhouette POM* node group is inserted between your images and the Principled BSDF; your image nodes stay. Running it again replaces its own nodes and keeps the inputs you changed. A 4K set takes about 17 s; the mouse cursor counts the progress.
 
 A 4K set takes about 17 s on the test machine (RTX 5050), then the shader compiles. Re-run after changing the Mapping node; mesh edits need no re-run.
 
@@ -58,7 +58,7 @@ The Object Map adds no triangles and about 16 % to the EEVEE frame time over Sil
 - **Uses your maps.** Height, normal, roughness and AO are read from the material or from files named like the colour image (Poly Haven, ambientCG, common names). 8-bit, 16-bit and float heights; OpenGL or DirectX normals. A missing AO or normal is derived from the height, a missing height from the normal map. Roughness is never invented.
 - **Outline breaks on curved meshes** (spheres, cylinders, organic shapes): rays that come back out of the relief miss. On open meshes the relief is also cut at the texture's border.
 - **Depth in scene units**, object scale respected. With a Displacement node, Depth = its Scale x the height range.
-- **Contact**: objects sink into the relief and the stones in front cover their base. Object Map: no geometry, follows moved, scaled and animated objects, including Render Animation. (The dense Contact Patch of 0.2.x is gone; files that use it get an Object Map when opened.)
+- **Contact**: objects sink into the relief and the stones in front cover their base. Object Map: no geometry, follows moved, scaled and animated objects, including Render Animation. An object with its own Silhouette POM material (a POM rock on a POM floor) meets the floor with its relief, not its flat mesh, so no gap opens under it. (The dense Contact Patch of 0.2.x is gone; files that use it get an Object Map when opened.)
 - **Self-shadows** toward a light you pick (moving it updates them), **Floor Cut** (the low parts turn transparent so the ground below shows, as sand between pebbles), optional **Relief Shadows** (the cast shadow follows the relief), **Wall Fix** (steep stone sides take their grain from the top instead of a few stretched texels).
 - **Live node inputs**: Depth, Steps, Dither, shadow and Wall Fix settings change without re-running.
 - Generated maps are packed in the .blend. Mesh edits are re-baked when you leave Edit or Sculpt mode.
@@ -72,7 +72,7 @@ The Object Map adds no triangles and about 16 % to the EEVEE frame time over Sil
 - The relief is carved below the mesh: it cuts into the outline, never extends past it. The object looks slightly smaller than with true displacement.
 - Only bulging surfaces break the outline. Sharp edges between flat faces (a cube) stay straight. Only the UV square is clipped, not island borders inside it.
 - POM writes no depth: intersections with other objects follow the mesh (Contact fixes it where objects touch the floor). Cast shadows follow the mesh unless Relief Shadows is on.
-- Contact: the shadow of an object's part above the floor lands on the flat floor surface, not on the stones. One contact floor per material; keep contacts away from UV seams.
+- Contact: the shadow of an object's part above the floor lands on the flat floor surface, not on the stones. One contact floor per material; keep contacts away from UV seams. Where a Silhouette POM object meets a Silhouette POM floor, the outline is less exact at very grazing views.
 - In Cycles, an object's sunk band can read lighter than real geometry when nothing is below the floor; a ground or a dark world below hides it.
 - Blender 5.0, EEVEE: the thin sunk band of a contact object can shade differently between renders. 5.3 is consistent.
 - Back faces are discarded: a single-sided plane is invisible from behind.
