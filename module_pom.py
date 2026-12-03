@@ -255,8 +255,9 @@ def _objects(t, ray, uv, below, below_prev=None):
     signed distances (> 0: true; -1000 without a map): 'point' the ray is inside an object, 'top' inside an outline
     and below its top, 'swept' (with 'below_prev', the ray at the previous step) the step went through an object; and
     'present' (1 inside an outline)."""
-    # Closest: no mipmaps. Linear filtering in EEVEE picks a mip level from the screen derivatives of the march UV
-    # (jittered per pixel), which blurs the outline at grazing views (thin pole at 82 deg: IoU 0.86 vs 0.96)
+    # Interpolation set by set_objects: Cubic for maps with a distance field (module_contact._distance_field), whose
+    # outline then interpolates to a smooth line (Closest drew the texel staircase in close-ups). Not Linear: EEVEE picks
+    # its mip level from the screen derivatives of the jittered march UV (pole 82 deg: IoU .87 -> .74); Cubic keeps .87
     node = t.named('ShaderNodeTexImage', {'Vector': uv}, extension='CLIP', interpolation='Closest')
     node.label = OBJECTS
     rgb = t.node('ShaderNodeSeparateColor', node.outputs['Color']).outputs
@@ -361,11 +362,15 @@ def _object_march(t, ray, steps, jitter):
     s_in = zone.outputs['SIn']
 
     keys = ('Found', 'SLo', 'SHi', 'PFound', 'PLo', 'PHi')
-    state, zone = t.repeat(0, **{k: zone.outputs[k] for k in keys})
+    # The outline entry is bisected too (ILo .. IHi): the first sample inside is up to a step late, and a light ray that
+    # skims a stone top and enters the outline right behind it then counts the stone as first: the floor shadowed the
+    # objects' sunk part in a jittered band along the stones (dark spiky fringe on a box face, 2026-12-03)
+    state, zone = t.repeat(0, **{k: zone.outputs[k] for k in keys}, IHi=s_in,
+                           ILo=t.math('SUBTRACT', s_in, t.math('DIVIDE', 1.0, steps)))
     state['Iteration'].node.label = OBJECTS + ' Refine'
     for k in ('Found', 'PFound'):
         t.set(zone.inputs[k], state[k])
-    for lo, hi, test in (('SLo', 'SHi', 'top'), ('PLo', 'PHi', 'point')):
+    for lo, hi, test in (('SLo', 'SHi', 'top'), ('PLo', 'PHi', 'point'), ('ILo', 'IHi', 'present')):
         s = t.math('MULTIPLY', t.math('ADD', state[lo], state[hi]), 0.5)
         up = t.math('GREATER_THAN', _objects(t, ray, _obj_uv(t, ray, s), _below(t, ray, s))[test], 0.0)
         t.set(zone.inputs[lo], t.lerp(s, state[lo], up))
@@ -375,7 +380,7 @@ def _object_march(t, ray, steps, jitter):
     point = _objects(t, ray, _obj_uv(t, ray, s), _below(t, ray, s))['point']
     hit_a = t.math('MULTIPLY', zone.outputs['Found'], t.math('GREATER_THAN', point, 0.0))
     hit = t.math('MAXIMUM', hit_a, zone.outputs['PFound'])
-    return hit, t.lerp(zone.outputs['PHi'], s, hit_a), s_in
+    return hit, t.lerp(zone.outputs['PHi'], s, hit_a), zone.outputs['IHi']
 
 
 def _is_eevee(t):
@@ -461,9 +466,6 @@ def build_group(name, color_img, images, shadow, relief_shadows=False):
     t_exit = t.math('MINIMUM', t.math('DIVIDE', t.math('MULTIPLY', c, 2.0), q), 1e4)
     t_max = t.math('MULTIPLY_ADD', t_bottom, reaches_bottom,
                    t.math('MULTIPLY', t_exit, t.math('SUBTRACT', 1.0, reaches_bottom)))
-    # Contact patch (module_contact): real displaced geometry, no march (its UV is the hit), always opaque
-    patch = t.node('ShaderNodeAttribute', attribute_type='OBJECT', attribute_name='spom_patch').outputs['Fac']
-    t_max = t.math('MULTIPLY', t_max, t.math('SUBTRACT', 1.0, patch))
     # In ray fraction s = t / t_max, depth fraction r(s) = s (A + NB s)
     A = t.math('DIVIDE', t.math('MULTIPLY', c, t_max), depth)
     NB = t.math('DIVIDE', t.math('MULTIPLY', t.math('MULTIPLY', t_max, t_max), q),
@@ -514,7 +516,6 @@ def build_group(name, color_img, images, shadow, relief_shadows=False):
     inside = t.math('LESS_THAN', t.math('MAXIMUM', centered[0], centered[1]),
                     t.math('SUBTRACT', 0.5, i['Clip Margin']))
     alpha = t.math('MULTIPLY', t.math('MAXIMUM', found, reaches_bottom), t.lerp(inside, 1.0, i['Tile']))
-    alpha = t.math('MAXIMUM', alpha, patch)
     hit_height = t.tex(images['height'], uv)
     keep = t.math('SUBTRACT', 1.0, t.math('LESS_THAN', hit_height, i['Floor Cut']))
     alpha = t.math('MULTIPLY', t.math('MULTIPLY', alpha, keep), t.math('SUBTRACT', 1.0, back))
@@ -527,25 +528,9 @@ def build_group(name, color_img, images, shadow, relief_shadows=False):
     # with its own march), so the floor lets a light ray through once it reaches an object's outline before the stones,
     # whatever its depth there: a thin 'ray meets the object' band would be lost in the shadow map's texels (EEVEE)
     clear = t.math('SUBTRACT', 1.0, t.math('LESS_THAN', s_in, s))
-    # Floor around a contact patch (object property 'spom_contact'): transparent where the ray hits the relief inside
-    # the patch, and to shadow rays a bit further (the patch's own geometry casts and receives there). The mask is a
-    # distance field in mesh UV (0.5 at the patch margin), set by set_contact
-    cut_by = t.math('MULTIPLY', t.node('ShaderNodeAttribute', attribute_type='OBJECT',
-                                       attribute_name='spom_contact').outputs['Fac'], t.math('SUBTRACT', 1.0, patch))
-
-    def contact_mask(vector, suffix, threshold):
-        mapped = t.node('ShaderNodeVectorMath', vector, operation='MULTIPLY_ADD')
-        mapped.name = 'SPOM Contact Map' + suffix
-        mask = t.named('ShaderNodeTexImage', {'Vector': mapped.outputs['Vector']}, extension='CLIP')
-        mask.name = 'SPOM Contact' + suffix
-        return t.math('SUBTRACT', 1.0, t.math('MULTIPLY', cut_by, t.math('GREATER_THAN', mask.outputs['Color'], threshold)))
-    shadow_threshold = t.node('ShaderNodeValue')
-    shadow_threshold.name = 'SPOM Contact Threshold'
-    shadow_keep = contact_mask(t.node('ShaderNodeTexCoord').outputs['UV'], ' Shadow', shadow_threshold.outputs[0])
-    # Shadow rays (transparent shadows on): the relief casts (Relief Shadows) or the mesh does, minus the cut
-    shadow_alpha = t.math('MULTIPLY', t.math('MULTIPLY', alpha, shadow_keep) if relief_shadows else shadow_keep, clear)
-    t.set(o['Alpha'], t.lerp(t.math('MULTIPLY', alpha, contact_mask(uv_mesh, '', 0.5)), shadow_alpha,
-                             t.node('ShaderNodeLightPath').outputs['Is Shadow Ray']))
+    # Shadow rays (transparent shadows on): the relief casts (Relief Shadows) or the mesh does
+    shadow_alpha = t.math('MULTIPLY', alpha, clear) if relief_shadows else clear
+    t.set(o['Alpha'], t.lerp(alpha, shadow_alpha, is_shadow))
 
     # Shading from the maps at the displaced UV
     occlusion = 1.0
@@ -558,7 +543,6 @@ def build_group(name, color_img, images, shadow, relief_shadows=False):
                                                      'Color': t.tex(images['normal'], uv)}).outputs['Normal']
     color = t.tex(color_img, uv)
     hit_depth = t.math('MULTIPLY', s, t.math('MULTIPLY_ADD', NB, s, A))
-    hit_depth = t.lerp(hit_depth, t.math('SUBTRACT', 1.0, hit_height), patch)  # self-shadow as on the floor
 
     if 'wall' in images:
         # Steep walls cover a few photo texels, stretched into streaks. Fold the plateau over the
@@ -615,7 +599,6 @@ def build_group(name, color_img, images, shadow, relief_shadows=False):
         occlusion = t.math('MULTIPLY', occlusion, t.math('SUBTRACT', 1.0, darkening))
     t.set(o['Normal'], shading_normal)
     t.set(o['Base Color'], t.scale(color, occlusion))
-    set_contact(t.nt, images.get('contact'))
     set_objects(t.nt, images.get('objects'))
     return t.nt
 
@@ -626,6 +609,8 @@ def set_objects(group, image):
     for node in group.nodes:
         if node.label == OBJECTS:
             node.image = image
+            # Cubic for maps with a distance field (see _objects), Closest for 0.2.x binary maps
+            node.interpolation = 'Cubic' if image is None or image.get('spom_sdf') else 'Closest'
         elif node.label == OBJECTS + ' Refine':
             node.inputs['Iterations'].default_value = OBJECT_REFINES if image is not None else 0
         elif node.label == OBJECTS + ' March':  # as many steps as the relief march (Cycles: at most CYCLES_MAX_OBJECT_STEPS)
@@ -642,18 +627,6 @@ def set_objects(group, image):
         elif node.name == OBJECTS + ' Map':
             node.inputs[1].default_value = (1 / box[2], 1 / box[3], 0.0)
             node.inputs[2].default_value = (-box[0] / box[2], -box[1] / box[3], 0.0)
-
-
-def set_contact(group, image):
-    """Contact mask of the group (module_contact), None: no cut. The image holds its UV box (origin, size) and
-    the shadow threshold."""
-    box = tuple(image['spom_box']) if image is not None else (0.0, 0.0, 1.0, 1.0)
-    for suffix in ('', ' Shadow'):
-        group.nodes['SPOM Contact' + suffix].image = image
-        mapped = group.nodes['SPOM Contact Map' + suffix]
-        mapped.inputs[1].default_value = (1 / box[2], 1 / box[3], 0.0)
-        mapped.inputs[2].default_value = (-box[0] / box[2], -box[1] / box[3], 0.0)
-    group.nodes['SPOM Contact Threshold'].outputs[0].default_value = image['spom_shadow'] if image is not None else 0.5
 
 
 # ------------------------------------------------------------------------
@@ -848,9 +821,6 @@ def generate(obj, material, color_node, maps, depth=0.03, quality='MEDIUM', tile
               for key in ('height', 'normal', 'ao', 'roughness', 'wall', 'base', 'detail') if key in maps}
     if 'base' in images:
         images['base'].colorspace_settings.name = color_node.image.colorspace_settings.name
-    contact = bpy.data.images.get(f'{material.name}_pom_contact')  # contact patch (module_contact) kept on re-run
-    if contact is not None:
-        images['contact'] = contact
     objects = bpy.data.images.get(f'{material.name}_pom_objects')  # object map (module_contact) kept on re-run
     if objects is not None:
         images['objects'] = objects
@@ -912,12 +882,12 @@ def generate(obj, material, color_node, maps, depth=0.03, quality='MEDIUM', tile
 
     # Binary alpha : dithered (no sorting) in EEVEE. Transparent shadows (EEVEE shadow maps and Cycles
     # shadow rays, 5.3) march the relief from the light : cast shadow outlines match true displacement, but
-    # EEVEE then lights a pale fringe on the dark side near the terminator. Off : opaque mesh shadows (a contact patch
-    # turns them on: the floor must let the light through to it, elsewhere its shadow alpha stays 1)
+    # EEVEE then lights a pale fringe on the dark side near the terminator. Off : opaque mesh shadows (an object map
+    # turns them on: light reaches the objects' sunk part between the stones, elsewhere the shadow alpha stays 1)
     material.surface_render_method = 'DITHERED'
     # Back faces are transparent to camera rays anyway (Alpha): culled, EEVEE no longer marches them in its depth
     # prepass (sphere frame -13 % at 16 steps). Shadows keep them (use_backface_culling_shadow untouched)
     material.use_backface_culling = True
-    material.use_transparent_shadow = relief_shadows or contact is not None or objects is not None
+    material.use_transparent_shadow = relief_shadows or objects is not None
     pom['spom_relief_shadows'] = relief_shadows
     return pom

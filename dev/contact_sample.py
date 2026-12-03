@@ -6,14 +6,14 @@ gets Silhouette POM (module_pom.generate on the raw height, Depth 0.04), the cub
 Convention: Midlevel 0.7 puts 30 % of his relief above the mesh; Silhouette POM only carves inward, so the floor mesh is
 raised by 0.3 x 0.04 = 12 mm along its vertex normals: same relief surface (h = 1 at the raised mesh).
 
-Renders Camera-1 (EEVEE 1920 x 1080 as in the file, or Cycles): POM only | object map | patch | true displacement (the
+Renders Camera-1 (EEVEE 1920 x 1080 as in the file, or Cycles): POM only | object map | true displacement (the
 raised floor as a dense mesh, every triangle split 'gt_split' times per edge, displaced by the same height along its
 interpolated normal) plus floor-holdout masks of the cube. Writes OUT/sample_<engine>.png (full frames, then 100 % crops
 at the cube's base with 'which object did the camera ray hit' error maps) and metric lines to OUT/metrics_sample.txt.
 The sample file is opened, never saved over.
 
     blender -b --factory-startup --python dev/contact_sample.py -- --blend work/pom-sample.blend --out ABS_OUT \
-        [--engine eevee|cycles] [--samples 64] [--gt-split 256] [--variants pom,map,patch,gt]
+        [--engine eevee|cycles] [--samples 64] [--gt-split 256] [--variants pom,map,gt]
 """
 import argparse
 import os
@@ -170,7 +170,7 @@ def main():
     p.add_argument('--engine', default='eevee')
     p.add_argument('--samples', type=int, default=64)
     p.add_argument('--gt-split', type=int, default=256)
-    p.add_argument('--variants', default='pom,map,patch,gt')
+    p.add_argument('--variants', default='pom,map,gt')
     args = p.parse_args(argv)
     args.out, args.blend = os.path.abspath(args.out), os.path.abspath(args.blend)
     os.makedirs(os.path.join(args.out, 'frames'), exist_ok=True)
@@ -197,12 +197,6 @@ def main():
         info['map'] = f'0 tris, bake {r["bake"] * 1000:.0f} ms, total {(time.perf_counter() - t0) * 1000:.0f} ms, map {r["shape"]}'
         render('map', [floor])
         module_contact.remove(floor)
-    if 'patch' in variants:
-        t0 = time.perf_counter()
-        r = module_contact.build(floor, [cube])
-        info['patch'] = f'{r["triangles"]:,} tris, build {time.perf_counter() - t0:.2f} s'
-        render('patch', [floor, module_contact.patch_object(floor)])
-        module_contact.remove(floor)
     if 'gt' in variants:
         gt = gt_mesh(floor, mat, args.gt_split)
         floor.hide_render = True
@@ -226,7 +220,7 @@ def main():
         return x, y_top + y
     centres = {'base': base((x0 + x1) // 2), 'end': base(x0 + (x1 - x0) // 8)}
     size = (480, 270)
-    names = [v for v in ('pom', 'map', 'patch', 'gt') if v in frames]
+    names = [v for v in ('pom', 'map', 'gt') if v in frames]
     up = lambda a: np.repeat(np.repeat(a, 2, 0), 2, 1)  # noqa: E731  (100 % crops shown at 200 %)
     rows = [[C.half(H.on_black(frames[v][0])) for v in names]]
     for where, c in centres.items():

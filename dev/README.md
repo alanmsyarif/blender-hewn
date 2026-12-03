@@ -31,21 +31,42 @@ re-bake):
 light move does not; object map: an animated object is re-baked on every frame change, and on every frame of a Render
 Animation (from the render depsgraph); renders before / stale / rebuilt):
 
-    blender -b --factory-startup --python dev/contact_auto_test.py -- --set work/ph/cobblestone_floor_04 --out ABS_OUT [--method map|patch]
+    blender -b --factory-startup --python dev/contact_auto_test.py -- --set work/ph/cobblestone_floor_04 --out ABS_OUT
 
-**Contact** (objects on the floor: POM only | Patch | Object Map | ref = patch over the whole floor | ground truth = the
-floor as a dense mesh displaced by the material's height image; object masks (floor = holdout) give IoU / edge px vs
-ground truth and a 'which object did the camera ray hit' error map (red: object only in the variant, blue: only in the
-ground truth); EEVEE or Cycles; `--check` adds the functional checks of both methods: patch height vs the image sampled
-in numpy, Depth driver, re-run / move / Generate re-run / remove / save -> reopen; `--perf` times POM only vs patch vs
-map). Scenes: `flat` (cylinder + sphere), `curved` (post on a sphere floor), `pole` (12 mm pole), `suzanne` (the user's
-case: 8 m floor, Mapping 4, subdivided Suzanne partly buried, low camera; `--depth 0.09` / `0.176`), `gravel` (tilted
-box pushed into ganges_river_pebbles):
+**Automatic contact** (no selection: every POM floor gets an object map of the meshes in its relief layer; drop / lift-off
+(untouched floor, render diff 0) / scale / light / hide_render / excluded and render-disabled collections / opt-out /
+non-mesh / Remove + Contact operators / two floors on one material, then the material copy + Generate route / animation
+landing and lifting / first sight of a 0.2.1 map / curved (sphere) floor drop and lift / handler time with 200 objects x
+3 floors / bake time with and without the far-vertex cull; writes results.txt, renders and curved_composite.png; sets
+without an AO file get a computed one):
 
-    blender -b --factory-startup --python dev/contact_test.py -- --set work/ph/cobblestone_floor_04 --out ABS_OUT         [--scenes flat,curved,pole,suzanne,gravel] [--views v45,v70,v82] [--engine cycles] [--methods patch,map]         [--depth 0.09] [--no-ref] [--check] [--perf --views v70 --samples 64]
+    blender -b --factory-startup --python dev/contact_detect_test.py -- --set work/ph/cobblestone_floor_08 --out ABS_OUT
+
+**Contact** (objects on the floor: POM only | Object Map | ground truth = the floor as a dense mesh displaced by the
+material's height image; object masks (floor = holdout) give IoU / edge px vs ground truth and a 'which object did the
+camera ray hit' error map (red: object only in the variant, blue: only in the ground truth); EEVEE or Cycles; `--check`
+adds the functional checks: re-run / Generate re-run / remove / save -> reopen; `--perf` times POM only vs the map).
+Scenes: `flat` (cylinder + sphere), `curved` (post on a sphere floor), `pole` (12 mm pole), `suzanne` (the user's case:
+8 m floor, Mapping 4, subdivided Suzanne partly buried, low camera; `--depth 0.09` / `0.176`), `gravel` (tilted box
+pushed into ganges_river_pebbles), `box` (1 m cube sunk 3 cm in cobblestone_floor_08, close low view of its face: asserts
+no dark fringe of the floor's shadow on the face, 5.3 only):
+
+    blender -b --factory-startup --python dev/contact_test.py -- --set work/ph/cobblestone_floor_04 --out ABS_OUT \
+        [--scenes flat,curved,pole,suzanne,gravel,box] [--views v45,v70,v82] [--engine cycles] [--methods map|none] \
+        [--depth 0.09] [--check] [--perf --views v70 --samples 64]
+
+**0.2.x Contact Patch migration** (make a file with the released add-on from a worktree of a 0.2.x commit, in its own
+temp user scripts dir; then open it with this add-on: patch, mask, Geometry Nodes group gone, Object Map of the same
+objects, contact outline vs a fresh map IoU >= 0.99, no hole in the floor; writes OUT/migrate.png and results.txt):
+
+    git worktree add work/old c7b6abe
+    BLENDER_USER_SCRIPTS=TMP_OLD blender -b --factory-startup --python dev/contact_migrate_test.py -- --make work/old \
+        --set work/ph/cobblestone_floor_08 --old-blend ABS_OLD.blend --out ABS_OUT_OLD
+    blender -b --factory-startup --python dev/contact_migrate_test.py -- --set work/ph/cobblestone_floor_08 \
+        --old-blend ABS_OLD.blend --out ABS_OUT
 
 **Contact on the 2020 Pixel Depth Offset sample** (patch D9198's `pom-sample.blend`, Camera-1: a cube sitting in gravel on
-a bumpy floor; floor raised 12 mm for its Midlevel 0.7; POM only | object map | patch | true displacement, crops on the
+a bumpy floor; floor raised 12 mm for its Midlevel 0.7; POM only | object map | true displacement, crops on the
 cube's base with error maps):
 
     blender -b --factory-startup --python dev/contact_sample.py -- --blend work/pom-sample.blend --out ABS_OUT [--engine cycles]
@@ -79,17 +100,22 @@ then parse / score with a venv holding `flip-evaluator numpy pillow`):
     cd OUT && BLENDER_USER_SCRIPTS=TMP BLENDER_USER_RESOURCES=RES blender -b --factory-startup --gpu-backend opengl --profile-gpu \
         --python REPO/dev/perf.py -- --mode time --set work/ph/cobblestone_floor_04 --out OUT [--competitor ZIP] [--engine cycles]
     blender -b --factory-startup --python dev/perf.py -- --mode quality|flicker --set SET --scale 0.06 --out OUT [--engine cycles]
-    VENV/python dev/perf.py --parse OUT          # GPU ms/sample per variant (Prepass / Shading / Shadow passes), wall clock
-    VENV/python dev/perf.py --score OUT          # NVIDIA FLIP + edge px vs true displacement, flicker, composites in OUT/score
+    VENV/python dev/perf.py --parse OUT \
+        # GPU ms/sample per variant (Prepass / Shading / Shadow passes), wall clock
+    VENV/python dev/perf.py --score OUT \
+        # NVIDIA FLIP + edge px vs true displacement, flicker, composites in OUT/score
 
 **User guide figures** (`docs/img/guide_*`): UI screenshots need a Blender window (no `-b`; covers the screen ~1.5 min,
 open every PNG, frames can come out stale, re-run), before / after renders are headless:
 
-    BLENDER_USER_SCRIPTS=TMP blender --gpu-backend vulkan --factory-startup -p 0 0 1920 1080 --python dev/guide_shots.py --         --set work/ph/cobblestone_floor_04 --out ABS_SHOTS
+    BLENDER_USER_SCRIPTS=TMP blender --gpu-backend vulkan --factory-startup -p 0 0 1920 1080 --python dev/guide_shots.py -- \
+        --set work/ph/cobblestone_floor_04 --out ABS_SHOTS
     BLENDER_USER_SCRIPTS=TMP blender -b --factory-startup --python dev/guide_renders.py -- --set work/ph/cobblestone_floor_04 --out RENDERS
     python dev/guide_figures.py ABS_SHOTS RENDERS
 
 **Polygon comparison** (product page figure: POM | displacement on the same mesh | displacement on a dense mesh, wireframes below; prints triangle counts)
 
     python dev/fetch_polyhaven.py work/ph cobblestone_floor_04
-    blender -b --factory-startup --python dev/polygons.py -- --set work/ph/cobblestone_floor_04 --out work/polygons \n        --hdri HDRI.hdr      # optional: HDRI lighting (the figure uses Poly Haven autumn_field_puresky, 1k)
+    blender -b --factory-startup --python dev/polygons.py -- --set work/ph/cobblestone_floor_04 --out work/polygons \n \
+        --hdri HDRI.hdr \
+        # optional: HDRI lighting (the figure uses Poly Haven autumn_field_puresky, 1k)

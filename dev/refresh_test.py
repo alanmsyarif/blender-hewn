@@ -60,9 +60,12 @@ def main():
     color_img = load(args.set, 'diff', data=False)
     to_np = lambda role: utils.image_to_array(load(args.set, role)).astype(np.float32)  # noqa: E731
     height = module_pbr_maps.height_from_file(to_np('disp')[0], True)[0]
+    has_ao = any('_ao_' in f for f in os.listdir(args.set))
     maps = module_pbr_maps.maps_from_height(utils.image_to_array(color_img), height, args.depth / 2.0, True,
-                                            normal=False, ao=False, max_size=2048)
-    maps.update(normal=to_np('nor_gl')[:3], ao=to_np('ao')[0], roughness=to_np('rough')[0])
+                                            normal=False, ao=not has_ao, max_size=2048)  # no AO file: computed
+    maps.update(normal=to_np('nor_gl')[:3], roughness=to_np('rough')[0])
+    if has_ao:
+        maps['ao'] = to_np('ao')[0]
     mat, color_node = H.make_material('floor', color_img)
     floor.data.materials.append(mat)
     module_pom.generate(floor, mat, color_node, maps, args.depth, 'MEDIUM', True, sun)

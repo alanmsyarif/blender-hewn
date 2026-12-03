@@ -2,7 +2,7 @@ bl_info = {
     'name': 'Silhouette POM',
     'description': 'Parallax occlusion material with broken silhouettes, from a PBR texture set',
     'author': 'Amsy3D',
-    'version': (0, 2, 1),
+    'version': (0, 3, 0),
     'blender': (5, 0, 0),
     'location': 'Node Editor > SPOM',
     'category': 'Material',
@@ -63,31 +63,11 @@ class SPOMProperties(PropertyGroup):
                     'Slower; in EEVEE a pale fringe can appear past the terminator. Off : the mesh casts them',
         default=False
     )
-    contact_method_enum: EnumProperty(
-        name='Method',
-        description='How objects meet the relief',
-        items=[('MAP', 'Object Map', 'No geometry: the objects\' part inside the relief layer is baked into a small image '
-                                     'the parallax march meets like the stones; where it meets an object first, the floor '
-                                     'turns transparent and the object\'s own sunk surface shows'),
-               ('PATCH', 'Patch', 'Real displaced geometry around the objects (dense mesh, hundreds of thousands of '
-                                  'triangles)')],
-        default='MAP'
-    )
-    contact_margin: FloatProperty(
-        name='Margin',
-        description='Contact patch: how far around the objects (in relief Depths) the floor becomes real geometry. '
-                    'Wider hides the base better at grazing views, more triangles',
-        default=2.0, min=0.5, soft_max=6.0
-    )
-    contact_spacing: FloatProperty(
-        name='Spacing',
-        description='Contact patch: one vertex every this many height map texels (1 = full detail, 4 = 16x fewer '
-                    'triangles)',
-        default=3.0, min=1.0, soft_max=8.0
-    )
     contact_auto_bool: BoolProperty(
-        description='Contact: update it by itself when the contact objects are moved, rotated, scaled or edited, or '
-                    'the Depth changes (once they stop changing; object map: also on frame change, for animation)',
+        description='Contact by itself: every mesh that renders and reaches into the relief of a Silhouette POM floor '
+                    'gets an Object Map contact (Remove keeps an object out, Contact brings it back), rebuilt when '
+                    'objects move or Depth changes and on frame change (animation, renders). Transparent shadows are on '
+                    'while a contact exists',
         default=True
     )
     contact_settle_bool: BoolProperty(
@@ -147,6 +127,7 @@ class SPOM_OT_Generate(Operator):
                                   depth=depth, quality=props.quality_enum,
                                   tile=props.tile_bool, light=props.light,
                                   relief_shadows=props.relief_shadows_bool)
+        _contact_seen.pop(context.object.name, None)  # its contact is looked at again (a material copy gets its own)
         # Sources for a re-run (the BSDF's inputs now come from the group)
         pom['spom_maps'] = {role: {'image': image.name, 'channel': -1 if channel is None else channel}
                             for role, (image, channel) in found.items()}
@@ -164,11 +145,11 @@ class SPOM_OT_Generate(Operator):
         return {'FINISHED'}
 
 
-class SPOM_OT_ContactPatch(Operator):
-    bl_idname = 'spom.contact_patch'
+class SPOM_OT_Contact(Operator):
+    bl_idname = 'spom.contact'
     bl_label = 'Contact'
     bl_description = ('The selected objects sink into the active object\'s Silhouette POM floor: the stones in front '
-                      'cover their base. Object Map: no geometry; Patch: displaced mesh around them')
+                      'cover their base (Object Map: no geometry)')
     bl_options = {'REGISTER', 'UNDO'}
 
     @classmethod
@@ -181,22 +162,21 @@ class SPOM_OT_ContactPatch(Operator):
         import time
         floor, props = context.object, context.scene.spom
         t0 = time.perf_counter()
+        for obj in context.selected_objects:  # back in after a Remove
+            if 'spom_no_contact' in obj:
+                del obj['spom_no_contact']
         objects = list(context.selected_objects) + module_contact.contacts(floor)
         try:
-            if props.contact_method_enum == 'MAP':
-                info = module_contact.build_map(floor, objects, props.contact_settle_bool)
-            else:
-                info = module_contact.build(floor, objects, props.contact_margin, props.contact_spacing,
-                                            props.contact_settle_bool)
+            info = module_contact.build_map(floor, objects, props.contact_settle_bool)
         except ValueError as e:
             self.report({'ERROR'}, str(e))
             return {'CANCELLED'}
-        _contact_seen[floor.name] = _contact_fingerprint(floor)  # settle moved objects: no auto rebuild for that
+        _contact_seen[floor.name] = _contact_state(floor)[1]  # settle moved objects: no auto rebuild for that
+        _contact_changed.pop(floor.name, None)
         _refresh_viewport(floor)
         drops = ''.join(f', settled {d * 1000:+.1f} mm' for d in info['drops'])
-        what = f'object map {info["shape"][1]} x {info["shape"][0]}' if props.contact_method_enum == 'MAP' else \
-            f'patch, {info["triangles"]:,} triangles'
-        self.report({'INFO'}, f'Contact: {what}{drops}, {time.perf_counter() - t0:.2f} s')
+        self.report({'INFO'}, f'Contact: object map {info["shape"][1]} x {info["shape"][0]}{drops}, '
+                              f'{time.perf_counter() - t0:.2f} s')
         return {'FINISHED'}
 
 
@@ -216,11 +196,16 @@ class SPOM_OT_ContactRemove(Operator):
     def execute(self, context):
         from . import module_contact
         floor = context.object
+        removed = [o for o in context.selected_objects if o != floor] or module_contact.contacts(floor)
         try:
-            module_contact.remove(floor, [o for o in context.selected_objects if o != floor])
+            module_contact.remove(floor, removed)
         except ValueError as e:
             self.report({'ERROR'}, str(e))
             return {'CANCELLED'}
+        for obj in removed:  # or auto contact puts them straight back (Contact with them selected: back in)
+            obj['spom_no_contact'] = True
+        _contact_seen[floor.name] = _contact_state(floor)[1]
+        _contact_changed.pop(floor.name, None)
         _refresh_viewport(floor)
         return {'FINISHED'}
 
@@ -333,23 +318,23 @@ class SPOM_PT_Panel(Panel):
                 layout.label(text=f'Cycles marches {module_pom.CYCLES_MAX_STEPS} of the {steps} Steps', icon='INFO')
             if steps > module_pom.CYCLES_MAX_OBJECT_STEPS and context.object.get('spom_objects'):
                 layout.label(text=f'Cycles: object map marches {module_pom.CYCLES_MAX_OBJECT_STEPS} steps', icon='INFO')
-        layout.label(text='Contact (objects, then floor)')
-        layout.row().prop(props, 'contact_method_enum', expand=True)
-        if props.contact_method_enum == 'PATCH':
-            row = layout.row()
-            row.prop(props, 'contact_margin')
-            row.prop(props, 'contact_spacing')
+        layout.label(text='Contact (auto: objects in the relief)')
+        warning = _contact_warning.get(context.object.name)
+        if warning:  # wrapped: a panel label cuts long text
+            import textwrap
+            for k, line in enumerate(textwrap.wrap(warning, 40)):
+                layout.label(text=line, icon='ERROR' if k == 0 else 'BLANK1')
         layout.prop(props, 'contact_settle_bool', text='Settle objects')
         layout.prop(props, 'contact_auto_bool', text='Auto update')
         row = layout.row()
-        row.operator('spom.contact_patch')
+        row.operator('spom.contact')
         row.operator('spom.contact_remove')
 
 
 # Registration
 
 
-classes = (SPOMProperties, SPOM_OT_Generate, SPOM_OT_ContactPatch, SPOM_OT_ContactRemove, SPOM_PT_Panel)
+classes = (SPOMProperties, SPOM_OT_Generate, SPOM_OT_Contact, SPOM_OT_ContactRemove, SPOM_PT_Panel)
 
 
 # Mesh refresh : the baked UV frame and curvature (pom_* attributes) go stale when the mesh is edited (extrude,
@@ -372,25 +357,96 @@ def _fingerprint(mesh):
     return hash(tuple(parts))
 
 
-# Contact patch auto update : the patch is built around the objects as they were. When they (or the Depth) change,
+# Contact auto update : the object map is built around the objects as they were. When they (or the Depth) change,
 # rebuild it once they have stopped changing for CONTACT_QUIET seconds and no modal operator (grab, scale...) runs.
 CONTACT_QUIET = 0.4
-_contact_seen = {}  # floor name -> fingerprint of what its patch was built from
+_contact_seen = {}  # floor name -> fingerprint of what its object map was built from
 _contact_changed = {}  # floor name -> time of the last change not built yet
 
 
-def _contact_fingerprint(floor, depsgraph=None):
-    """What the floor's contact was built from. 'depsgraph': the render's while an animation renders (the original
-    objects do not move then)."""
+def _contact_fingerprint(floor, objects, depsgraph=None):
+    """What the floor's contact is built from ('objects': its contact objects). 'depsgraph': the render's while an
+    animation renders (the original objects do not move then)."""
     from . import module_contact, module_pom
     at = (lambda o: o.evaluated_get(depsgraph)) if depsgraph is not None else (lambda o: o)  # noqa: E731
     material = module_contact.pom_material(floor)
-    items = [tuple(map(tuple, at(floor).matrix_world))]
+    items = [tuple(map(tuple, at(floor).matrix_world)), bool(floor.get('spom_objects'))]  # map lost (undo...): rebuilt
     if material is not None:
-        items.append(material.node_tree.nodes[module_pom.NODE_NAME].inputs['Depth'].default_value)
-    for obj in module_contact.contacts(floor):
+        items += [material.name, material.node_tree.nodes[module_pom.NODE_NAME].inputs['Depth'].default_value]
+    for obj in objects:
         items += [obj.name, tuple(map(tuple, at(obj).matrix_world)), tuple(at(obj).dimensions)]  # dimensions: edits
     return hash(tuple(items))
+
+
+# Automatic contact: every Silhouette POM floor gets an object map of the meshes that reach into its relief layer.
+# Candidates = world bounding box overlapping the floor's grown by Depth; the bake decides (no triangle in the layer:
+# not a contact).
+_contact_warning = {}  # floor name -> why its contact could not be built (shared material)
+
+
+def _rendering(view_layer):
+    """Original objects that render: own hide_render off and in a collection reached from the scene collection
+    through collections that are neither disabled in renders nor excluded from the view layer (any such path)."""
+    found, todo = set(), [view_layer.layer_collection]
+    while todo:
+        layer = todo.pop()
+        if layer.exclude or layer.collection.hide_render:
+            continue
+        found.update(o.original for o in layer.collection.objects if not o.original.hide_render)
+        todo += layer.children
+    return found
+
+
+def _boxes(view_layer, original=None):
+    """Objects of the view layer that render (originals) and their world bounding boxes (lo, hi: N,3), read in one
+    pass. 'view_layer': an evaluated one (render depsgraph, with its 'original') gives the evaluated poses."""
+    import numpy as np
+    layer_objects = view_layer.objects
+    objects = list(layer_objects)
+    n = len(objects)
+    m, b = np.empty(n * 16, np.float32), np.empty(n * 24, np.float32)
+    if None in objects:  # the base of an object just deleted, until the view layer syncs: one by one
+        objects = [o for o in objects if o is not None]
+        n = len(objects)
+        m = np.array([np.array(o.matrix_world).T for o in objects], np.float32)
+        b = np.array([[tuple(c) for c in o.bound_box] for o in objects], np.float32)
+    elif n:
+        layer_objects.foreach_get('matrix_world', m)  # column-major
+        layer_objects.foreach_get('bound_box', b)
+    m = m.reshape(n, 4, 4)
+    corners = np.einsum('nkj,nji->nki', b.reshape(n, 8, 3), m[:, :3, :3]) + m[:, None, 3, :3]
+    rendering = _rendering(original or view_layer)
+    keep = np.array([o.original in rendering for o in objects], bool)
+    return [o.original for o, k in zip(objects, keep) if k], corners.min(1)[keep], corners.max(1)[keep]
+
+
+def _floors(boxes):
+    """(index, floor) of the visible Silhouette POM floors (generated: baked attributes)."""
+    from . import module_contact
+    return [(k, o) for k, o in enumerate(boxes[0]) if o.type == 'MESH'
+            and 'pom_dPdu' in o.data.attributes and module_contact.pom_material(o) is not None]
+
+
+def _candidates(k, floor, boxes):
+    """Meshes whose bounding box reaches the floor's grown by Depth (a conservative box for curved floors)."""
+    import numpy as np
+    from . import module_contact, module_pom
+    objects, lo, hi = boxes
+    depth = module_contact.pom_material(floor).node_tree.nodes[module_pom.NODE_NAME].inputs['Depth'].default_value
+    if depth <= 0:  # no relief layer (ground-truth copies of the material)
+        return []
+    hit = np.all((lo <= hi[k] + depth) & (hi >= lo[k] - depth), 1)
+    hit[k] = False
+    return [o for o in (objects[i] for i in np.nonzero(hit)[0]) if o.type == 'MESH' and not o.get('spom_no_contact')]
+
+
+def _contact_state(floor, depsgraph=None):
+    """The floor's contact objects now and their fingerprint."""
+    boxes = (_boxes(depsgraph.view_layer_eval, depsgraph.view_layer) if depsgraph is not None
+             else _boxes(bpy.context.view_layer))
+    k = next((i for i, o in enumerate(boxes[0]) if o == floor), None)
+    objects = _candidates(k, floor, boxes) if k is not None else []
+    return objects, _contact_fingerprint(floor, objects, depsgraph)
 
 
 def _refresh_viewport(floor):
@@ -404,6 +460,13 @@ def _refresh_viewport(floor):
     material.use_backface_culling = not material.use_backface_culling
     bpy.context.view_layer.update()
     material.use_backface_culling = not material.use_backface_culling
+    # A first object map built from the auto-update timer still was not drawn until the user moved the floor (5.3,
+    # 2026-12-03): do the same (transform update, same value) and redraw the 3D views (timers do not redraw)
+    floor.location = floor.location.copy()
+    for window in bpy.context.window_manager.windows:
+        for area in window.screen.areas:
+            if area.type == 'VIEW_3D':
+                area.tag_redraw()
 
 
 def _contact_timer():
@@ -423,29 +486,21 @@ def _contact_timer():
     return CONTACT_QUIET / 2 if _contact_changed else None
 
 
-def _rebuild_contact(floor, depsgraph=None):
-    """Rebuilds the floor's object map or patch around its contact objects (no settle)."""
+def _rebuild_contact(floor, depsgraph=None, objects=None):
+    """Rebuilds the floor's object map around the objects in its relief layer ('objects': the candidates, default
+    found now; no settle). Nothing left: the contact is removed."""
     from . import module_contact
-    objects = module_contact.contacts(floor)
-    patch = module_contact.patch_object(floor)
-    if not objects:  # its objects were deleted: no hole left behind
-        module_contact.remove(floor)
-    elif floor.get('spom_objects') or patch:
-        try:
-            if floor.get('spom_objects'):
-                module_contact.build_map(floor, objects, depsgraph=depsgraph)
-            else:
-                module_contact.build(floor, objects, patch['spom_margin'], patch['spom_spacing'])
-        except ValueError as e:
-            print('Silhouette POM : contact not updated :', e)
-    _contact_seen[floor.name] = _contact_fingerprint(floor, depsgraph)
-
-
-def _contact_floors(scene):
-    from . import module_contact
-    # ponytail: scans the scene's objects on every update; a floor registry if scenes get huge
-    return [obj for obj in scene.objects if (obj.get('spom_objects') or obj.get('spom_contact'))
-            and (module_contact.contacts(obj) or module_contact.pom_material(obj))]  # no contacts left: cleared
+    if objects is None:
+        objects = _contact_state(floor, depsgraph)[0]
+    try:
+        info = module_contact.build_map(floor, objects, depsgraph=depsgraph, auto=True) if objects else {}
+        _contact_warning.pop(floor.name, None)
+        if not info.get('touching') and floor.get('spom_objects'):
+            module_contact.remove(floor)  # no hole left behind
+    except ValueError as e:
+        _contact_warning[floor.name] = str(e)
+        print('Silhouette POM : contact not updated :', e)
+    _contact_seen[floor.name] = _contact_fingerprint(floor, objects, depsgraph)
 
 
 @bpy.app.handlers.persistent
@@ -454,21 +509,32 @@ def _contact_frame(scene, depsgraph=None):
     if not scene.spom.contact_auto_bool:
         return
     render = depsgraph if depsgraph is not None and depsgraph.mode == 'RENDER' else None
-    for floor in _contact_floors(scene):
-        if floor.get('spom_objects') and _contact_seen.get(floor.name) != _contact_fingerprint(floor, render):
+    boxes = (_boxes(render.view_layer_eval, render.view_layer) if render is not None
+             else _boxes(bpy.context.view_layer))
+    for k, floor in _floors(boxes):
+        objects = _candidates(k, floor, boxes)
+        # Pending (seen by _watch_contacts, its timer not run yet: a render right after a change, background Blender)
+        # counts as not built
+        if floor.name in _contact_changed or _contact_seen.get(floor.name) != _contact_fingerprint(floor, objects, render):
             _contact_changed.pop(floor.name, None)
-            _rebuild_contact(floor, render)
+            _rebuild_contact(floor, render, objects)
             if render is not None:
                 render.update()  # the frame about to render sees the new map
 
 
-def _watch_contacts(scene):
+def _watch_contacts(scene, view_layer):
     import time
+    from . import module_contact
     if not scene.spom.contact_auto_bool:
         return
-    for floor in _contact_floors(scene):
-        fingerprint = _contact_fingerprint(floor)
-        if _contact_seen.setdefault(floor.name, fingerprint) != fingerprint:  # first sight: trust the patch
+    boxes = _boxes(view_layer)
+    for k, floor in _floors(boxes):
+        objects = _candidates(k, floor, boxes)
+        fingerprint = _contact_fingerprint(floor, objects)
+        seen = _contact_seen.get(floor.name)
+        if seen is None and set(objects) == set(module_contact.contacts(floor)):  # first sight, built for these
+            _contact_seen[floor.name] = fingerprint
+        elif seen != fingerprint:
             _contact_seen[floor.name] = fingerprint
             _contact_changed[floor.name] = time.monotonic()
             if not bpy.app.timers.is_registered(_contact_timer):
@@ -481,11 +547,11 @@ def _refresh_meshes(scene, depsgraph):
     # Not while rendering: the original objects keep their pre-render pose then, and watching them would mark the
     # map as built for that pose, so the frame that matches it would skip its bake (_contact_frame bakes for renders)
     if depsgraph.mode != 'RENDER' and not bpy.app.is_job_running('RENDER'):
-        _watch_contacts(scene)
+        _watch_contacts(scene, depsgraph.view_layer)
     for update in depsgraph.updates:
         obj = getattr(update.id, 'original', None)
         if (not update.is_updated_geometry or not isinstance(obj, bpy.types.Object) or obj.type != 'MESH'
-                or obj.mode != 'OBJECT' or 'spom_patch' in obj):  # contact patches carry the floor's values
+                or obj.mode != 'OBJECT'):
             continue
         mesh = obj.data
         if mesh.library is not None or 'pom_dPdu' not in mesh.attributes or not mesh.uv_layers:
@@ -495,6 +561,15 @@ def _refresh_meshes(scene, depsgraph):
         if _baked.get(mesh.session_uid) != fingerprint:
             module_pom.bake_surface_attributes(mesh)  # writes attributes only: the fingerprint stays valid
             _baked[mesh.session_uid] = fingerprint
+
+
+@bpy.app.handlers.persistent
+def _migrate(*args):
+    """0.2.x files: a Contact Patch becomes an object map of the same objects (module_contact.migrate)."""
+    from . import module_contact
+    for floor in module_contact.migrate():
+        print(f'Silhouette POM : {floor.name}: contact patch (removed after 0.2.1) replaced by an object map')
+    return None
 
 
 def register():
@@ -511,6 +586,9 @@ def register():
     bpy.types.Scene.spom = PointerProperty(type=SPOMProperties)
     bpy.app.handlers.depsgraph_update_post.append(_refresh_meshes)
     bpy.app.handlers.frame_change_post.append(_contact_frame)
+    bpy.app.handlers.load_post.append(_migrate)
+    if not bpy.app.timers.is_registered(_migrate):  # a file already open when the add-on is enabled / updated
+        bpy.app.timers.register(_migrate, first_interval=0)
 
 
 def unregister():
@@ -518,6 +596,8 @@ def unregister():
         bpy.app.handlers.depsgraph_update_post.remove(_refresh_meshes)
     if _contact_frame in bpy.app.handlers.frame_change_post:
         bpy.app.handlers.frame_change_post.remove(_contact_frame)
+    if _migrate in bpy.app.handlers.load_post:
+        bpy.app.handlers.load_post.remove(_migrate)
     for cls in classes:
         bpy.utils.unregister_class(cls)
     del bpy.types.Scene.spom

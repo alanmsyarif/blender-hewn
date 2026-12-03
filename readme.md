@@ -6,7 +6,7 @@ A Blender 5 add-on that turns the PBR texture set you already have into relief w
 
 <sub>EEVEE, Blender 5.3. Top: Poly Haven `cobblestone_floor_04` on a UV sphere, 5 cm relief, 32 steps. Bottom: Poly Haven `ganges_river_pebbles`, 10 cm relief, 16 steps, Contact with the default Object Map. Right column: the same material on a dense mesh truly displaced by the same height map. Bottom left is Silhouette POM with Contact off: there it meets the object like any parallax shader, on the flat mesh.</sub>
 
-**[Download v0.2.1](https://github.com/alanmsyarif/blender-silhouette-pom/releases/tag/v0.2.1)** · [User guide](docs/user-guide.md) · [How it works and how it is measured](docs/development.md)
+**[Download v0.3.0](https://github.com/alanmsyarif/blender-silhouette-pom/releases/tag/v0.3.0)** · [User guide](docs/user-guide.md) · [How it works and how it is measured](docs/development.md)
 
 Blender 5.0 or newer, EEVEE and Cycles. Tested on Blender 5.0 and 5.3, Windows.
 
@@ -14,7 +14,7 @@ Blender 5.0 or newer, EEVEE and Cycles. Tested on Blender 5.0 and 5.3, Windows.
 
 **Install**
 
-1. Download `SilhouettePOM-v0.2.1.zip` from [Releases](https://github.com/alanmsyarif/blender-silhouette-pom/releases). Do not unzip it.
+1. Download `SilhouettePOM-v0.3.0.zip` from [Releases](https://github.com/alanmsyarif/blender-silhouette-pom/releases). Do not unzip it.
 2. **Edit > Preferences > Add-ons**, drop-down arrow at the top right, **Install from Disk...**, pick the zip, tick **Silhouette POM**. No Python packages to install.
 3. If an older copy was installed, restart Blender once.
 
@@ -31,8 +31,8 @@ A 4K set takes about 17 s on the test machine (RTX 5050), then the shader compil
 **Contact: objects standing on the relief**
 
 1. Generate the floor's material first (above). Then select the objects touching the floor, and the floor last (active).
-2. In the SPOM tab, under **Contact (objects, then floor)**, keep **Object Map** (no geometry, follows animation: the right choice almost always) or pick **Patch** (a dense displaced mesh around the objects: their shadow then falls on the real stones, at hundreds of thousands of triangles). Optional: **Settle objects** drops each object until it rests on the relief.
-3. Click **Contact**. With **Auto update** on (default), the contact follows when you move, scale or animate the objects. **Remove** takes the selected objects out, or everything if only the floor is selected.
+2. In the SPOM tab, under **Contact (auto: objects in the relief)**: Contact bakes the objects' part inside the relief into a small Object Map (no geometry, follows animation). Optional: **Settle objects** drops each object until it rests on the relief.
+3. Click **Contact**. With **Auto update** on (default) you can skip the clicks: any mesh that renders and reaches into the relief of a Silhouette POM floor gets contact (Object Map) by itself, and the contact follows when you move, scale or animate the objects. **Remove** takes the selected objects out, or everything if only the floor is selected; removed objects stay out until you select them and click **Contact**. While a contact exists the floor's material has transparent shadows on. Upgrading changes existing scenes: objects already resting in the relief start sinking in.
 
 ![Animation, three frames of the same close-up: a box pushed into river pebbles with Contact off (it meets the floor on a straight line), Contact on with the Object Map (pebbles cover its base), and true displacement for reference.](docs/img/readme_contact.gif)
 
@@ -58,7 +58,7 @@ The Object Map adds no triangles and about 16 % to the EEVEE frame time over Sil
 - **Uses your maps.** Height, normal, roughness and AO are read from the material or from files named like the colour image (Poly Haven, ambientCG, common names). 8-bit, 16-bit and float heights; OpenGL or DirectX normals. A missing AO or normal is derived from the height, a missing height from the normal map. Roughness is never invented.
 - **Outline breaks on curved meshes** (spheres, cylinders, organic shapes): rays that come back out of the relief miss. On open meshes the relief is also cut at the texture's border.
 - **Depth in scene units**, object scale respected. With a Displacement node, Depth = its Scale x the height range.
-- **Contact**: objects sink into the relief and the stones in front cover their base. Object Map: no geometry, follows moved, scaled and animated objects, including Render Animation. Patch: real displaced mesh around the objects.
+- **Contact**: objects sink into the relief and the stones in front cover their base. Object Map: no geometry, follows moved, scaled and animated objects, including Render Animation. (The dense Contact Patch of 0.2.x is gone; files that use it get an Object Map when opened.)
 - **Self-shadows** toward a light you pick (moving it updates them), **Floor Cut** (the low parts turn transparent so the ground below shows, as sand between pebbles), optional **Relief Shadows** (the cast shadow follows the relief), **Wall Fix** (steep stone sides take their grain from the top instead of a few stretched texels).
 - **Live node inputs**: Depth, Steps, Dither, shadow and Wall Fix settings change without re-running.
 - Generated maps are packed in the .blend. Mesh edits are re-baked when you leave Edit or Sculpt mode.
@@ -103,7 +103,7 @@ More messages: [user guide, section 9](docs/user-guide.md#9-messages).
 | `__init__.py` | Operators, the SPOM panel, scene properties, map loading, handlers for mesh refresh and contact auto update |
 | `module_pom.py` | Map detection in the material, UV frame and curvature bake (`pom_dPdu`, `pom_dPdv`, `pom_II`), the node group (ray march in a Repeat zone) |
 | `module_pbr_maps.py` | Pure numpy: file-name roles, height conventions, normals, AO, wall maps, normal to height integration |
-| `module_contact.py` | Contact: object map bake, patch mesh, settle |
+| `module_contact.py` | Contact: object map bake, settle, 0.2.x patch migration |
 | `utils.py` | Blender image to numpy |
 | `tests/pom_harness.py` | Headless render harness: the material next to a dense, truly displaced mesh; outline IoU, edge error, colour error |
 | `dev/` | End-to-end tests and figure scripts, see [dev/README.md](dev/README.md) |

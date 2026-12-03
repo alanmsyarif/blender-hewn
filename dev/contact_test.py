@@ -1,23 +1,22 @@
-"""Contact patch (module_contact) as a user: objects on a Poly Haven floor made with the operator, the Contact Patch
-operator run headless, renders of POM only | POM + patch | ground truth (the whole floor as a dense mesh displaced by the
-material's own height image, harness ground-truth material) | 'ref' (the patch over the whole floor: same shading as the
-patch, no seam), same camera and light.
+"""Contact (module_contact object map) as a user: objects on a Poly Haven floor made with the operator, the Contact
+operator run headless, renders of POM only | object map | ground truth (the whole floor as a dense mesh displaced by the
+material's own height image, harness ground-truth material), same camera and light.
 
 BLENDER_USER_SCRIPTS=TMP blender -b --factory-startup --python dev/contact_test.py -- --set DIR --out OUT
     [--scenes flat,curved] [--views v45,v70,v82] [--engine eevee|cycles] [--res 1280x720] [--scale 0.06]
-    [--margin 2] [--spacing 3] [--samples 32] [--no-settle] [--check] [--no-gt] [--no-ref] [--perf]
+    [--methods map|none] [--samples 32] [--no-settle] [--check] [--no-gt] [--perf]
 
 DIR: a Poly Haven set folder (work/ph/cobblestone_floor_04). Scenes: 'flat' = 1.5 m plane, a cylinder and a sphere
 settled on it; 'curved' = a 1 m sphere floor (texture tiled 4 x 2, turned so the contact is on its equator), a cylinder
 settled on its top. Views: elevation from the floor normal at the contact.
-Writes OUT/contact_<scene>_<object>_<view>_<engine>.png (columns pom | patch | ref | gt; rows: full frames, contact crop
-and its object mask (floor = holdout), front and side seam crops (on the patch edge), all crops 100% shown at 200%, then
-|variant - pom| x 4) and metric lines (object mask IoU / edge px vs gt in the contact crop, colour MAE of the contact and
-seam crops vs gt and vs ref, render times, triangles, operator time) to OUT/metrics_<engine>.txt.
---perf (first scene and view only): steady render times of POM only, of transparent shadows alone, and of the patch at
-Spacing 1..4, with the contact mask vs gt.
---check (first scene): the patch's displaced vertices vs the height image sampled in numpy at the same UVs, Depth driver,
-re-run idempotence, move + re-run, Generate re-run keeps the patch, remove (render identical to before), save -> reopen.
+Writes OUT/contact_<scene>_<object>_<view>_<engine>.png (columns pom | map | gt; rows: full frames, contact crop and its
+object mask (floor = holdout), error maps, all crops 100% shown at 200%, then |variant - pom| x 4) and metric lines
+(object mask IoU / edge px vs gt in the contact crop, colour MAE of the contact crop vs gt, render times, operator time)
+to OUT/metrics_<engine>.txt.
+--perf (first scene and view only): steady render times of POM only, of transparent shadows alone, of the object map
+(operator and automatic), with the contact mask vs gt.
+--check (first scene): object map re-run idempotence, Generate re-run keeps the map, save -> reopen, remove (render
+identical to POM only).
 """
 import argparse
 import glob
@@ -53,14 +52,16 @@ def log(*items):
 def solid(name, kind, size, location, color=(0.55, 0.5, 0.45)):
     """Cylinder (radius, height) standing on 'location' or sphere (radius) resting on it, own grey material."""
     bm = bmesh.new()
-    if kind == 'cylinder':
+    if kind == 'cube':  # (edge), standing on 'location'
+        bmesh.ops.create_cube(bm, size=size[0], matrix=Matrix.Translation((0, 0, size[0] / 2)))
+    elif kind == 'cylinder':
         bmesh.ops.create_cone(bm, cap_ends=True, segments=64, radius1=size[0], radius2=size[0], depth=size[1],
                               matrix=Matrix.Translation((0, 0, size[1] / 2)))
     else:
         bmesh.ops.create_uvsphere(bm, u_segments=64, v_segments=32, radius=size[0],
                                   matrix=Matrix.Translation((0, 0, size[0])))
     for face in bm.faces:
-        face.smooth = kind == 'sphere' or len(face.verts) == 4
+        face.smooth = kind == 'sphere' or (kind == 'cylinder' and len(face.verts) == 4)
     mesh = bpy.data.meshes.new(name)
     bm.to_mesh(mesh)
     bm.free()
@@ -77,26 +78,21 @@ def solid(name, kind, size, location, color=(0.55, 0.5, 0.45)):
     return obj
 
 
-def contact_op(ctx, floor, objects, margin, spacing, settle, method='PATCH'):
-    scene = bpy.context.scene
-    scene.spom.contact_margin, scene.spom.contact_spacing, scene.spom.contact_settle_bool = margin, spacing, settle
-    scene.spom.contact_method_enum = method
+def contact_op(ctx, floor, objects, settle):
+    bpy.context.scene.spom.contact_settle_bool = settle
     for o in bpy.context.view_layer.objects:
         o.select_set(o in objects or o == floor)
     bpy.context.view_layer.objects.active = floor
     with bpy.context.temp_override(**ctx, object=floor, active_object=floor,
                                    selected_objects=list(objects) + [floor]):
-        assert bpy.ops.spom.contact_patch.poll()
+        assert bpy.ops.spom.contact.poll()
         t0 = time.perf_counter()
-        assert bpy.ops.spom.contact_patch() == {'FINISHED'}
+        assert bpy.ops.spom.contact() == {'FINISHED'}
         dt = time.perf_counter() - t0
-    patch = module_contact.patch_object(floor)
-    tris = sum(len(p.vertices) - 2 for p in patch.data.polygons) if patch else 0
     image = bpy.data.images.get(f'{floor.data.materials[0].name}_pom_objects')
-    extra = f', map {image.size[0]} x {image.size[1]}' if method == 'MAP' and image else ''
-    log(f'operator {method} {floor.name}: {dt:.3f} s, {tris:,} triangles{extra}, objects at',
+    log(f'operator {floor.name}: {dt:.3f} s, map {image.size[0]} x {image.size[1]}, objects at',
         [tuple(round(v, 4) for v in o.location) for o in objects])
-    return patch, dt
+    return dt
 
 
 def remove_op(ctx, floor, objects=()):
@@ -105,34 +101,6 @@ def remove_op(ctx, floor, objects=()):
     bpy.context.view_layer.objects.active = floor
     with bpy.context.temp_override(**ctx, object=floor, active_object=floor, selected_objects=list(objects) + [floor]):
         assert bpy.ops.spom.contact_remove() == {'FINISHED'}
-
-
-def evaluated_co(obj):
-    ev = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
-    co = np.empty(len(ev.data.vertices) * 3, np.float32)
-    ev.data.vertices.foreach_get('co', co)
-    return co.reshape(-1, 3)
-
-
-def point_attr(mesh, name):
-    a = np.empty(len(mesh.vertices) * 3, np.float32)
-    mesh.attributes[name].data.foreach_get('vector', a)
-    return a.reshape(-1, 3)
-
-
-def height_check(patch, material):
-    """Max distance (m) between the evaluated patch and its flat vertices + spom_dir x (h - 1) x Depth, h the height
-    image sampled in numpy (Blender's bilinear convention) at the Mapping of the vertex UVs: the geometry the shader
-    marches."""
-    relief = module_contact.Relief(material)
-    mesh = patch.data
-    co = np.empty(len(mesh.vertices) * 3, np.float32)
-    mesh.vertices.foreach_get('co', co)
-    expected = co.reshape(-1, 3) + point_attr(mesh, 'spom_dir') * \
-        ((relief.height(point_attr(mesh, 'spom_uv')[:, :2]) - 1) * relief.depth)[:, None]
-    scale = np.array(patch.matrix_world.to_3x3())
-    err = np.linalg.norm((evaluated_co(patch) - expected) @ scale.T, axis=1)
-    return err.max(), err.mean()
 
 
 def holdout(mat):
@@ -208,10 +176,16 @@ def mae(a, b):
 # Scenes besides 'flat' and 'curved': (Poly Haven set, floor size m, Mapping scale, Displacement scale, views)
 SCENES = {'pole': (None, 1.5, 1.0, None, 'v70,v82'),
           'suzanne': (None, 8.0, 4.0, None, 'user'),  # the user's case (work/extrude/depth_change.py)
-          'gravel': ('ganges_river_pebbles', 2.16, 1.0, 0.12, 'v45')}
+          'gravel': ('ganges_river_pebbles', 2.16, 1.0, 0.12, 'v45'),
+          # 1 m box sunk 3 cm in a 4 m floor, close low view of its face over the stones (dark fringe, 2026-12-03)
+          'box': ('cobblestone_floor_08', 4.0, 2.0, 0.06, 'v78')}
 USER_CAMERA = ((0.6, -4.2, 0.55), (0.0, -0.8, 0.1))
 # Ground truth region (x0, x1, y0, y1) and grid step (m) of the large floors
-GT_REGION = {'suzanne': ((-2.2, 2.2, -2.7, 2.0), 0.003), 'gravel': ((-0.75, 0.75, -0.75, 0.75), 0.001)}
+GT_REGION = {'suzanne': ((-2.2, 2.2, -2.7, 2.0), 0.003), 'gravel': ((-0.75, 0.75, -0.75, 0.75), 0.001),
+             'box': ((-0.8, 0.8, -1.3, -0.3), 0.0025)}
+FRINGE_MAX = 1000  # box scene, map: object pixels > 0.25 darker than ground truth (dark fringe of the floor's shadow on
+# the object's sunk face); Blender 5.3: 4396 before the outline-entry bisection (module_pom._object_march), 142 after.
+# Not asserted on 5.0-5.2: EEVEE 5.0 shades the whole sunk band of the face grey (known quirk, 2172 px with the fix)
 
 
 def build_scene(args, kind, ctx, files, sun):
@@ -268,6 +242,9 @@ def build_scene(args, kind, ctx, files, sun):
         suz.data.materials.append(solid_material('blue', (0.15, 0.3, 0.35)))
         objects = [suz]
         H.aim_light(sun, (-0.4, -0.6, 0.7))
+    elif kind == 'box':
+        objects = [solid('box', 'cube', (1.0,), (0.0, 0.0, -0.03), (0.8, 0.8, 0.8))]
+        H.aim_light(sun, (-0.35, -0.75, 0.6))
     else:  # gravel: a wooden box pushed into the pebbles, low sun
         bpy.ops.mesh.primitive_cube_add(size=0.3)
         box = bpy.context.object
@@ -372,6 +349,9 @@ def views_for(args, kind, objects, normal):
                 continue
             elevation = float(view[1:])
             dist = {45: 1.1, 70: 1.0, 82: 1.0}.get(int(elevation), 1.0) + radius * 2
+            if kind == 'box':
+                out.append((obj, view, elevation, 0.6, front_contact(obj), front_contact(obj)))
+                continue
             if kind == 'gravel':
                 base = front_contact(obj) + Vector((0, 0.1, 0))
                 out.append((obj, view, elevation, 1.3, base, front_contact(obj)))
@@ -397,19 +377,6 @@ def place(cam, view, normal):
         look(cam, base, normal, elevation, dist)
 
 
-def seam_points(obj, base, margin):
-    """Floor points (z = 0 plane through the base) where the distance to 'obj' reaches 'margin': the patch edge in
-    front (-y) and on the side (-x)."""
-    bvh = module_contact._objects_bvh([obj])[0]
-    points = []
-    for direction in (Vector((0, -1, 0)), Vector((-1, 0, 0))):
-        p = Vector(base)
-        while (bvh.find_nearest(p)[3] or 0) < margin:
-            p += direction * 0.002
-        points.append(p)
-    return points
-
-
 def main():
     argv = sys.argv[sys.argv.index('--') + 1:]
     p = argparse.ArgumentParser()
@@ -420,20 +387,17 @@ def main():
     p.add_argument('--engine', default='eevee')
     p.add_argument('--res', default='1280x720')
     p.add_argument('--scale', type=float, default=0.06)
-    p.add_argument('--margin', type=float, default=2.0)
-    p.add_argument('--spacing', type=float, default=3.0)
     p.add_argument('--samples', type=int, default=32)
     p.add_argument('--no-settle', action='store_true')
     p.add_argument('--check', action='store_true')
     p.add_argument('--no-gt', action='store_true')
-    p.add_argument('--no-ref', action='store_true')
-    p.add_argument('--methods', default='patch,map', help='contact variants rendered besides pom and gt')
+    p.add_argument('--methods', default='map', help="'map' or 'none': object map rendered besides pom and gt")
     p.add_argument('--world', type=float, default=None, help='uniform world strength (sky light), default: harness dark grey')
     p.add_argument('--sun', default=None, help='direction towards the sun "x,y,z", overrides the scene default')
 
     p.add_argument('--depth', type=float, default=0.0, help='suzanne / gravel scenes: relief Depth (m), 0 = from --scale')
     p.add_argument('--perf', action='store_true', help='first scene, first view: render times and contact mask vs '
-                                                      'ground truth for Spacing 1, 2, 3, 4 (no other renders)')
+                                                      'ground truth (no other renders)')
     args = p.parse_args(argv)
     args.out, args.set = os.path.abspath(args.out), os.path.abspath(args.set)
     os.makedirs(os.path.join(args.out, 'frames'), exist_ok=True)
@@ -462,12 +426,14 @@ def main():
         settle = not args.no_settle and kind in ('flat', 'curved', 'pole')
         # Settle with the operator, then back to POM only for the 'pom' frames
         if settle:
-            contact_op(ctx, floor, objects, args.margin, args.spacing, True)
+            contact_op(ctx, floor, objects, True)
             remove_op(ctx, floor)
-        assert module_contact.patch_object(floor) is None and not mat.use_transparent_shadow
+        assert not module_contact.contacts(floor) and not mat.use_transparent_shadow
         views = views_for(args, kind, objects, normal)
         frames = {}
         hold = holdout(mat)
+        for o in objects:  # POM only baselines: no automatic contact (the Contact operator clears this on its selection)
+            o['spom_no_contact'] = True
 
         def render_all(variant, meshes=None):
             """Frames of every view, or object masks if 'meshes' (their floor material swapped for a holdout)."""
@@ -482,26 +448,14 @@ def main():
                 m.data.materials[0] = old
         render_all('pom')
         if args.perf:
+            log(f'PERF first render (shader compile included): {frames[views[0][0].name, views[0][1], "pom"][1]:.2f} s')
             perf(args, ctx, floor, mat, objects, views[0], cam, spec, normal)
             break
         render_all('pom', [floor])
         info = dict(pom=(0, 0.0))
 
-        if 'patch' in args.methods:
-            patch, op_time = contact_op(ctx, floor, objects, args.margin, args.spacing, False)
-            info['patch'] = (sum(len(p.vertices) - 2 for p in patch.data.polygons), op_time)
-            err_max, err_mean = height_check(patch, mat)
-            log(f'height check {kind}: max {err_max * 1e6:.1f} um, mean {err_mean * 1e6:.2f} um')
-            assert err_max < 1e-4, 'patch height does not match the height image'
-            if args.check and kind == args.scenes.split(',')[0]:
-                check(args, ctx, floor, mat, objects, frames, views, cam)
-                patch = module_contact.patch_object(floor)
-            render_all('patch')
-            render_all('patch', [floor, patch])
-            remove_op(ctx, floor)
         if 'map' in args.methods:
-            _, op_time = contact_op(ctx, floor, objects, args.margin, args.spacing, False, 'MAP')
-            info['map'] = (0, op_time)
+            info['map'] = (0, contact_op(ctx, floor, objects, False))
             if args.check and kind == args.scenes.split(',')[0]:
                 check_map(args, ctx, floor, mat, objects, frames, views, cam, normal)
             render_all('map')
@@ -514,20 +468,15 @@ def main():
             render_all('gt', [gt])
             gt.hide_render = True
             floor.hide_render = False
-        if not args.no_ref:
-            # The patch over the whole view (seam-free reference with the patch's shading)
-            contact_op(ctx, floor, objects, 10.0, args.spacing, False)
-            floor.hide_render = True
-            render_all('ref')
-            floor.hide_render = False
         report(args, kind, views, frames, cam, info, results, normal)
-        remove_op(ctx, floor)
+        if module_contact.contacts(floor):
+            remove_op(ctx, floor)
         for o in list(bpy.data.objects):
             if o.type == 'MESH':
                 bpy.data.objects.remove(o)
 
     with open(os.path.join(args.out, f'metrics_{args.engine}.txt'), 'a') as f:
-        f.write('\n'.join([f'# Blender {bpy.app.version_string} {args.engine} margin {args.margin} spacing {args.spacing}']
+        f.write('\n'.join([f'# Blender {bpy.app.version_string} {args.engine}']
                           + LOG + results) + '\n')
     M.addon_utils.disable(M.NAME)
     print('CONTACT_TEST DONE')
@@ -553,26 +502,25 @@ def report(args, kind, views, frames, cam, info, results, normal):
         f = {k[2]: x for k, x in frames.items() if k[:2] == (obj.name, view)}
         contact_px = pixel(cam, contact)
         depth = bpy.data.objects['floor'].data.materials[0].node_tree.nodes[module_pom.NODE_NAME].inputs['Depth'].default_value
-        near, side = (pixel(cam, q) for q in seam_points(obj, base, args.margin * depth))
         size = (320, 180)  # 100% crops, shown at 200% (same size as the half frames)
-        variants = [x for x in ('pom', 'patch', 'map', 'ref', 'gt') if x in f]
+        variants = [x for x in ('pom', 'map', 'gt') if x in f]
         img = {x: f[x][0] for x in variants}
         line = f'{kind} {obj.name} {view} {args.engine} depth {depth * 1000:.1f}mm:'
         cut = lambda a, c: crop(a, c, size)  # noqa: E731
         if 'gt' in img:
-            for x in ('pom', 'patch', 'map'):
+            for x in ('pom', 'map'):
                 if x not in img:
                     continue
                 iou, edge = mask_metrics(cut(f[x + '_mask'][0], contact_px)[..., 3], cut(f['gt_mask'][0], contact_px)[..., 3])
                 wrong = int(((f[x + '_mask'][0][..., 3] > 0.5) ^ (f['gt_mask'][0][..., 3] > 0.5)).sum())
+                # Object seen in both, much darker than in the ground truth: its sunk part wrongly shadowed by the floor
+                lum = lambda a: H.on_black(a)[..., :3].mean(-1)  # noqa: E731
+                dark = int(((f[x + '_mask'][0][..., 3] > 0.5) & (f['gt_mask'][0][..., 3] > 0.5)
+                            & (lum(img['gt']) - lum(img[x]) > 0.25)).sum())
                 line += f' {x}: IoU {iou:.4f} edge {edge:.2f}px frame {wrong}px MAE contact ' \
-                        f'{mae(cut(img[x], contact_px), cut(img["gt"], contact_px)):.4f}' \
-                        f' seam near {mae(cut(img[x], near), cut(img["gt"], near)):.4f}' \
-                        f' side {mae(cut(img[x], side), cut(img["gt"], side)):.4f} |'
-        if 'ref' in img:
-            for x in ('pom', 'patch', 'map'):
-                if x in img:
-                    line += f' {x} vs ref: contact {mae(cut(img[x], contact_px), cut(img["ref"], contact_px)):.4f} |'
+                        f'{mae(cut(img[x], contact_px), cut(img["gt"], contact_px)):.4f} dark on object {dark}px |'
+                if kind == 'box' and x == 'map' and bpy.app.version >= (5, 3, 0):
+                    assert dark < FRINGE_MAX, f'box: dark fringe on the object, {dark} px'
         line += ' render ' + ' '.join(f'{x} {f[x][1]:.2f}s' for x in variants) + ' | ' + \
             ', '.join(f'{x} {tris:,} tris op {op:.3f}s' for x, (tris, op) in info.items() if x != 'pom')
         log('METRIC', line)
@@ -587,9 +535,7 @@ def report(args, kind, views, frames, cam, info, results, normal):
                          if x + '_mask' in f else blank for x in variants])
             rows.append([C.half(error_map(f[x + '_mask'][0][..., 3], f['gt_mask'][0][..., 3]))
                          if x + '_mask' in f else np.zeros_like(C.half(img[x])) for x in variants])
-        rows += [[up(cut(img[x], near)) for x in variants],
-                 [up(cut(img[x], side)) for x in variants],
-                 [C.half(diff4(img[x], img['pom'])) for x in variants]]
+        rows.append([C.half(diff4(img[x], img['pom'])) for x in variants])
         C.save(args.out, f'contact_{kind}_{obj.name}_{view}_{args.engine}', rows)
         # Contact crops alone (100 %): variants side by side, error maps below
         crops = [[cut(H.on_black(img[x]), contact_px) for x in variants]]
@@ -600,12 +546,11 @@ def report(args, kind, views, frames, cam, info, results, normal):
 
 
 def perf(args, ctx, floor, mat, objects, view, cam, spec, normal):
-    """Steady-state render time (best of 3, after a warm-up render) of POM only, of transparent shadows alone, of the
-    patch (Spacing --spacing) and of the object map, with the contact crop object mask vs ground truth and the operator
-    time."""
+    """Steady-state render time (best of 3, after a warm-up render) of POM only, of transparent shadows alone and of the
+    object map (operator, then automatic), with the contact crop object mask vs ground truth and the operator time."""
     place(cam, view, normal)
     px = pixel(cam, view[5])
-    timed = lambda tag: (shot(args.out, 'perf_' + tag), min(shot(args.out, 'perf_' + tag)[1] for _ in range(3)))[1]  # noqa: E731
+    timed = lambda tag: (log(f'PERF warm-up {tag}: {shot(args.out, "perf_" + tag)[1]:.2f} s'), min(shot(args.out, 'perf_' + tag)[1] for _ in range(3)))[1]  # noqa: E731
     hold = holdout(mat)
 
     def mask(meshes, tag):
@@ -626,92 +571,33 @@ def perf(args, ctx, floor, mat, objects, view, cam, spec, normal):
     mat.use_transparent_shadow = True
     log(f'PERF {args.engine} transparent shadows alone: {timed("flag"):.3f} s')
     mat.use_transparent_shadow = False
-    if 'patch' in args.methods:
-        patch, op = contact_op(ctx, floor, objects, args.margin, args.spacing, False)
-        tris = sum(len(q.vertices) - 2 for q in patch.data.polygons)
-        log(f'PERF {args.engine} patch spacing {args.spacing:g}: {timed("patch"):.3f} s, {tris:,} tris, op {op:.2f} s, '
-            f'contact mask IoU / edge vs GT {metrics(mask([floor, patch], "patch"))}')
-        remove_op(ctx, floor)
     if 'map' in args.methods:
-        _, op = contact_op(ctx, floor, objects, args.margin, args.spacing, False, 'MAP')
+        op = contact_op(ctx, floor, objects, False)
         log(f'PERF {args.engine} object map: {timed("map"):.3f} s, 0 tris, op {op:.3f} s, '
             f'contact mask IoU / edge vs GT {metrics(mask([floor], "map"))}')
         remove_op(ctx, floor)
-
-
-def check(args, ctx, floor, mat, objects, frames, views, cam):
-    """Functional checks on the first scene (see the module docstring)."""
-    pom = mat.node_tree.nodes[module_pom.NODE_NAME]
-    patch = module_contact.patch_object(floor)
-    # Depth driver: half the Depth -> half the offsets
-    flat = np.empty(len(patch.data.vertices) * 3, np.float32)
-    patch.data.vertices.foreach_get('co', flat)
-    flat = flat.reshape(-1, 3)
-    full = evaluated_co(patch) - flat
-    depth = pom.inputs['Depth'].default_value
-    pom.inputs['Depth'].default_value = depth / 2
-    bpy.context.view_layer.update()
-    half = evaluated_co(patch) - flat
-    pom.inputs['Depth'].default_value = depth
-    bpy.context.view_layer.update()
-    err = np.abs(half - full / 2).max()
-    log(f'check Depth driver: max |offset(D/2) - offset(D)/2| = {err * 1e6:.2f} um (offsets up to {np.abs(full).max() * 1000:.1f} mm)')
-    assert err < 1e-6 and np.abs(full).max() > depth / 2
-    # Mapping drivers: move the texture, the patch follows (still the height image at the new Mapping)
-    mapping = module_contact.Relief(mat).mapping_node
-    saved = [tuple(mapping.inputs[k].default_value) for k in ('Location', 'Scale')]
-    mapping.inputs['Location'].default_value[0] += 0.13
-    mapping.inputs['Scale'].default_value[1] *= 1.1
-    bpy.context.view_layer.update()
-    moved = np.abs(evaluated_co(patch) - flat - full).max()
-    err_max, _ = height_check(patch, mat)
-    log(f'check Mapping drivers: patch changed by up to {moved * 1000:.1f} mm, height vs image max {err_max * 1e6:.2f} um')
-    assert moved > 1e-3 and err_max < 1e-4
-    mapping.inputs['Location'].default_value, mapping.inputs['Scale'].default_value = saved  # (exactly: += -= drifts)
-    bpy.context.view_layer.update()
-    # Re-run: nothing added
-    counts = lambda: (len(bpy.data.objects), len(bpy.data.meshes), len(bpy.data.images), len(bpy.data.node_groups),
-                      len(mat.node_tree.nodes))
-    before, n_verts = counts(), len(patch.data.vertices)
-    contact_op(ctx, floor, objects, args.margin, args.spacing, False)
-    patch = module_contact.patch_object(floor)
-    assert counts() == before and len(patch.data.vertices) == n_verts, (before, counts())
-    log('check re-run: no new data', before)
-    # Move one object, re-run with only it selected: the patch follows, the other object is kept
-    obj = objects[0]
-    obj.location.x += 0.05
-    bpy.context.view_layer.update()
-    contact_op(ctx, floor, [obj], args.margin, args.spacing, False)
-    patch = module_contact.patch_object(floor)
-    assert set(module_contact.contacts(floor)) == set(objects), 'contact objects lost'
-    obj.location.x -= 0.05
-    bpy.context.view_layer.update()
-    contact_op(ctx, floor, [obj], args.margin, args.spacing, False)
-    assert counts() == before
-    log('check move + re-run: contacts kept', [o.name for o in module_contact.contacts(floor)])
-    check_common(args, ctx, floor, mat, objects, frames, views, cam, (0, 0, 1), 'PATCH', counts, before)
+    for o in objects:  # automatic contact: no operator, the frame handler bakes the map at the first render
+        if 'spom_no_contact' in o:
+            del o['spom_no_contact']
+    log(f'PERF {args.engine} auto map: {timed("auto"):.3f} s, contacts '
+        f'{sorted(o.name for o in module_contact.contacts(floor))}, contact mask IoU / edge vs GT {metrics(mask([floor], "auto"))}')
+    remove_op(ctx, floor)
 
 
 def check_map(args, ctx, floor, mat, objects, frames, views, cam, normal):
-    """Object map: no geometry, re-run idempotent, then the checks shared with the patch."""
+    """Object map: re-run idempotent; Generate re-run keeps the map and renders identically, save -> reopen (fresh
+    Blender, no add-on) renders identically, Remove renders as POM only; the map is rebuilt at the end."""
     counts = lambda: (len(bpy.data.objects), len(bpy.data.meshes), len(bpy.data.images), len(bpy.data.node_groups),  # noqa
                       len(mat.node_tree.nodes))
     image = bpy.data.images[f'{mat.name}_pom_objects']
-    assert module_contact.patch_object(floor) is None and image.packed_file is not None
-    assert set(module_contact.contacts(floor)) == set(objects)
+    assert image.packed_file is not None and set(module_contact.contacts(floor)) == set(objects)
     before = counts()
-    contact_op(ctx, floor, objects, args.margin, args.spacing, False, 'MAP')
+    contact_op(ctx, floor, objects, False)
     assert counts() == before, (before, counts())
     log('check map re-run: no new data', before)
-    check_common(args, ctx, floor, mat, objects, frames, views, cam, normal, 'MAP', counts, before)
-
-
-def check_common(args, ctx, floor, mat, objects, frames, views, cam, normal, method, counts, before):
-    """Generate re-run keeps the contact and renders identically, save -> reopen (fresh Blender, no add-on) renders
-    identically, Remove renders as POM only; the contact is rebuilt at the end."""
     place(cam, views[0], normal)
     obj0, view = views[0][:2]
-    tag = method.lower()
+    tag = 'map'
     first, _ = shot(args.out, f'check_{tag}')
     M.generate(ctx, floor, mat)
     assert mat.use_transparent_shadow and counts() == before
@@ -736,14 +622,14 @@ def check_common(args, ctx, floor, mat, objects, frames, views, cam, normal, met
     # Remove: back to POM only, identical render
     images = len(bpy.data.images)
     remove_op(ctx, floor)
-    assert module_contact.patch_object(floor) is None and not module_contact.contacts(floor)
-    assert not any(k in floor for k in ('spom_contact', 'spom_objects', 'spom_contacts'))
+    assert not module_contact.contacts(floor)
+    assert not any(k in floor for k in ('spom_objects', 'spom_contacts'))
     assert not mat.use_transparent_shadow and len(bpy.data.images) == images - 1
     removed, _ = shot(args.out, f'check_{tag}_removed')
     diff = np.abs(removed - frames[obj0.name, view, 'pom'][0]).max()
     log(f'check {tag} remove: max diff to POM only {diff:.5f}')
     assert diff < 1e-3 or (args.engine == 'cycles' and diff < 0.01)
-    contact_op(ctx, floor, objects, args.margin, args.spacing, False, method)
+    contact_op(ctx, floor, objects, False)
 
 
 if __name__ == '__main__':

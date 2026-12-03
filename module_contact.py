@@ -1,24 +1,16 @@
 """Contact: objects sinking into a Silhouette POM floor.
 
 POM writes no depth: an object standing on the floor is sorted against the flat mesh, so it never sinks into the joints
-and the stones in front never cover its base. Two ways around it:
+and the stones in front never cover its base.
 
-Object map (default, no geometry, build_map): '<material>_pom_objects' holds, per texel of a box in the floor's UV
-space around the objects, the top and bottom of the objects inside the relief layer (and where they are). The node
-group marches it along with the relief (module_pom._object_march); where the ray meets an object before the stones, the
-floor turns transparent to camera and shadow rays and the object's own sunk surface shows. Only floors with the
-object property 'spom_objects' use it. Re-baked (0.05-0.15 s) when the objects move or the frame changes (__init__
-handlers).
+Object map (build_map): '<material>_pom_objects' holds, per texel of a box in the floor's UV space around the objects,
+the top and bottom of the objects inside the relief layer (and where they are). The node group marches it along with
+the relief (module_pom._object_march); where the ray meets an object before the stones, the floor turns transparent to
+camera and shadow rays and the object's own sunk surface shows. Only floors with the object property 'spom_objects' use
+it. Re-baked (0.05-0.15 s) when the objects move or the frame changes (__init__ handlers).
 
-Contact patch (build): real displaced geometry. The patch is a dense mesh over the floor around the objects, displaced
-(Geometry Nodes, live) by the material's own height image, Depth and Mapping, so its stone tops stay at the floor
-surface and its joints go Depth down along the normal, as the shader marches them. It uses the floor's material with
-the march turned off (object property 'spom_patch'), and custom normals = the floor's, so it shades like the POM floor.
-
-The floor is cut, not edited: '<material>_pom_contact' is a distance field in the floor's UV space (0.5 at 'margin'
-from the objects). The node group makes a floor pixel transparent when its ray hits the relief inside the margin (the
-patch shows there), and makes the floor transparent to shadow rays up to 'margin + SHADOW_EXTRA x Depth' (light reaches
-the patch's joints as it would through the stones around). Only objects with the property 'spom_contact' are cut.
+The Contact Patch of 0.2.x (a dense displaced mesh around the objects) was removed after 0.2.1: migrate() turns it
+into an object map when such a file is opened.
 """
 import math
 
@@ -32,15 +24,6 @@ try:
 except ImportError:  # tests: the add-on folder is on sys.path
     import module_pom
 
-GN_NAME = 'SPOM Contact Patch'
-MODIFIER = 'SPOM Contact'
-# Shadow rays cross the floor this far (x Depth) beyond the visible patch: sun up to atan(3) = 72 deg from the normal
-SHADOW_EXTRA = 3.0
-# The patch geometry runs this far (x Depth) past the cut (POM hits are a few mm off near the edge)
-OVERLAP = 0.3
-MASK_MAX = 1024
-
-
 def pom_material(floor):
     """The floor's Silhouette POM material (the active one first), or None."""
     if floor is None or floor.type != 'MESH':
@@ -51,15 +34,15 @@ def pom_material(floor):
     return None
 
 
-def patch_object(floor):
-    return next((o for o in floor.children if o.get('spom_patch')), None)
+def _alive(owner):
+    """Objects in the 'spom_contacts' property of 'owner' still in a scene (a deleted object lives on while this
+    property points at it)."""
+    return [o for o in owner.get('spom_contacts', {}).values() if o is not None and o.users_scene]
 
 
 def contacts(floor):
-    """Contact objects of the floor (object map or patch)."""
-    owner = floor if floor.get('spom_objects') else patch_object(floor)
-    # users_scene: a deleted object lives on while this property points at it
-    return [o for o in owner.get('spom_contacts', {}).values() if o is not None and o.users_scene] if owner else []
+    """Contact objects of the floor's object map."""
+    return _alive(floor) if floor.get('spom_objects') else []
 
 
 def _bilinear(img, u, v, repeat):
@@ -161,8 +144,9 @@ class _Surface:
 
 
 def _object_mesh(objects, depsgraph=None):
-    """World vertices (V,3) and triangles (T,3) of the objects' evaluated meshes ('depsgraph': the view layer's, or
-    the render's while an animation renders: the original objects are not moved then)."""
+    """World vertices (V,3), triangles (T,3) and the index in 'objects' of each triangle of the objects' evaluated
+    meshes ('depsgraph': the view layer's, or the render's while an animation renders: the original objects are not
+    moved then)."""
     depsgraph = depsgraph or bpy.context.evaluated_depsgraph_get()
     verts, tris, count = [], [], 0
     for obj in objects:
@@ -181,15 +165,16 @@ def _object_mesh(objects, depsgraph=None):
         verts.append(co)
         tris.append(tri.reshape(-1, 3) + count)
         count += len(co)
+    owner = np.repeat(np.arange(len(tris)), [len(t) for t in tris])
     verts, tris = np.concatenate(verts), np.concatenate(tris)
     if not len(tris):
         raise ValueError('The selected objects have no faces')
-    return verts, tris
+    return verts, tris, owner
 
 
 def _objects_bvh(objects):
     """World BVH tree and bounding box of the objects' evaluated meshes."""
-    verts, tris = _object_mesh(objects)
+    verts, tris, _ = _object_mesh(objects)
     return BVHTree.FromPolygons(verts.tolist(), tris.tolist()), verts.min(0), verts.max(0)
 
 
@@ -212,46 +197,6 @@ def _mapped(uv, mapping):
     return (vec @ np.array(Euler(rot, 'XYZ').to_matrix()).T + loc)[:, :2]
 
 
-def _gn_group():
-    """Displaces the patch: Set Position by spom_dir x (height - 1) x Depth, custom normals = spom_normal."""
-    tree = bpy.data.node_groups.get(GN_NAME) or bpy.data.node_groups.new(GN_NAME, 'GeometryNodeTree')
-    tree.nodes.clear()
-    tree.interface.clear()
-    for name, kind in (('Geometry', 'Geometry'), ('Height', 'Image'), ('Depth', 'Float'), ('Location', 'Vector'),
-                       ('Rotation', 'Vector'), ('Scale', 'Vector')):
-        tree.interface.new_socket(name, in_out='INPUT', socket_type='NodeSocket' + kind)
-    tree.interface.items_tree['Scale'].default_value = (1.0, 1.0, 1.0)
-    tree.interface.new_socket('Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry')
-    t = module_pom._Tree(tree)
-    i, o = t.node('NodeGroupInput').outputs, t.node('NodeGroupOutput').inputs
-
-    def attr(name):
-        return t.node('GeometryNodeInputNamedAttribute', name, data_type='FLOAT_VECTOR').outputs['Attribute']
-    rotated = t.named('ShaderNodeVectorRotate', {'Vector': t.vmath('MULTIPLY', attr('spom_uv'), i['Scale']),
-                                                 'Rotation': i['Rotation']}, rotation_type='EULER_XYZ').outputs[0]
-    color = t.named('GeometryNodeImageTexture', {'Image': i['Height'], 'Vector': t.vmath('ADD', rotated, i['Location'])})
-    height = t.node('FunctionNodeSeparateColor', color.outputs['Color']).outputs['Red']
-    offset = t.scale(attr('spom_dir'), t.math('MULTIPLY', t.math('SUBTRACT', height, 1.0), i['Depth']))
-    geometry = t.named('GeometryNodeSetPosition', {'Geometry': i['Geometry'], 'Offset': offset}).outputs[0]
-    geometry = t.named('GeometryNodeSetMeshNormal', {'Mesh': geometry, 'Custom Normal': attr('spom_normal')},
-                       mode='FREE', domain='POINT').outputs[0]
-    t.set(o['Geometry'], geometry)
-    return tree
-
-
-def _drive(obj, path, index, material, source_path):
-    fcurve = obj.driver_add(path, index) if index >= 0 else obj.driver_add(path)
-    driver = fcurve.driver
-    driver.type = 'AVERAGE'
-    for var in list(driver.variables):
-        driver.variables.remove(var)
-    var = driver.variables.new()
-    var.type = 'SINGLE_PROP'
-    var.targets[0].id_type = 'MATERIAL'
-    var.targets[0].id = material
-    var.targets[0].data_path = source_path
-
-
 class Relief:
     """The floor's relief as the shader marches it, around the objects: height image, Depth, Mapping."""
 
@@ -261,7 +206,7 @@ class Relief:
         self.depth = self.pom.inputs['Depth'].default_value
         self.image = bpy.data.images.get(f'{material.name}_pom_height')
         if self.image is None:
-            raise ValueError(f'{material.name}: height map {material.name}_pom_height not found (run Generate)')
+            raise ValueError(f'{material.name}: height map {material.name}_pom_height not found (run Generate on this material)')
         self.mapping_node = _mapping(self.pom)
         self.mapping = _mapping_values(self.mapping_node)
         self._height = None
@@ -274,9 +219,9 @@ class Relief:
         return _bilinear(self._height, mapped[:, 0], mapped[:, 1], True)
 
 
-def _patch_grid(relief, box, spacing):
-    """Grid of the patch in mesh UV: one vertex every 'spacing' height texels, on texel centres when the Mapping
-    does not rotate. Returns origin, step and shape covering box."""
+def _grid(relief, box, spacing):
+    """Grid in mesh UV: one vertex every 'spacing' height texels, on texel centres when the Mapping does not rotate.
+    Returns origin, step and shape covering box."""
     loc, rot, scale = relief.mapping
     size = np.array(relief.image.size, np.float64)
     texel = 1.0 / (size * np.maximum(np.abs(scale[:2]), 1e-9))  # one height texel in mesh UV
@@ -293,18 +238,39 @@ def _patch_grid(relief, box, spacing):
     return origin, step, shape
 
 
-def _encode(d, margin, extra):
-    """Mask value of distances d (16-bit quantised): 0.5 at 'margin', higher inside."""
-    value = np.clip(0.5 + (margin - d) / (2 * (margin + extra)), 0.0, 1.0)
-    return np.floor(value * 65535 + 0.5) / 65535
+def _relief_grid(surface, relief, objects, spacing=3.0):
+    """The relief around the objects as the shader marches it, for _settle (in memory, no object): world points of a
+    grid over the floor (one every 'spacing' height texels, the floor's UV box of the objects grown by 3 Depth)
+    displaced by the height image along the floor normal, its quads and the mean world normal."""
+    depth = relief.depth
+    _, lo, hi = _objects_bvh(objects)
+    box = surface.uv_box(lo - 3 * depth, hi + 3 * depth)
+    if box is None:
+        raise ValueError('The selected objects are not near the floor')
+    origin, step, shape = _grid(relief, box[:2], spacing)
+    tri_id, bary = surface.rasterize(origin, step, shape)
+    valid = tri_id >= 0
+    i, j = np.nonzero(valid[:-1, :-1] & valid[:-1, 1:] & valid[1:, 1:] & valid[1:, :-1])
+    w = shape[1]
+    used, quads = np.unique(np.stack([i * w + j, i * w + j + 1, (i + 1) * w + j + 1, (i + 1) * w + j], 1),
+                            return_inverse=True)
+    tri_id, bary = tri_id.ravel()[used], bary.reshape(-1, 3)[used]
+    uv = origin + np.column_stack([used % w, used // w]) * step
+    m3 = surface.matrix[:3, :3]
+    inv = np.linalg.inv(m3)
+    world_n = surface.at(surface.N, tri_id, bary) @ inv  # (inverse transpose)
+    world_n /= np.linalg.norm(world_n, axis=1, keepdims=True)
+    direction = world_n @ inv.T  # local offset per world metre along the world normal
+    displaced = surface.at(surface.P, tri_id, bary) + direction * ((relief.height(uv) - 1) * depth)[:, None]
+    return displaced @ m3.T + surface.matrix[:3, 3], quads.reshape(-1, 4), _unit(world_n.mean(0))
 
 
-def _settle(objects, relief, points, normal):
-    """Moves each object along -normal until it rests on the relief (world points of the displaced patch). Returns
-    the drops (m, negative = raised out of the stones)."""
+def _settle(objects, relief, world, quads, normal):
+    """Moves each object along -normal until it rests on the relief (_relief_grid). Returns the drops (m, negative =
+    raised out of the stones)."""
     drops = []
     lift = relief.depth * 4 + 0.01
-    relief_bvh = BVHTree.FromPolygons(points['world'].tolist(), points['quads'].tolist())
+    relief_bvh = BVHTree.FromPolygons(world.tolist(), quads.tolist())
     for obj in objects:
         bvh, lo, hi = _objects_bvh([obj])
         gaps = []
@@ -323,7 +289,7 @@ def _settle(objects, relief, points, normal):
             if hit[0] is not None:
                 gaps.append(hit[3] - lift)
         # Relief points under the object up to it (flat bottoms between the object's vertices)
-        under = points['world'][np.all((points['world'] >= lo - lift) & (points['world'] <= hi + lift), 1)]
+        under = world[np.all((world >= lo - lift) & (world <= hi + lift), 1)]
         for p in under - normal * lift:
             hit = bvh.ray_cast(p, normal, 2 * lift)
             if hit[0] is not None:
@@ -336,207 +302,31 @@ def _settle(objects, relief, points, normal):
     return drops
 
 
-def _checked(floor, objects):
-    """The floor's POM material and the contact objects (deduplicated), or ValueError."""
+def _checked(floor, objects, shared=True):
+    """The floor's POM material and the contact objects (deduplicated), or ValueError. 'shared': also refuse a
+    material whose contact belongs to another floor (_shared)."""
     material = pom_material(floor)
     if material is None:
         raise ValueError(f'{floor.name} has no Silhouette POM material')
-    objects = [o for o in dict.fromkeys(objects) if o is not None and o != floor and not o.get('spom_patch')
-               and o.type == 'MESH']
+    objects = [o for o in dict.fromkeys(objects) if o is not None and o != floor and o.type == 'MESH']
     if not objects:
         raise ValueError('Select the objects touching the floor, then the floor (active)')
-    for suffix in ('contact', 'objects'):
-        other = bpy.data.images.get(f'{material.name}_pom_{suffix}')
-        owner = other.get('spom_floor') if other is not None else None
-        if owner not in (None, floor.name) and owner in bpy.data.objects and contacts(bpy.data.objects[owner]):
-            raise ValueError(f'{material.name} already has contact objects on {owner}: give this floor its own '
-                             'material copy')
+    if shared:
+        _shared(floor, material)
     return material, objects
 
 
-def _region(surface, objects, reach):
-    bvh, lo, hi = _objects_bvh(objects)
-    box = surface.uv_box(lo - reach, hi + reach)
-    if box is None:
-        raise ValueError('The selected objects are not near the floor')
-    return bvh, box
-
-
-def _settle_objects(surface, relief, objects, margin=2.0, spacing=3.0):
-    """Drops each object onto the relief (patch geometry arrays around them, no patch object). Returns the drops."""
-    depth = relief.depth
-    bvh, box = _region(surface, objects, (margin + SHADOW_EXTRA + 1) * depth)
-    geo = _geometry(surface, relief, box, bvh, margin * depth, SHADOW_EXTRA * depth, OVERLAP * depth, spacing)
-    return _settle(objects, relief, geo, geo['normal_mean'])
-
-
-def build(floor, objects, margin=2.0, spacing=3.0, settle=False):
-    """Creates or replaces the contact patch of 'floor' (its Silhouette POM material) around 'objects': the patch
-    covers the floor within 'margin' x Depth of them, one vertex every 'spacing' height texels. 'settle': first drop
-    each object along the floor normal onto the relief. Returns a dict of numbers for the report."""
-    material, objects = _checked(floor, objects)
-    image_name = f'{material.name}_pom_contact'
-    if floor.get('spom_objects'):
-        remove(floor)
-    relief = Relief(material)
-    surface = _Surface(floor, material)
-    depth = relief.depth
-    margin_m, extra = margin * depth, SHADOW_EXTRA * depth
-    overlap = OVERLAP * depth
-    drops = _settle_objects(surface, relief, objects, margin, spacing) if settle else []
-    bvh, box = _region(surface, objects, margin_m + extra + depth)
-    geo = _geometry(surface, relief, box, bvh, margin_m, extra, overlap, spacing)
-
-    # Mask image (distance field in the floor's UV space) and the node group's cut
-    image = module_pom.new_image(image_name, geo['mask'][::-1], is_float=True)
-    image['spom_box'] = geo['mask_box']
-    image['spom_shadow'] = geo['shadow_threshold']
-    image['spom_floor'] = floor.name
-    group = material.node_tree.nodes[module_pom.NODE_NAME].node_tree
-    module_pom.set_contact(group, image)
-    floor['spom_contact'] = 1.0
-    material.use_transparent_shadow = True  # the floor lets the light through to the patch
-    patch = _patch_object(floor, material, surface, relief, geo, objects)
-    patch['spom_margin'], patch['spom_spacing'] = margin, spacing
-    return dict(triangles=2 * len(geo['quads']), vertices=len(geo['co']), mask=geo['mask'].shape, drops=drops)
-
-
-def _geometry(surface, relief, box, bvh, margin, extra, overlap, spacing):
-    """Mask (distance field) and patch mesh arrays."""
-    lo, hi, world_per_uv = box
-    # Mask: a texel every margin / 4 (the distance field is smooth: bilinear sampling keeps its 0.5 line exact)
-    reach = margin + extra
-    step = np.full(2, max(margin / 4, (hi - lo).max() * world_per_uv / (MASK_MAX - 4)) / world_per_uv)
-    origin = lo - 2 * step
-    shape = tuple((np.ceil((hi - lo) / step).astype(np.int64) + 4)[::-1])
-    tri_id, bary = surface.rasterize(origin + step / 2, step, shape)
-    on = tri_id >= 0
-    points = surface.at(surface.world, tri_id[on], bary[on])
-    d = np.full(shape, np.inf)
-    found = np.full(len(points), np.inf)
-    for k, p in enumerate(points):
-        hit = bvh.find_nearest(p, 2 * reach)
-        if hit[0] is not None:
-            found[k] = hit[3]
-    d[on] = found
-    mask = _encode(d, margin, extra)
-    size = step * shape[::-1]
-    mask_box = (*origin, *size)
-
-    def mask_at(uv):
-        return _bilinear(mask, (uv[:, 0] - origin[0]) / size[0], (uv[:, 1] - origin[1]) / size[1], False)
-
-    # Patch: grid points inside the floor where the mask says < margin + overlap
-    threshold = float(_encode(np.array(margin + overlap), margin, extra))
-    inside = np.argwhere(mask >= threshold)
-    if not len(inside):
-        raise ValueError('No floor within the margin of the selected objects')
-    patch_box = (origin + (inside.min(0)[::-1] - 1) * step, origin + (inside.max(0)[::-1] + 2) * step)
-    g_origin, g_step, g_shape = _patch_grid(relief, patch_box, spacing)
-    tri_id, bary = surface.rasterize(g_origin, g_step, g_shape)
-    jj, ii = np.meshgrid(np.arange(g_shape[1]), np.arange(g_shape[0]))
-    uv_grid = np.stack([g_origin[0] + jj * g_step[0], g_origin[1] + ii * g_step[1]], -1)
-    valid = tri_id >= 0
-    valid[valid] = mask_at(uv_grid[valid]) >= threshold
-    quad = valid[:-1, :-1] & valid[:-1, 1:] & valid[1:, 1:] & valid[1:, :-1]
-    i, j = np.nonzero(quad)
-    flat = np.stack([i * g_shape[1] + j, i * g_shape[1] + j + 1, (i + 1) * g_shape[1] + j + 1, (i + 1) * g_shape[1] + j],
-                    1)  # counter-clockwise in UV
-    used, quads = np.unique(flat, return_inverse=True)
-    quads = quads.reshape(-1, 4)
-    tri_id, bary, uv = tri_id.ravel()[used], bary.reshape(-1, 3)[used], uv_grid.reshape(-1, 2)[used]
-
-    m3 = surface.matrix[:3, :3]
-    inv = np.linalg.inv(m3)
-    co = surface.at(surface.P, tri_id, bary)
-    normal = surface.at(surface.N, tri_id, bary)
-    normal /= np.linalg.norm(normal, axis=1, keepdims=True)
-    world_n = normal @ inv  # (inverse transpose)
-    world_n /= np.linalg.norm(world_n, axis=1, keepdims=True)
-    direction = world_n @ inv.T  # local offset per world metre along the world normal
-    # Mirrored UVs: quads counter-clockwise in UV would face down
-    t = surface.P[tri_id]
-    face_n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
-    t_uv = surface.UV[tri_id]
-    det = (t_uv[:, 1, 0] - t_uv[:, 0, 0]) * (t_uv[:, 2, 1] - t_uv[:, 0, 1]) - \
-          (t_uv[:, 1, 1] - t_uv[:, 0, 1]) * (t_uv[:, 2, 0] - t_uv[:, 0, 0])
-    if np.mean(np.sign(det) * np.sign(np.sum(face_n * normal, 1))) < 0:
-        quads = quads[:, ::-1]
-    displaced = co + direction * ((relief.height(uv) - 1) * relief.depth)[:, None]
-    world = displaced @ m3.T + surface.matrix[:3, 3]
-    return dict(mask=mask.astype(np.float32), mask_box=mask_box, shadow_threshold=float(_encode(np.array(reach), margin, extra)),
-                co=co, normal=normal, uv=uv, direction=direction, attrs=surface.at(surface.attrs, tri_id, bary),
-                quads=quads, world=world, normal_mean=_unit(world_n.mean(0)))
+def _shared(floor, material):
+    """ValueError if the material's object map belongs to another floor that still has contact objects."""
+    other = bpy.data.images.get(f'{material.name}_pom_objects')
+    owner = other.get('spom_floor') if other is not None else None
+    if owner not in (None, floor.name) and owner in bpy.data.objects and contacts(bpy.data.objects[owner]):
+        raise ValueError(f'{material.name} already has contact objects on {owner}: give this floor its own copy '
+                             'of the material, then Generate on the copy')
 
 
 def _unit(v):
     return v / max(np.linalg.norm(v), 1e-12)
-
-
-def _patch_object(floor, material, surface, relief, geo, objects):
-    """(Re)creates the patch object: child of the floor (local space = the floor's), floor material, Geometry Nodes
-    displacement driven by the material's Depth and Mapping."""
-    name = f'{floor.name} SPOM Contact'
-    old = patch_object(floor)
-    if old is not None:
-        old_mesh = old.data
-        bpy.data.objects.remove(old)
-        if old_mesh.users == 0:
-            bpy.data.meshes.remove(old_mesh)
-    co, quads = geo['co'], geo['quads']
-    mesh = bpy.data.meshes.new(name)
-    mesh.vertices.add(len(co))
-    mesh.vertices.foreach_set('co', co.astype(np.float32).ravel())
-    mesh.loops.add(quads.size)
-    mesh.loops.foreach_set('vertex_index', quads.astype(np.int32).ravel())
-    mesh.polygons.add(len(quads))
-    mesh.polygons.foreach_set('loop_start', np.arange(0, quads.size, 4, dtype=np.int32))
-    mesh.update(calc_edges=True)
-    mesh.polygons.foreach_set('use_smooth', np.ones(len(quads), bool))
-    corner = quads.ravel()
-    uv_layer = mesh.uv_layers.new(name=surface.uv_name)
-    uv_layer.data.foreach_set('uv', geo['uv'][corner].astype(np.float32).ravel())
-    for k, attr_name in enumerate(('pom_dPdu', 'pom_dPdv', 'pom_II')):
-        attr = mesh.attributes.new(attr_name, 'FLOAT_VECTOR', 'CORNER')
-        attr.data.foreach_set('vector', geo['attrs'][corner, 3 * k:3 * k + 3].astype(np.float32).ravel())
-    uv3 = np.column_stack([geo['uv'], np.zeros(len(co))])
-    for attr_name, values in (('spom_uv', uv3), ('spom_dir', geo['direction']), ('spom_normal', geo['normal'])):
-        mesh.attributes.new(attr_name, 'FLOAT_VECTOR', 'POINT').data.foreach_set('vector', values.astype(np.float32).ravel())
-    mesh.materials.append(material)
-    mesh.update()
-
-    patch = bpy.data.objects.new(name, mesh)
-    for collection in floor.users_collection:
-        collection.objects.link(patch)
-    patch.parent = floor  # identity parent inverse: same local space as the floor
-    patch['spom_patch'] = 1.0
-    patch['spom_contacts'] = {str(k): o for k, o in enumerate(objects)}
-    patch.hide_select = True
-
-    modifier = patch.modifiers.new(MODIFIER, 'NODES')
-    modifier.node_group = bpy.data.node_groups.get(GN_NAME) or _gn_group()
-    ids = {item.name: item.identifier for item in modifier.node_group.interface.items_tree if item.in_out == 'INPUT'}
-    # Modifier inputs: modifier.properties.inputs.<id>.value (5.3), ID properties modifier[<id>] (5.0)
-    new_api = hasattr(modifier, 'properties')
-    path = lambda name: f'modifiers["{MODIFIER}"]' + (f'.properties.inputs.{ids[name]}.value' if new_api else f'["{ids[name]}"]')
-
-    def set_input(name, value):
-        if new_api:
-            getattr(modifier.properties.inputs, ids[name]).value = value
-        else:
-            modifier[ids[name]] = value
-    set_input('Height', relief.image)
-    set_input('Depth', relief.depth)
-    _drive(patch, path('Depth'), -1, material, f'node_tree.nodes["{module_pom.NODE_NAME}"].inputs["Depth"].default_value')
-    node = relief.mapping_node
-    for name, value in zip(('Location', 'Rotation', 'Scale'), relief.mapping):
-        set_input(name, value)
-        if node is not None and not node.inputs[name].is_linked:
-            for k in range(3):
-                _drive(patch, path(name), k, material, f'node_tree.nodes["{node.name}"].inputs["{name}"].default_value[{k}]')
-    patch.update_tag()
-    bpy.context.view_layer.update()
-    return patch
 
 
 # ------------------------------------------------------------------------
@@ -598,6 +388,7 @@ def _floor_coords(surface, points, lo, hi):
 
 
 REFINE_EDGE = 1.0
+CULL = True  # _bake: drop the object triangles far from the floor first (tests switch it off to compare)
 
 
 def _subdivide(verts, tris, split):
@@ -619,9 +410,26 @@ def _bake(surface, relief, objects, depsgraph=None):
     0 = Depth below) of the objects' first interval inside the relief layer, (0, 0) where none. Returns the C,H,W
     array (bottom row first), the box (u0, v0, width, height) and numbers for the report."""
     depth = relief.depth
-    verts, tris = _object_mesh(objects, depsgraph)
-    box = verts.min(0) - 2 * depth, verts.max(0) + 2 * depth
+    verts, tris, owner = _object_mesh(objects, depsgraph)
+    empty = np.zeros((3, 4, 4), np.float32), (0.0, 0.0, 1e-6, 1e-6), dict(slab_triangles=0, shape=(4, 4), touching=[])
+    box = lo, hi = verts.min(0) - 2 * depth, verts.max(0) + 2 * depth  # (the same floor triangles with or without cull)
+    if CULL:
+        # Only the triangles in the band of the nearby floor along its mean normal, +- 2 Depth (one big mesh above
+        # the floor would otherwise go through the floor coordinates, a Python loop per vertex on curved floors)
+        near = surface.world[np.all((surface.world.min(1) <= hi) & (surface.world.max(1) >= lo), 1)]
+        if not len(near):
+            return empty
+        n = _unit(np.cross(near[:, 1] - near[:, 0], near[:, 2] - near[:, 0]).sum(0))
+        h, vh = near.reshape(-1, 3) @ n, verts @ n
+        th = vh[tris]
+        keep = (th.max(1) >= h.min() - 2 * depth) & (th.min(1) <= h.max() + 2 * depth)
+        if not keep.any():
+            return empty
+        used, inverse = np.unique(tris[keep], return_inverse=True)
+        verts, tris, owner = verts[used], inverse.reshape(-1, 3), owner[keep]
     coords, orient, curved = _floor_coords(surface, verts, *box)
+    d = coords[tris, 2]
+    touching = [objects[k] for k in np.unique(owner[(d.min(1) < depth) & (d.max(1) > 0)])]
     # Curved floor: straight object edges are curves in floor coordinates; split the long triangles near the layer
     # (midpoints) until their edges are under REFINE_EDGE x Depth
     for _ in range(6 if curved else 0):
@@ -645,9 +453,9 @@ def _bake(surface, relief, objects, depsgraph=None):
             ok = (f >= 0) & (f <= 1)
             pts.append((a[ok] + f[ok, None] * (b[ok] - a[ok]))[:, :2])
     pts = np.concatenate(pts)
-    info = dict(slab_triangles=len(slab))
+    info = dict(slab_triangles=len(slab), touching=touching)
     if not len(pts):
-        return np.zeros((3, 4, 4), np.float32), (0.0, 0.0, 1e-6, 1e-6), dict(info, shape=(4, 4))
+        return empty[0], empty[1], dict(info, shape=(4, 4))
     # Texel: MAP_MAX over the footprint, not finer than TEXEL_MIN height texels; square in world units
     world_per_uv = _world_per_uv(surface)
     scale = np.maximum(np.abs(np.array(relief.mapping[2][:2])), 1e-9)
@@ -718,8 +526,56 @@ def _bake(surface, relief, objects, depsgraph=None):
     present = inside | (first <= depth)
     top = np.where(inside, 1.0, height(first))
     bottom = np.where(present, height(np.where(inside, first, second)), 0.0)
-    data = np.stack([top, bottom, present]).astype(np.float32)  # sampled without filtering (module_pom._objects)
+    data = np.stack(_distance_field(present, top, bottom)).astype(np.float32)  # sampled Cubic (module_pom.set_objects)
     return data, (*origin, *(step * (W, H))), info
+
+
+SDF_TEXELS = 4  # object map B: signed distance to the outline, clamped to +- this many texels
+
+
+def _distance_field(present, top, bottom, r=SDF_TEXELS):
+    """(top, bottom, B) for filtered sampling (Green 2007, distance fields for alpha tested magnification): B = 0.5 +
+    the signed distance (texels, > 0 inside) from each texel centre to the nearest texel of the other side, minus half a
+    texel, / 2r: the outline is B = 0.5 and interpolates to a smooth line instead of the texel staircase. Top and bottom
+    are carried r texels outward from the nearest texel inside, so interpolation at the outline never mixes in the empty
+    (0, 0) texels."""
+    H, W = present.shape
+    P = np.pad(present, r)
+    T, Bt = np.pad(top, r), np.pad(bottom, r)
+    to_out, to_in = np.full((H, W), np.inf), np.full((H, W), np.inf)
+    top, bottom = top.copy(), bottom.copy()
+    for dist, dy, dx in sorted((math.hypot(dx, dy), dy, dx) for dy in range(-r, r + 1) for dx in range(-r, r + 1)
+                               if 0 < math.hypot(dx, dy) <= r + 0.5):
+        window = (slice(r + dy, r + dy + H), slice(r + dx, r + dx + W))
+        p = P[window]
+        to_out[~p & np.isinf(to_out)] = dist  # offsets in increasing distance: the first one found is the nearest
+        new_in = p & np.isinf(to_in)
+        to_in[new_in] = dist
+        carry = new_in & ~present
+        top[carry], bottom[carry] = T[window][carry], Bt[window][carry]
+    # Farther out, from the nearest such texel along the row (else the column): no (0, 0) left for a wider filter
+    # (Cubic reads 2 texels around; Linear's mip levels read more). ponytail: likely removable with Cubic, untested
+    top, bottom = _fill(np.stack([top, bottom]), present | ~np.isinf(to_in))
+    d = np.clip(np.where(present, to_out - 0.5, 0.5 - to_in), -r, r)
+    return top, bottom, 0.5 + d / (2 * r)
+
+
+def _fill(values, valid):
+    """'values' (C,H,W) where not 'valid' taken from the nearest valid texel of the row, rows without one from the
+    nearest filled row."""
+    def along(values, valid):  # last axis
+        n = valid.shape[-1]
+        j = np.arange(n)
+        left = np.maximum.accumulate(np.where(valid, j, -1), -1)
+        right = np.minimum.accumulate(np.where(valid, j, n)[..., ::-1], -1)[..., ::-1]
+        pick = np.where((left < 0) | ((right < n) & (right - j < j - left)), right, left)
+        pick = np.broadcast_to(np.clip(pick, 0, n - 1), values.shape)
+        return np.take_along_axis(values, pick, -1), valid.any(-1)
+    values, rows = along(values, valid)
+    if rows.all() or not rows.any():
+        return values
+    cols, _ = along(values.transpose(0, 2, 1), np.broadcast_to(rows, valid.T.shape))
+    return cols.transpose(0, 2, 1)
 
 
 def _world_per_uv(surface):
@@ -730,58 +586,86 @@ def _world_per_uv(surface):
     return math.sqrt(area / max(np.abs(e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]).sum(), 1e-20))
 
 
-def build_map(floor, objects, settle=False, depsgraph=None):
+def build_map(floor, objects, settle=False, depsgraph=None, auto=False):
     """Creates or replaces the object map of 'floor' (its Silhouette POM material): the objects' part inside the relief
     layer, baked in the floor's UV space. The march meets it like the relief; a hit on an object makes the floor
     transparent (camera and shadow rays), so the object's own sunk surface shows between the stones. No geometry.
     'settle': first drop each object along the floor normal onto the relief. 'depsgraph': where the objects are (default
-    the view layer's). Returns a dict of numbers."""
+    the view layer's). 'auto': nothing is written when no object reaches the relief layer (info['touching'] empty; an
+    object without faces or away from the floor counts as not touching). Returns a dict of numbers."""
     import time
-    material, objects = _checked(floor, objects)
-    if patch_object(floor) is not None:
-        remove(floor)
+    material, objects = _checked(floor, objects, shared=not auto)
     relief = Relief(material)
     surface = _Surface(floor, material, depsgraph)
-    drops = _settle_objects(surface, relief, objects) if settle else []
+    drops = _settle(objects, relief, *_relief_grid(surface, relief, objects)) if settle else []
     t0 = time.perf_counter()
-    data, box, info = _bake(surface, relief, objects, depsgraph)
+    try:
+        data, box, info = _bake(surface, relief, objects, depsgraph)
+    except ValueError:  # no faces, not near the floor
+        if not auto:
+            raise
+        info = dict(touching=[])
     t1 = time.perf_counter()
+    if auto:
+        if not info['touching']:
+            return dict(info, bake=t1 - t0, image=0.0, triangles=0, drops=drops)
+        _shared(floor, material)
     image = module_pom.new_image(f'{material.name}_pom_objects', data[:, ::-1], is_float=True)
     image['spom_box'] = box
     image['spom_floor'] = floor.name
+    image['spom_sdf'] = 1  # B is a distance field: sampled Cubic (module_pom.set_objects)
     module_pom.set_objects(material.node_tree.nodes[module_pom.NODE_NAME].node_tree, image)
     floor['spom_objects'] = 1.0
-    floor['spom_contacts'] = {str(k): o for k, o in enumerate(objects)}
+    floor['spom_contacts'] = {str(k): o for k, o in enumerate(info['touching'] or objects)}
     material.use_transparent_shadow = True  # light reaches the objects' sunk part between the stones
     return dict(info, bake=t1 - t0, image=time.perf_counter() - t1, triangles=0, drops=drops)
 
 
 def remove(floor, objects=()):
-    """Removes 'objects' from the floor's contact objects (object map or patch rebuilt around the others), or all of
-    it if none of them remains or 'objects' is empty: object map / patch object and mask, and the floor's transparent
-    shadows."""
-    patch = patch_object(floor)
+    """Removes 'objects' from the floor's contact objects (object map rebuilt around the others), or all of it if none
+    of them remains or 'objects' is empty: object map, and the floor's transparent shadows."""
     material = pom_material(floor)
     keep = [o for o in contacts(floor) if o not in objects] if objects else []
-    if floor.get('spom_objects') and keep:
+    if keep:
         return build_map(floor, keep)
-    if patch is not None and keep:
-        return build(floor, keep, patch.get('spom_margin', 2.0), patch.get('spom_spacing', 3.0))
-    if patch is not None:
-        mesh = patch.data
-        bpy.data.objects.remove(patch)
-        if mesh.users == 0:
-            bpy.data.meshes.remove(mesh)
-    for key in ('spom_contact', 'spom_objects', 'spom_contacts'):
+    for key in ('spom_objects', 'spom_contacts'):
         if key in floor:
             del floor[key]
     if material is not None:
         pom = material.node_tree.nodes[module_pom.NODE_NAME]
-        module_pom.set_contact(pom.node_tree, None)
         module_pom.set_objects(pom.node_tree, None)
-        for suffix in ('contact', 'objects'):
-            image = bpy.data.images.get(f'{material.name}_pom_{suffix}')
-            if image is not None:
-                bpy.data.images.remove(image)
+        image = bpy.data.images.get(f'{material.name}_pom_objects')
+        if image is not None:
+            bpy.data.images.remove(image)
         material.use_transparent_shadow = bool(pom.get('spom_relief_shadows', False))
     return None
+
+
+def migrate():
+    """0.2.x files: each Contact Patch (child object 'spom_patch' of its floor) becomes an object map of the same
+    objects (no settle). The patch object and mesh, its Geometry Nodes group, the mask images '<material>_pom_contact'
+    and the floors' 'spom_contact' go (the 0.2.x node group's cut reads that property: off without it; also on a floor
+    whose patch the user deleted). Returns the floors changed."""
+    floors = {}
+    for patch in [o for o in bpy.data.objects if o.get('spom_patch')]:
+        floor, objects, mesh = patch.parent, _alive(patch), patch.data
+        bpy.data.objects.remove(patch)
+        if mesh is not None and mesh.users == 0:
+            bpy.data.meshes.remove(mesh)
+        if floor is not None:
+            floors[floor] = objects
+    for floor in [o for o in bpy.data.objects if 'spom_contact' in o]:
+        del floor['spom_contact']
+        floors.setdefault(floor, [])
+    for image in [i for i in bpy.data.images if i.name.endswith('_pom_contact') and 'spom_shadow' in i]:
+        bpy.data.images.remove(image)
+    group = bpy.data.node_groups.get('SPOM Contact Patch')
+    if group is not None and group.users == 0:
+        bpy.data.node_groups.remove(group)
+    for floor, objects in floors.items():
+        try:
+            build_map(floor, objects) if objects else remove(floor)
+        except ValueError as e:
+            remove(floor)
+            print(f'Silhouette POM : the contact patch of {floor.name} was removed, no object map :', e)
+    return list(floors)

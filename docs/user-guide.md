@@ -48,7 +48,7 @@ whose outline is never seen.
 
 ## 1. Install
 
-1. Download `SilhouettePOM-v0.2.1.zip` from the
+1. Download `SilhouettePOM-v0.3.0.zip` from the
    [Releases page](https://github.com/alanmsyarif/blender-silhouette-pom/releases) (do not unzip it).
 2. **Edit > Preferences > Add-ons**, the drop-down arrow at the top right of the list, **Install from Disk...**, pick the zip.
 3. Tick **Silhouette POM** in the list. Nothing else to install: no Python packages, no model download.
@@ -99,7 +99,7 @@ for the sidebar and open the **SPOM** tab.
 
 ![The SPOM panel, upper part: Depth, Quality, Seamless, Invert relief, Normal Map, Light, Relief Shadows and the Generate button](img/guide_panel.png)
 
-The screenshot predates the **Contact (objects, then floor)** section, which sits below the Generate button (see
+The screenshot predates the **Contact (auto: objects in the relief)** section, which sits below the Generate button (see
 [section 6](#6-objects-standing-on-the-relief-contact)).
 
 | Setting | What it does |
@@ -176,31 +176,46 @@ refreshes the mesh data the shader uses, in milliseconds.
 POM writes no depth, so an object standing on a POM floor meets it on the flat mesh: it cannot sink into the joints and
 the stones in front never cover its base. **Contact** fixes this where objects touch the floor.
 
+With **Auto update** on (default) there is nothing to click: every mesh that reaches into the relief of a Silhouette
+POM floor gets contact by itself, with the Object Map. Objects that do not render (Disable in Renders on the object or
+on one of its collections, or an excluded collection) are ignored. To pick objects by hand (or with Auto update off):
+
 1. In Object mode, select the objects touching the floor, then the floor last (active).
-2. In the **SPOM** tab, under **Contact (objects, then floor)**, pick the method and click **Contact**.
+2. In the **SPOM** tab, under **Contact (auto: objects in the relief)**, click **Contact**.
+
+Contact uses an **Object Map**: no geometry. The objects' part below the floor surface (inside the relief layer) is
+baked into a small image in the floor's UV space (`<material>_pom_objects`, packed in the .blend, about 0.1 s). The
+parallax march meets it like the stones: where a ray reaches an object before a stone, the floor turns transparent there
+and the object's own sunk surface shows. Light reaches the sunk part between the stones the same way.
 
 | Setting | Use |
 |---|---|
-| **Object Map** (default) | No geometry. The objects' part below the floor surface (inside the relief layer) is baked into a small image in the floor's UV space (`<material>_pom_objects`, packed in the .blend, about 0.1 s). The parallax march meets it like the stones: where a ray reaches an object before a stone, the floor turns transparent there and the object's own sunk surface shows. Light reaches the sunk part between the stones the same way. |
-| **Patch** | Real displaced geometry around the objects (see below). Hundreds of thousands of triangles. |
-| **Margin**, **Spacing** | Patch only: how far around the objects the floor becomes geometry (in relief Depths, default 2), and one vertex every this many height-map texels (default 3). |
 | **Settle objects** | First moves each object down along the floor normal until it rests on the highest stones under it. Moves your objects. |
-| **Auto update** | On by default: after you move, rotate, scale or edit a contact object, or change Depth, the contact rebuilds by itself once you stop. An Object Map also follows animation, in the viewport and in Render Animation (re-baked every frame the objects moved). It does not settle again. |
+| **Auto update** | On by default. Any mesh that renders and reaches into the floor's relief gets contact, and one that leaves it is taken out; no selection needed. The map rebuilds once you stop moving, rotating, scaling or editing an object, or changing Depth, and follows animation in the viewport, in F12 renders and in Render Animation (re-baked every frame the objects moved). It does not settle again. Off: nothing changes by itself. |
 
-- **Remove**: with objects selected, takes them out of the contact; with only the floor selected, removes it all (map
-  or patch, mask, cut). The floor renders exactly as before. Click **Contact** again to add objects: the ones already
-  in are kept. Deleting a contact object clears it from the map or patch by itself.
+- **Remove**: with objects selected, takes them out of the contact; with only the floor selected, removes it all (the
+  object map). The floor renders exactly as before. Removed objects stay out: Auto update does not bring them
+  back. Select them and click **Contact** to bring them back; the objects already in are kept. Deleting a contact
+  object clears it from the map by itself.
+- **Upgrading from 0.2.1 or older** changes existing scenes: with Auto update on, objects already resting in the
+  relief of a Silhouette POM floor start sinking in when the file is opened and rendered. Click **Remove** (or turn
+  Auto update off) to keep the old look.
+- **Files with a Contact Patch** (0.2.x had a second method, a dense displaced mesh around the objects; removed after
+  0.2.1: hundreds of thousands of triangles, not more accurate than the Object Map): when such a file is opened, the
+  patch object, its mask and its Geometry Nodes group are deleted and the floor gets an Object Map of the same objects
+  (not settled again). Run Generate once on the material to drop the old patch nodes from its node group (they do
+  nothing any more).
 - Object Map, in detail: per texel of the floor's UV space it stores the top and bottom of the objects inside the
-  relief layer and where they are (16-bit). Shadow rays crossing the floor meet the stones, so light reaches the
+  relief layer and the distance to their outline (16-bit), read with smooth (Cubic) filtering so the contact line
+  stays smooth in close-ups; maps made by 0.2.1 keep a texel-stepped outline until the next Contact or auto
+  update. Shadow rays crossing the floor meet the stones, so light reaches the
   object's sunk part only between them. The floor's own self-shadow (toward the panel Light) ignores the objects:
   their real cast shadow already darkens the floor.
 - After editing the **floor** mesh, click Contact again: Auto update watches the contact objects and Depth, not the
   floor.
-- The floor's material gets **transparent shadows** while a contact exists (light must reach the sunk part through the
-  floor). Elsewhere the floor still casts its mesh shadow as before.
-- Patch: a mesh named `<floor> SPOM Contact`, a child of the floor (not selectable), displaced by Geometry Nodes with the
-  material's own height map; Depth and the Mapping node drive it. The floor is made transparent where the patch takes
-  over (mask `<material>_pom_contact`).
+- The floor's material gets **transparent shadows** while a contact exists, also an automatic one (light must reach
+  the sunk part through the floor). Elsewhere the floor still casts its mesh shadow as before. They are switched off
+  again when the last contact object leaves.
 
 ## 7. Tips
 
@@ -221,20 +236,17 @@ the stones in front never cover its base. **Contact** fixes this where objects t
   displacement.
 - POM writes no depth: intersections with other objects follow the mesh, not the relief (Contact fixes this where
   objects touch the floor). So does the cast shadow, unless Relief Shadows is on.
-- Contact, both methods: one contact floor per material (two floors sharing a material need their own copies); keep the
-  contacts away from UV seams and island borders.
-- Object Map: the part of an object **above** the floor still casts its shadow on the flat floor surface, not on the
+- Contact: one contact floor per material. For a second floor with objects on it, give it its own copy
+  of the material (Material tab: click the number next to the material name), select that floor, then run **Generate**
+  on the copy's colour image: the copy gets its own maps. Keep the contacts away from UV seams and island borders.
+- Contact: the part of an object **above** the floor still casts its shadow on the flat floor surface, not on the
   stones (the shadow lands up to Depth x tan(sun angle) off where the relief is deep). Objects thinner than one march
   step (a thin pole seen at a grazing angle) can slip between two samples: raise Steps (the object map is sampled at
   the fixed Steps, also in EEVEE).
-- Object Map in Cycles: with nothing below the floor, the sunk band of an object can read lighter than real geometry
+- Contact in Cycles: with nothing below the floor, the sunk band of an object can read lighter than real geometry
   (its bounce rays going down meet nothing). A ground or a dark world below the floor hides it.
 - Blender 5.0, EEVEE: the thin sunk band of a contact object can shade differently from one render to the next (5.3 is
   consistent). The contact outline is the same.
-- Patch: it does not follow animation. An object's shadow lands on the real relief inside the patch but on the mesh
-  surface beyond it: where it crosses the patch edge it shows a step, visible at grazing views. At grazing views the
-  floor can still hide the sunk base of a thin object when its rays travel past the margin under it: raise Margin. It
-  adds triangles (about 0.5 million for two small objects at the default Spacing) and render time.
 - Back faces are discarded: a single-sided plane is invisible from behind.
 - Mesh edits are picked up when you leave Edit or Sculpt mode. Deformation by modifiers or armatures is not (the bake
   is on the base mesh).
@@ -259,9 +271,10 @@ the stones in front never cover its base. **Contact** fixes this where objects t
 | Greyed-out Contact / Remove | Object mode; the floor (with a Silhouette POM material) must be the active object. Remove also needs an existing contact. |
 | Panel shows old labels after installing a new zip over an old one | Restart Blender once. |
 | `Select the objects touching the floor, then the floor (active)` | Select the objects first, the floor last. |
-| `The selected objects are not near the floor` / `No floor within the margin...` | The objects are farther from the floor than Margin x Depth; move them closer or raise Margin. |
+| `The selected objects are not near the floor` | The objects are not over the floor's relief; move them onto the floor. |
 | `<floor> has no Silhouette POM attributes: run Generate on it first` | The material was generated on another object: run Generate with this floor active. |
-| `<material> already has contact objects on <other floor>...` | Give this floor its own copy of the material (and Generate it). |
+| `<material> already has contact objects on <other floor>...` | Give this floor its own copy of the material (Material tab: click the number next to its name), then run Generate on the copy with this floor active. |
+| `<material>: height map <material>_pom_height not found (run Generate on this material)` | The material is a copy of a Silhouette POM material: run Generate on it with this floor active. |
 
 ---
 
