@@ -96,7 +96,7 @@
 
 <header class="hero">
   <div class="wrap">
-    <p class="status">In development. Not released yet.</p>
+    <p class="status">Preview 0.3.0, free: <a href="https://github.com/alanmsyarif/blender-silhouette-pom/releases/tag/v0.3.0">download from GitHub</a>.</p>
     <h1>Parallax relief that breaks the outline of curved meshes</h1>
     <p class="lede">Silhouette POM is a Blender 5 add-on. It turns the PBR texture set you already have into a parallax occlusion material for EEVEE and Cycles. The mesh stays as light as it was, and the edge of a sphere stops being a smooth circle.</p>
   </div>
@@ -167,14 +167,14 @@
   <div class="wrap">
     <h2 class="wide">Objects that stand in the relief</h2>
     <p>Parallax writes no depth. An object standing on a parallax floor meets the flat mesh, so its base ends on a straight line above the stones.</p>
-    <p>Contact bakes the part of the object that sits inside the relief into a small image under the floor. The march meets it along with the stones: where a stone comes first, the stone covers the object; where the object comes first, the floor lets the object's own surface show. Select the objects, then the floor, and click Contact.</p>
-    <p>It adds no geometry, bakes in about a tenth of a second per object, and follows objects that are moved, scaled, deleted or animated.</p>
+    <p>Contact bakes the part of the object that sits inside the relief into a small image under the floor. The march meets it along with the stones: where a stone comes first, the stone covers the object; where the object comes first, the floor lets the object's own surface show. It happens by itself: any mesh that reaches into the relief of a Silhouette POM floor sinks in, with nothing to select or click. Remove keeps an object out.</p>
+    <p>It adds no geometry, bakes in 0.1 to 2 seconds depending on how dense the object is, and follows objects that are added, moved, scaled, deleted or animated. The outline at the base stays smooth in close-ups.</p>
     <figure class="polygons">
       <img src="img/page_contact_base.jpg" width="2416" height="400" loading="lazy" alt="The base of a pale cylinder standing on cobblestones, three times. With parallax only the cylinder ends on a straight line above the stones. With Contact and with true displacement the base sits lower, down among the stones, and the two look the same.">
       <figcaption>Base of the cylinder at twice full size. Left: parallax only. Middle: Contact. Right: true displacement on a dense mesh, the target.</figcaption>
     </figure>
     <table>
-      <caption>Cylinder standing on a cobblestone floor, relief 51 mm deep, seen at 70°, against true displacement. EEVEE, Blender 5.3. Frame time: 1280 by 720, 64 samples.</caption>
+      <caption>Cylinder standing on a cobblestone floor, relief 51 mm deep, seen at 70°, against true displacement. EEVEE, Blender 5.3. Frame time: 1280 by 720, 64 samples. Measured with version 0.2.1.</caption>
       <thead><tr><th scope="col">Measure</th><th scope="col">Contact</th><th scope="col">Parallax only</th></tr></thead>
       <tbody>
         <tr><th scope="row">Outline error at the base, pixels</th><td class="ours">0.07</td><td>7.82</td></tr>
@@ -256,7 +256,8 @@
     <h2>What it does not do</h2>
     <ul class="limits">
       <li>The relief is carved below the mesh. It can cut into the outline, never extend past it, so the object looks slightly smaller.</li>
-      <li>Parallax writes no depth. Use Contact where objects stand in the relief. The shadow cast by the part of an object above the floor still lands on the flat surface, not on the stones.</li>
+      <li>Parallax writes no depth. Contact covers objects standing in the relief. The shadow cast by the part of an object above the floor still lands on the flat surface, not on the stones.</li>
+      <li>Contact works for one floor per material: two floors sharing a material need their own copies. Objects far apart on one floor share one contact map, so their outlines get coarser.</li>
       <li>Only bulging surfaces break the outline. Where the surface is hollow or saddle-shaped, it behaves like ordinary parallax.</li>
       <li>Sharp edges between flat faces, such as the edges of a cube, stay straight.</li>
       <li>The relief is cut at the border of the whole texture square, not at the borders of UV islands inside it.</li>
@@ -272,7 +273,7 @@
 <footer>
   <div class="wrap">
     <p>Silhouette POM is made by Amsy3D. It needs Blender 5.0 or later and is developed on Blender 5.3, on Windows. macOS and Linux have not been tested yet. Licence: GPL.</p>
-    <p>Step by step with screenshots: <a href="user-guide.md">user guide</a>. How it works, how it is measured and what is still open: <a href="development.md">development notes</a>.</p>
+    <p>Download: <a href="https://github.com/alanmsyarif/blender-silhouette-pom/releases/tag/v0.3.0">version 0.3.0 on GitHub</a>. Step by step with screenshots: <a href="user-guide.md">user guide</a>. How it works, how it is measured and what is still open: <a href="development.md">development notes</a>.</p>
     <p>The first scene uses Ganges River Pebbles, Aerial Beach 01, Dense Sand, Namaqualand Boulder 06 and the HDRI Spiaggia di Mondello, the polygon comparison and the Contact figure use Cobblestone Floor 04, the polygon comparison also the HDRI Autumn Field (Pure Sky), all from <a href="https://polyhaven.com">Poly Haven</a> (CC0). The rim close-ups, the two-engine figure and the Wall Fix figure are older renders from photos on Unsplash by Gareth David (cobblestone) and Wolfgang Weiser (stone wall), with height maps made from normal maps predicted from the photos by an earlier version of the pipeline.</p>
   </div>
 </footer>
