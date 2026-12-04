@@ -5,90 +5,51 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Silhouette POM: parallax relief that breaks the outline of curved meshes</title>
 <meta name="description" content="Blender 5 add-on. Parallax occlusion material from your PBR texture set, with a broken silhouette on curved meshes. EEVEE and Cycles.">
+<script>
+  // Old links to sections of the former single page now live in the paper
+  if (['#hero-setup', '#contact', '#research'].includes(location.hash)) location.replace('paper.html' + location.hash);
+</script>
 <style>
-  /* Libertinus (SIL OFL 1.1, fonts/OFL.txt): the open continuation of Linux Libertine and Biolinum, the faces of ACM papers */
+  /* Libertinus (SIL OFL 1.1, fonts/OFL.txt), the same faces as the paper */
   @font-face { font-family: 'Libertinus Serif'; font-style: normal; font-weight: 400; font-display: swap; src: url(fonts/LibertinusSerif-400.woff2) format('woff2'); }
   @font-face { font-family: 'Libertinus Serif'; font-style: italic; font-weight: 400; font-display: swap; src: url(fonts/LibertinusSerif-400i.woff2) format('woff2'); }
-  @font-face { font-family: 'Libertinus Serif'; font-style: normal; font-weight: 600; font-display: swap; src: url(fonts/LibertinusSerif-600.woff2) format('woff2'); }
-  @font-face { font-family: 'Libertinus Serif'; font-style: normal; font-weight: 700; font-display: swap; src: url(fonts/LibertinusSerif-700.woff2) format('woff2'); }
   @font-face { font-family: 'Libertinus Sans'; font-style: normal; font-weight: 400; font-display: swap; src: url(fonts/LibertinusSans-400.woff2) format('woff2'); }
   @font-face { font-family: 'Libertinus Sans'; font-style: italic; font-weight: 400; font-display: swap; src: url(fonts/LibertinusSans-400i.woff2) format('woff2'); }
   @font-face { font-family: 'Libertinus Sans'; font-style: normal; font-weight: 700; font-display: swap; src: url(fonts/LibertinusSans-700.woff2) format('woff2'); }
 
   :root {
-    --desk: #dcdad5;       /* the table the paper lies on */
-    --paper: #fff;
     --ink: #000;
     --grey: #555;
-    --link: #0b4a8f;       /* hyperref blue for URLs */
-    --cite: #5c2b86;       /* hyperref purple for citations and cross-references */
-    --backdrop: #797572;   /* the render backdrop of Fig. 1 */
-    --serif: 'Libertinus Serif', 'Linux Libertine O', 'Linux Libertine', Georgia, serif;
-    --sans: 'Libertinus Sans', 'Linux Biolinum O', 'Linux Biolinum', 'Gill Sans', 'Segoe UI', sans-serif;
-    --measure: 36rem;
+    --rule: #c7c4bd;
+    --desk: #eeede9;
+    --link: #0b4a8f;
+    --backdrop: #797572;
+    --serif: 'Libertinus Serif', 'Linux Libertine O', Georgia, serif;
+    --sans: 'Libertinus Sans', 'Linux Biolinum O', 'Gill Sans', 'Segoe UI', sans-serif;
   }
   * { box-sizing: border-box; }
-  html { -webkit-text-size-adjust: 100%; background: var(--desk); }
-  body { margin: 0; color: var(--ink); font: 1.125rem/1.5 var(--serif); counter-reset: fig tab sec; font-variant-numeric: oldstyle-nums proportional-nums; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: #fff; color: var(--ink); font: 1.125rem/1.55 var(--serif); font-variant-numeric: oldstyle-nums; }
   img { display: block; max-width: 100%; height: auto; }
   a { color: var(--link); text-decoration: none; }
   a:hover { text-decoration: underline; }
-  a.ref { color: var(--cite); }
   :focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+  .wrap { width: min(100% - 2.5rem, 60rem); margin-inline: auto; }
+  .text { max-width: 40rem; margin-inline: auto; }
 
-  /* The sheet */
-  .sheet { background: var(--paper); width: min(100%, 62rem); margin: 2.5rem auto; padding: 2.75rem clamp(1.25rem, 6vw, 5rem) 3.5rem; border: 1px solid #c7c4bd; }
-  .runhead { display: flex; justify-content: space-between; gap: 1rem; font: 0.8125rem/1.3 var(--sans); padding-bottom: 0.4rem; border-bottom: 0.5px solid var(--ink); margin-bottom: 2.5rem; }
-  .runhead a { color: var(--ink); }
-  .runhead a:hover { color: var(--link); }
+  /* Title block, centred as on a conference project page */
+  header { text-align: center; padding: clamp(2.5rem, 7vw, 4.5rem) 0 1.5rem; }
+  .venue { font: italic 0.9375rem/1.3 var(--sans); color: var(--grey); margin: 0 0 1rem; }
+  h1 { font: 700 clamp(1.9rem, 4.4vw, 3rem)/1.12 var(--sans); margin: 0 auto; max-width: 22ch; }
+  .authors { font: 1.0625rem/1.4 var(--sans); margin: 1.1rem 0 0; }
 
-  /* Title block, flush left as in a journal paper */
-  h1 { font: 700 clamp(1.8rem, 3.6vw, 2.55rem)/1.12 var(--sans); margin: 0; max-width: 24ch; }
-  .authors { margin: 1.1rem 0 0; font: 400 1rem/1.4 var(--sans); }
-  .authors b { font-weight: 700; letter-spacing: 0.04em; }
-  .standing { text-indent: 0; margin: 0.25rem 0 0; font: italic 0.9375rem/1.4 var(--sans); color: var(--grey); }
+  .links { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.6rem; list-style: none; margin: 1.6rem 0 0; padding: 0; }
+  .links a { display: inline-block; font: 700 0.9375rem/1 var(--sans); color: var(--ink); border: 1.5px solid var(--ink); padding: 0.62rem 1.05rem 0.55rem; }
+  .links a:hover { background: var(--ink); color: #fff; text-decoration: none; }
+  .links a.main { background: var(--ink); color: #fff; }
+  .links a.main:hover { background: var(--link); border-color: var(--link); }
 
-  .abstract { margin-top: 2rem; max-width: 52rem; }
-  .abstract p { font-size: 1rem; }
-  .meta { margin: 1rem 0 0; max-width: 52rem; font-size: 0.9375rem; line-height: 1.4; }
-  .meta p + p { text-indent: 0; margin-top: 0.5rem; }
-  .meta b { font: 700 0.9375rem var(--sans); }
-
-  /* Running text: justified, hyphenated, indented paragraphs */
-  p { margin: 0; text-align: justify; hyphens: auto; -webkit-hyphens: auto; }
-  p + p { text-indent: 1.5em; }
-  .col { max-width: var(--measure); }
-  section { margin-top: 2.75rem; }
-
-  h2 { counter-increment: sec; counter-reset: sub; font: 700 1.0625rem/1.3 var(--sans); text-transform: uppercase; letter-spacing: 0.03em; margin: 0 0 0.7rem; }
-  h2::before { content: counter(sec); display: inline-block; min-width: 1.6em; }
-  h2.plain { counter-increment: none; }
-  h2.plain::before { content: none; }
-  h3 { counter-increment: sub; font: 700 1.0625rem/1.3 var(--sans); margin: 1.9rem 0 0.5rem; }
-  h3::before { content: counter(sec) "." counter(sub); display: inline-block; min-width: 2.4em; }
-  .runin { font-weight: 600; }
-
-  /* Figures span the sheet, as figure* does */
-  figure { margin: 1.9rem 0; counter-increment: fig; }
-  figcaption { margin-top: 0.55rem; font: 0.9375rem/1.4 var(--sans); max-width: 46rem; }
-  figcaption::before { content: "Fig. " counter(fig) ". "; font-weight: 700; }
-  figure.narrow img { max-width: min(100%, 36rem); }
-  figure.half img { max-width: min(100%, 40rem); }
-
-  /* Tables with booktabs rules */
-  table { counter-increment: tab; border-collapse: collapse; margin: 1.9rem 0; font: 0.9375rem/1.35 var(--sans); font-variant-numeric: lining-nums tabular-nums; border-top: 1.5px solid var(--ink); border-bottom: 1.5px solid var(--ink); }
-  caption { caption-side: top; text-align: left; padding-bottom: 0.5rem; max-width: 38rem; line-height: 1.4; }
-  caption::before { content: "Table " counter(tab) ". "; font-weight: 700; }
-  th, td { text-align: left; padding: 0.3rem 1.4rem 0.3rem 0; vertical-align: top; font-weight: 400; }
-  thead th { border-bottom: 0.75px solid var(--ink); }
-  tbody th { padding-right: 2rem; }
-  td.ours { font-weight: 700; }
-
-  ol.steps, ul.items { margin: 0.6rem 0 0; padding-left: 1.4rem; max-width: var(--measure); }
-  ol.steps li + li, ul.items li + li { margin-top: 0.45rem; }
-  ul.items p, ol.steps p { text-indent: 0; }
-
-  /* Fig. 1: the comparison you can drag */
+  /* Teaser: the comparison you can drag */
   .compare { position: relative; --pos: 61%; background: var(--backdrop); }
   .compare img { width: 100%; aspect-ratio: 16 / 8; object-fit: cover; object-position: 50% 58%; }
   .compare .before { position: absolute; inset: 0; clip-path: inset(0 calc(100% - var(--pos)) 0 0); }
@@ -96,61 +57,66 @@
   .compare input[type=range] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
   .compare:focus-within .divider { box-shadow: 0 0 0 3px var(--link); }
   .sides { display: flex; justify-content: space-between; gap: 1rem; font: 0.875rem/1.3 var(--sans); padding-top: 0.35rem; }
-  .pick { border: 0; margin: 0.5rem 0 0; padding: 0; font: 0.9375rem/1.4 var(--sans); display: flex; flex-wrap: wrap; gap: 0.2rem 1.2rem; }
+  .pick { border: 0; margin: 0.5rem 0 0; padding: 0; font: 0.9375rem/1.4 var(--sans); display: flex; flex-wrap: wrap; justify-content: center; gap: 0.2rem 1.2rem; }
   .pick legend { padding: 0; float: left; margin-right: 1.2rem; font-weight: 700; }
   .pick label { cursor: pointer; }
+  .teaser figcaption { font: 0.9375rem/1.45 var(--sans); max-width: 44rem; margin: 0.8rem auto 0; text-align: center; color: var(--grey); }
 
-  /* References, ACM style */
-  ol.refs { list-style: none; margin: 0; padding: 0; font-size: 0.9375rem; line-height: 1.4; max-width: 44rem; }
-  ol.refs li { padding-left: 1.5em; text-indent: -1.5em; }
-  ol.refs li + li { margin-top: 0.35rem; }
+  h2 { font: 700 1.5rem/1.2 var(--sans); text-align: center; margin: 0 0 1rem; }
+  section { padding-top: clamp(2.75rem, 6vw, 4rem); }
+  .text p { text-align: justify; hyphens: auto; -webkit-hyphens: auto; margin: 0; }
+  .text p + p { margin-top: 0.8rem; }
 
-  footer.colophon { margin-top: 3rem; padding-top: 0.5rem; border-top: 0.5px solid var(--ink); font: 0.8125rem/1.45 var(--sans); color: var(--grey); }
-  footer.colophon p { text-align: left; }
-  footer.colophon p + p { text-indent: 0; margin-top: 0.35rem; }
+  /* Results strip: each tile opens its section of the paper */
+  .results { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.25rem; list-style: none; margin: 0; padding: 0; }
+  .results a { color: var(--ink); display: block; }
+  .results a:hover { text-decoration: none; }
+  .results a:hover h3 { color: var(--link); }
+  .results img { width: 100%; aspect-ratio: 1; object-fit: cover; }
+  .results h3 { font: 700 1rem/1.3 var(--sans); margin: 0.6rem 0 0.2rem; }
+  .results p { font: 0.9375rem/1.4 var(--sans); color: var(--grey); margin: 0; }
 
-  /* Two columns on a wide sheet, as in a journal page; figures and tables span both */
-  @media (min-width: 1000px) {
-    body { font-size: 1.0625rem; }
-    .col, ul.items, ol.steps { max-width: none; columns: 2; column-gap: 2.5rem; }
-    ul.items li, ol.steps li { break-inside: avoid; }
-    ol.steps, ul.items { padding-left: 1.3rem; }
-    ol.steps li p, ul.items li p { display: inline; }
-  }
+  /* The paper, as a page thumbnail */
+  .paper { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: 2rem; align-items: center; max-width: 44rem; margin-inline: auto; }
+  .paper img { border: 1px solid var(--rule); }
+  .paper p { margin: 0; }
+  .paper p + p { margin-top: 0.6rem; }
+  .paper .title { font: 700 1.125rem/1.3 var(--sans); }
+
+  pre.cite { background: var(--desk); border: 1px solid var(--rule); padding: 1rem 1.2rem; overflow-x: auto; font: 0.875rem/1.5 Consolas, 'Courier New', monospace; max-width: 40rem; margin: 0 auto; }
+
+  footer { margin-top: clamp(3rem, 7vw, 4.5rem); border-top: 1px solid var(--rule); padding: 1.5rem 0 3rem; font: 0.875rem/1.5 var(--sans); color: var(--grey); text-align: center; }
+  footer p { margin: 0 auto; max-width: 46rem; }
+  footer p + p { margin-top: 0.4rem; }
 
   @media (max-width: 760px) {
-    html { background: var(--paper); }
-    .sheet { margin: 0; border: 0; padding-top: 1.25rem; }
-    p { text-align: left; }
     .compare img { aspect-ratio: 4 / 3; }
-    .pick legend { float: none; }
-    table { width: 100%; }
-    th, td { padding-right: 0.8rem; }
-    .runhead span:first-child { display: none; }
-  }
-  @media print {
-    html { background: none; }
-    .sheet { border: 0; margin: 0; width: auto; }
-    .compare input, .pick { display: none; }
+    .results { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .paper { grid-template-columns: minmax(0, 1fr); justify-items: center; text-align: center; }
+    .paper img { max-width: 13rem; }
+    .pick legend { float: none; width: 100%; }
+    .text p { text-align: left; }
   }
 </style>
 </head>
 <body>
-<div class="sheet">
 
-<header>
-  <div class="runhead">
-    <span>Silhouette POM, a Blender 5 add-on</span>
-    <span>Preview 0.3.1, free: <a href="https://github.com/alanmsyarif/blender-silhouette-pom/releases/tag/v0.3.1">download from GitHub</a></span>
-  </div>
+<header class="wrap">
+  <p class="venue">Blender 5 add-on, preview 0.3.1</p>
   <h1>Silhouette POM: Parallax Relief That Breaks the Outline of Curved Meshes</h1>
-  <p class="authors"><b>AMSY3D</b>, independent</p>
-  <p class="standing">Product notes set as a paper. Not peer reviewed.</p>
+  <p class="authors"><b>Alan Syarif</b> (Amsy3D), independent</p>
+  <ul class="links">
+    <li><a class="main" href="https://github.com/alanmsyarif/blender-silhouette-pom/releases/tag/v0.3.1">Download 0.3.1</a></li>
+    <li><a href="paper.html">Paper</a></li>
+    <li><a href="https://github.com/alanmsyarif/blender-silhouette-pom">Code</a></li>
+    <li><a href="user-guide.md">User guide</a></li>
+    <li><a href="development.md">Development notes</a></li>
+  </ul>
 </header>
 
 <main>
 
-<figure class="teaser">
+<figure class="teaser wrap" style="margin-top:1rem; margin-bottom:0">
   <div class="compare" id="compare">
     <img src="img/page_hero_spom.jpg" width="1920" height="1080" alt="A granite boulder resting on a patch of river pebbles bedded in rippled sand, low sun. With Silhouette POM each pebble stands on the sand with its own shadow, sand shows between the pebbles and the edge of the patch is ragged.">
     <img class="before" id="before" src="img/page_hero_plain.jpg" width="1920" height="1080" alt="The same scene with ordinary parallax and an alpha mask. The patch is a flat cut-out: its edge slices through pebbles, there is no sand between them and its shadow is one flat shape.">
@@ -163,280 +129,74 @@
     <label><input type="radio" name="left" value="plain" checked> Parallax with an alpha mask</label>
     <label><input type="radio" name="left" value="displacement"> True displacement on a dense mesh</label>
   </fieldset>
-  <figcaption>Drag the line. The pebble patch is one square of 2 triangles; as true displacement it takes 1,685,268. The sand and the boulder are real geometry, the same in every version. EEVEE, Blender 5.3. How the scene was set up, and what is not in the add-on yet: <a class="ref" href="#hero-setup">Section 4.1</a>.</figcaption>
+  <figcaption>Drag the line. The pebble patch is one square of 2 triangles; as true displacement it takes 1,685,268. EEVEE, Blender 5.3.</figcaption>
 </figure>
 
-<div class="abstract">
-  <h2 class="plain">Abstract</h2>
-  <p>Silhouette POM is a Blender 5 add-on. It turns the PBR texture set you already have into a parallax occlusion material for EEVEE and Cycles. The mesh stays as light as it was, and the edge of a sphere stops being a smooth circle: near the rim, the material knows how the surface curves under each pixel and drops view rays that would pass over the relief. Against true displacement on a dense mesh, outlines land within 1.4 to 2.9 pixels at the rim of spheres and cylinders, where plain parallax is off by 5.2 to 13.5. Objects standing in the relief sink into it without added geometry. Everything on this page was rendered in Blender and measured against a displaced reference, and the limits we know of are listed in Section 6.</p>
-</div>
-<div class="meta">
-  <p><b>Additional key words:</b> parallax occlusion mapping, relief mapping, silhouettes, contact, Blender, EEVEE, Cycles.</p>
-  <p><b>Availability:</b> version 0.3.1, free, GPL: <a href="https://github.com/alanmsyarif/blender-silhouette-pom/releases/tag/v0.3.1">GitHub release</a>. Step by step with screenshots: <a href="user-guide.md">user guide</a>. How it works and how it is measured: <a href="development.md">development notes</a>.</p>
-</div>
-
-<section>
-  <h2>Introduction</h2>
-  <div class="col">
-    <p>Ordinary parallax mapping moves the texture inside each face. At the edge of a curved object nothing moves, so the stones look deep in the middle of a sphere and painted on at its rim.</p>
-    <p>Silhouette POM knows how the surface curves under each pixel. Near the rim, a view ray that would pass over the relief without touching it is dropped, and the outline follows the stones (Fig. 2, Table 1).</p>
-    <p>None of this is new as a technique. Parallax mapping <a class="ref" href="#r-kaneko">[Kaneko et al. 2001]</a> and its occlusion form <a class="ref" href="#r-policarpo">[Policarpo et al. 2005</a>; <a class="ref" href="#r-tatarchuk">Tatarchuk 2006]</a> march a height field inside the face. Curved relief mapping <a class="ref" href="#r-oliveira">[Oliveira and Policarpo 2005]</a> already used the local curvature of the surface to produce silhouettes, and shell methods <a class="ref" href="#r-dachsbacher">[Dachsbacher and Tatarchuk 2007</a>; <a class="ref" href="#r-jeschke">Jeschke et al. 2007]</a> add geometry around the mesh to do so. What this add-on contributes is the work around the idea: one click from a texture set to a Blender material, both render engines, and contact with the objects that stand in the relief.</p>
+<section class="wrap">
+  <h2>Abstract</h2>
+  <div class="text">
+    <p>Silhouette POM turns the PBR texture set you already have into a parallax occlusion material for EEVEE and Cycles, in one click. The mesh stays as light as it was, and the edge of a sphere stops being a smooth circle: near the rim, the material knows how the surface curves under each pixel and drops view rays that would pass over the relief.</p>
+    <p>Against true displacement on a dense mesh, outlines land within 1.4 to 2.9 pixels at the rim of spheres and cylinders, where plain parallax is off by 5.2 to 13.5. Objects standing in the relief sink into it without added geometry. The technique is not new; the add-on is the work of making it a Blender material that holds up next to real displacement.</p>
   </div>
-  <figure class="narrow">
-    <img src="img/limb_plain_vs_silhouette.jpg" width="1131" height="1362" loading="lazy" alt="Three rim close-ups in three columns: plain parallax keeps a smooth outline, Silhouette POM cuts it at the joints, true displacement looks nearly the same as Silhouette POM.">
-    <figcaption>Rim close-ups. Left: plain parallax. Middle: Silhouette POM. Right: the same height map as real geometry on a dense mesh, the target.</figcaption>
-  </figure>
-  <table>
-    <caption>Outline error against true displacement, in pixels. Blender 5.3, EEVEE, 16 steps. Close-ups on three photo textures, measured with an earlier version of the maps.</caption>
-    <thead><tr><th scope="col">View</th><th scope="col">Silhouette POM</th><th scope="col">Plain parallax</th></tr></thead>
-    <tbody>
-      <tr><th scope="row">Rim close-ups, sphere and cylinder</th><td class="ours">1.4 to 2.9</td><td>5.2 to 13.5</td></tr>
-      <tr><th scope="row">Whole sphere, test pattern, seen at 0° to 80°</th><td class="ours">0.6 to 0.9</td><td>4.5 to 5.7</td></tr>
-    </tbody>
-  </table>
 </section>
 
-<section>
-  <h2>From texture set to material</h2>
-  <ol class="steps">
-    <li><p><span class="runin">Select the colour image.</span> In the Shader Editor, click the image node that feeds Base Color on your material.</p></li>
-    <li><p><span class="runin">Set the depth.</span> Depth is a real length: 3 cm of relief is 3 cm, whatever the scale of the object. If the material has a Displacement node, its scale is used.</p></li>
-    <li><p><span class="runin">Generate.</span> Open the SPOM tab in the Shader Editor sidebar (N) and click Generate Silhouette POM Material. Height, normal, roughness and ambient occlusion are picked up from the material, or from the files next to the colour image. A missing height, normal or ambient occlusion map is worked out from the ones you have. Roughness is never invented. A 4K set takes about 17 seconds; the cursor counts the progress.</p></li>
-  </ol>
-</section>
-
-<section>
-  <h2>What the material does</h2>
-  <div class="col">
-    <p><span class="runin">It breaks the silhouette on curved meshes,</span> anywhere the surface bulges toward the camera: spheres, cylinders, rounded forms. On open meshes such as walls and floors, the relief is also cut at the border of the texture.</p>
-    <p><span class="runin">It casts shadows inside the relief.</span> Pick a light and the stones shadow the joints between them, following that light as it moves.</p>
-    <p><span class="runin">It opens the relief down to the ground.</span> Floor Cut makes everything below a chosen height transparent, so real ground shows between stones.</p>
-    <p><span class="runin">It can cast the shadow of the relief.</span> With Relief Shadows on, the shadow on other objects follows the stones, not the mesh. It is off by default: it costs render time, and in EEVEE it can leave a pale fringe on the dark side of curved objects.</p>
-    <p><span class="runin">It keeps every map in step.</span> Colour, normal, roughness and ambient occlusion are all read at the displaced position, so highlights stay on the stones they belong to.</p>
-    <p><span class="runin">It lets you trade quality for speed afterwards.</span> Steps, refinement and shadow steps are inputs on the node group: lower them while you work, raise them for the final render.</p>
-    <p><span class="runin">It reads the maps you already use:</span> OpenGL and DirectX normal maps, 8-bit and 16-bit heights, packed AO, roughness and metal maps. File names from Poly Haven and ambientCG are recognised.</p>
-    <p><span class="runin">It turns banding into fine noise.</span> Each pixel starts its ray at a slightly different depth. Over a few render samples the steps of the march disappear.</p>
-  </div>
-  <figure>
-    <img src="img/eevee_vs_cycles.jpg" width="1428" height="866" loading="lazy" alt="The same generated material rendered in EEVEE and in Cycles. The two look alike.">
-    <figcaption>One material, both engines. Against true displacement, the errors measured in EEVEE and in Cycles are the same within noise.</figcaption>
-  </figure>
-</section>
-
-<section>
+<section class="wrap">
   <h2>Results</h2>
-
-  <h3 id="hero-setup">Relief with holes in it</h3>
-  <div class="col">
-    <p>The Floor Cut input makes the lowest part of the relief transparent. Whatever lies under the mesh shows through: in Fig. 1, sand between the pebbles and around the patch. The cut is decided where the view ray lands in the relief, so the edge follows the pebbles (Fig. 4, Table 2).</p>
-    <p>What the scene needed beyond one click. The height map was lowered outside a hand-made mask by the scene script: the add-on has the Floor Cut input but no mask option yet. Relief Shadows was switched on, so the pebbles cast their own shadows on the sand. The march ran at 64 steps, twice the High preset. The left version keeps this add-on's self-shadowing, Wall Fix and ambient occlusion.</p>
-  </div>
-  <figure class="half">
-    <img src="img/gravel_crop_near.jpg" width="1030" height="512" loading="lazy" alt="Close-up of the near edge of the pebble patch, twice. Silhouette POM on the left and true displacement on the right show the same pebbles, the same sand between them and the same shadows.">
-    <figcaption>Near edge of the patch at full size. Silhouette POM on the left, true displacement on the right.</figcaption>
-  </figure>
-  <table>
-    <caption>Pebble patch against true displacement, 1920 by 1080, EEVEE. Coverage counts the outline and the gaps between pebbles.</caption>
-    <thead><tr><th scope="col">Measure</th><th scope="col">Silhouette POM</th><th scope="col">Parallax with an alpha mask</th></tr></thead>
-    <tbody>
-      <tr><th scope="row">Coverage in common</th><td class="ours">98.7%</td><td>69.6%</td></tr>
-      <tr><th scope="row">Edge error, pixels</th><td class="ours">0.19</td><td>5.93</td></tr>
-    </tbody>
-  </table>
-
-  <h3>The relief of a million triangles on four thousand</h3>
-  <div class="col">
-    <p>Displacement needs geometry to push around. On the mesh you would actually keep in a scene, it has almost nothing to work with. Silhouette POM puts the relief in the material, so the mesh stays as it is (Fig. 5, Table 3).</p>
-  </div>
-  <figure>
-    <img src="img/polygons_cobble.jpg" width="1800" height="1199" loading="lazy" alt="Three spheres with the same cobblestone texture set, each above a wireframe of its mesh. Silhouette POM on a coarse mesh and true displacement on a mesh so dense its wireframe is solid white both show deep joints and a notched outline. True displacement on the coarse mesh looks flat and smooth.">
-    <figcaption>Above, the render. Below, the mesh that produced it, edges drawn one pixel wide.</figcaption>
-  </figure>
-  <table>
-    <caption>Same height map, same depth of about 3 cm on a sphere about 1 m across. EEVEE in Blender 5.3, lit by an HDRI.</caption>
-    <thead><tr><th scope="col">Column</th><th scope="col">Relief made by</th><th scope="col">Triangles</th></tr></thead>
-    <tbody>
-      <tr><th scope="row">Left</th><td class="ours">Silhouette POM</td><td class="ours">3,968</td></tr>
-      <tr><th scope="row">Middle</th><td>Displacement, same mesh</td><td>3,968</td></tr>
-      <tr><th scope="row">Right</th><td>Displacement, dense mesh</td><td>1,046,528</td></tr>
-    </tbody>
-  </table>
-
-  <h3 id="contact">Objects that stand in the relief</h3>
-  <div class="col">
-    <p>Parallax writes no depth. An object standing on a parallax floor meets the flat mesh, so its base ends on a straight line above the stones.</p>
-    <p>Contact bakes the part of the object that sits inside the relief into a small image under the floor. The march meets it along with the stones: where a stone comes first, the stone covers the object; where the object comes first, the floor lets the object's own surface show. It happens by itself: any mesh that reaches into the relief of a Silhouette POM floor sinks in, with nothing to select or click. Remove keeps an object out.</p>
-    <p>It adds no geometry, bakes in 0.1 to 2 seconds depending on how dense the object is, and follows objects that are added, moved, scaled, deleted or animated. The outline at the base stays smooth in close-ups. A Silhouette POM rock on a Silhouette POM floor meets the floor with its own relief, not its flat mesh, so no gap opens under it (Fig. 6, Table 4).</p>
-  </div>
-  <figure>
-    <img src="img/page_contact_base.jpg" width="2416" height="400" loading="lazy" alt="The base of a pale cylinder standing on cobblestones, three times. With parallax only the cylinder ends on a straight line above the stones. With Contact and with true displacement the base sits lower, down among the stones, and the two look the same.">
-    <figcaption>Base of the cylinder at twice full size. Left: parallax only. Middle: Contact. Right: true displacement on a dense mesh, the target.</figcaption>
-  </figure>
-  <table>
-    <caption>Cylinder standing on a cobblestone floor, relief 51 mm deep, seen at 70°, against true displacement. EEVEE, Blender 5.3. Frame time: 1280 by 720, 64 samples. Measured with version 0.2.1.</caption>
-    <thead><tr><th scope="col">Measure</th><th scope="col">Contact</th><th scope="col">Parallax only</th></tr></thead>
-    <tbody>
-      <tr><th scope="row">Outline error at the base, pixels</th><td class="ours">0.07</td><td>7.82</td></tr>
-      <tr><th scope="row">Triangles added</th><td class="ours">0</td><td>0</td></tr>
-      <tr><th scope="row">EEVEE frame time over parallax only</th><td class="ours">+16%</td><td>&ndash;</td></tr>
-    </tbody>
-  </table>
-  <div class="col">
-    <p>In progress: floor material on the object where it meets the floor. Before building it we measured real contacts in scanned ground, and the answer was less than expected: the floor stops at the rock's edge, with a few loose grains a few millimetres up (<a class="ref" href="#research">Section 5</a>).</p>
-  </div>
-
-  <h3>Stone sides without stretched pixels</h3>
-  <div class="col">
-    <p>The side of a stone a few centimetres deep covers one to three pixels of the photo. Parallax and true displacement both smear those pixels down the whole side.</p>
-    <p>Wall Fix gives steep sides the grain of the surface above them and keeps their own tone, so dark joints stay dark (Fig. 7). It costs three more texture reads and has its own strength input, down to off.</p>
-    <p>This part is still being worked on. The figure uses a photo texture, where it works best. On scanned texture sets with deep relief, rounded stone tops also count as steep, so Wall Fix changes them too, and sides can come out paler and smoother than the tops. On some rough stone walls it still leaves streaks and pale patches.</p>
-  </div>
-  <figure class="half">
-    <img src="img/wallfix_cobble_userframing.jpg" width="1284" height="724" loading="lazy" alt="Close-up of one cobblestone at two depths. On the left the sides of the stone show vertical streaks. On the right the sides carry stone grain.">
-    <figcaption>Wall Fix off on the left, on on the right. Depth 3 cm above, 6 cm below.</figcaption>
-  </figure>
-</section>
-
-<section id="research">
-  <h2>Research: how a rock meets loose ground</h2>
-  <div class="col">
-    <p>The next feature puts some of the floor's material on objects where they meet it: a rock sitting in gravel should not look as if it was cut out and set down. Before building it, we measured what real contacts look like, so the blend copies something real instead of a guess. The add-on does not have this blend yet. The study was done in December 2026.</p>
-  </div>
-
-  <h3>Data</h3>
-  <div class="col">
-    <p>Two ground scans from Poly Haven, <a href="https://polyhaven.com/a/rocks_ground_05">Rocks Ground 05</a> and <a href="https://polyhaven.com/a/rocks_ground_06">Rocks Ground 06</a> by Rob Tuytel (CC0). Each covers 3 by 3 metres of pale rock slabs lying in dry soil and gravel, photographed and scanned in one piece, so the rock, the gravel and the contact between them are all real (Fig. 8). We read the colour, with the lighting removed, and the height at 4K, 0.73 mm per pixel. Heights use Poly Haven's own displacement scale of 0.2 m.</p>
-  </div>
-  <figure class="half">
-    <img src="img/research_contact_outlines.jpg" width="1400" height="1400" loading="lazy" alt="Top view of Rocks Ground 05: pale grey rock slabs in brown gravel and soil, each slab outlined in red.">
-    <figcaption>Rocks Ground 05, the whole scan. Red: the edge of each rock, found from what is visible.</figcaption>
-  </figure>
-
-  <h3>Method</h3>
-  <ol class="steps">
-    <li><p>Find each rock's edge from what you can see, not from the height map: a two-class linear classifier on colour and fine texture, trained on clear rock and clear gravel. It agrees with that training data 92 to 94 % of the time.</p></li>
-    <li><p>Every 8 mm along each edge, cast a ray across it, from 40 mm out on the floor to 70 mm onto the rock: 6,274 rays on 72 rocks.</p></li>
-    <li><p>Along each ray, measure how much each point looks like rock and how much like floor, separately for brightness and for colour, and read how high it sits above the floor (Fig. 9).</p></li>
-  </ol>
-  <figure>
-    <img src="img/research_contact_edge.jpg" width="840" height="585" loading="lazy" alt="Three rocks with a red outline and yellow rays across it; below each, a curve that stays low on the gravel and jumps up at the edge.">
-    <figcaption>Three rocks from Rocks Ground 05. Red: visible edge. Yellow: rays. Cyan: contact taken from the height map. Below each rock: rock-likeness across the edge (blue, median and spread) and height above the floor (green).</figcaption>
-  </figure>
-
-  <h3>What a real contact looks like</h3>
-  <figure>
-    <img src="img/research_contact_closeups.jpg" width="1630" height="400" loading="lazy" alt="Four close-ups of rock edges in gravel. The gravel ends at the rock's edge; a few loose grains and some dust lie on the lowest part of the rock.">
-    <figcaption>Rocks Ground 05 at full resolution, each square 29 cm wide. The gravel stops at the rock, and a few grains and some dust lie on its foot.</figcaption>
-  </figure>
-  <div class="col">
-    <p><span class="runin">The floor stops at a step at the visible edge.</span> In Rocks Ground 05 the colour is 90 % of the way to the rock's own at the edge and 97 % at 2 mm. Half to 71 % of the rays make most of the change within 2 to 5 mm.</p>
-    <p><span class="runin">Grains lie on the rock's foot.</span> In the first 2 to 15 mm onto the rock, 18 to 27 % of the pixels look like floor, against about 5 % deep inside. Each pixel is either rock or floor, rarely something in between: scattered grains, not a soft fade (Fig. 10).</p>
-    <p><span class="runin">They do not climb far.</span> Where the rock reaches 90 % brightness, it sits a median 1.3 to 3.3 mm above the floor, against a gravel grain of about 15 to 18 mm.</p>
-    <p><span class="runin">The darker band higher up is the rock's own.</span> Brightness creeps up over another 20 to 30 mm, but the colour is already the rock's: shading, weathering and damp at its base, which a renderer and the rock's own texture already give (Fig. 11).</p>
-    <p><span class="runin">The floor next to the rock does not get darker.</span> In Rocks Ground 05 it gets slightly paler, from rock debris lying on it.</p>
-  </div>
-  <figure>
-    <img src="img/research_contact_profile.png" width="1190" height="340" loading="lazy" alt="Two plots of rock-likeness against distance from the edge. In Rocks Ground 05 the colour curve jumps to rock at the edge while brightness creeps up; in Rocks Ground 06 both rise more slowly.">
-    <figcaption>All rays. Left Rocks Ground 05, right 06. Orange: colour. Blue: brightness. Green: median height above the floor. In 06 the rock and gravel have almost the same colour, so its colour curve is weak evidence.</figcaption>
-  </figure>
-  <table>
-    <caption>Key numbers per scan.</caption>
-    <thead><tr><th scope="col">Measure</th><th scope="col">Rocks Ground 05</th><th scope="col">Rocks Ground 06</th></tr></thead>
-    <tbody>
-      <tr><th scope="row">Rays / rocks</th><td>3,099 / 27</td><td>3,175 / 45</td></tr>
-      <tr><th scope="row">Gravel grain</th><td>about 15 mm</td><td>about 18 mm</td></tr>
-      <tr><th scope="row">Colour reaches 90 % rock</th><td>at the edge</td><td>36 mm in (weak)</td></tr>
-      <tr><th scope="row">Brightness reaches 90 % rock</th><td>27 mm in</td><td>28 mm in</td></tr>
-      <tr><th scope="row">Floor-like pixels 2–15 mm onto the rock</th><td>18 %</td><td>27 %</td></tr>
-      <tr><th scope="row">Same, deep inside the rock</th><td>4.5 %</td><td>4.8 %</td></tr>
-      <tr><th scope="row">Height above floor at 90 % brightness, median (upper quarter)</th><td>1.3 mm (7.4)</td><td>3.3 mm (10.2)</td></tr>
-    </tbody>
-  </table>
-
-  <h3>A trap: the height map puts the contact in the wrong place</h3>
-  <div class="col">
-    <p>A first pass took the contact from the height map, where the rock comes down to the gravel. Averaged over all rays, that gave a smooth fade over 60 to 80 mm, which looked like a broad blend band (Fig. 13). It was not real. Seen in the colour, the height map's contact sits 10 to 40 mm away from the visible edge, in both directions (median +9.9 mm in 05, −5.9 mm in 06): the scanned relief is too soft to place the edge (Fig. 12). Averaging many sharp edges in slightly wrong places draws a soft fade.</p>
-  </div>
-  <figure>
-    <img src="img/research_contact_misreg.jpg" width="1200" height="400" loading="lazy" alt="Three rocks with red marks for the height-map contact; many red marks sit out on the gravel instead of on the rock's edge.">
-    <figcaption>Contact from the height map (red) and 30 mm further onto the rock (green). Many red marks sit out on the gravel.</figcaption>
-  </figure>
-  <figure class="narrow">
-    <img src="img/research_contact_falsefade.png" width="630" height="360" loading="lazy" alt="Plot from the first pass: floor-likeness falls slowly from 1 to 0 over about 80 mm after the height-map contact.">
-    <figcaption>The first pass: the false 60 to 80 mm fade that came from measuring from the height map's contact.</figcaption>
-  </figure>
-
-  <h3>Posts and bollards in paving</h3>
-  <div class="col">
-    <p>Wherever a post, bollard or plate meets cobbles or setts, the photos show a hard seam: a joint, grout, a ring of soil or moss, and no paving material on the object (Fig. 14). Old stone posts get a darker, sometimes green base a few centimetres high. That is grime and moss, a different effect, and photos cannot measure its colour without the lighting in it. A clean boulder among washed pebbles also has a crisp edge.</p>
-  </div>
-  <figure>
-    <img src="img/research_contact_bollards.jpg" width="1580" height="420" loading="lazy" alt="Bases of two painted bollards in granite setts with moss in the joints, and a red cast-iron bollard on a steel plate in cobbles. The paving stops at each object.">
-    <figcaption>Bollards in setts and cobbles. Left two: photo by Ruben Kelevra, CC0. Right: photo by Ha17, public domain. Both from Wikimedia Commons. We looked at more photos than these, but they are not free to show.</figcaption>
-  </figure>
-
-  <h3>What this means for the blend</h3>
-  <ul class="items">
-    <li>On only for objects standing in a floor marked as loose: gravel, soil, sand. Off for paving, cobbles and set stone, where nothing is added to the object's material at all.</li>
-    <li>Floor colour and roughness on the object up to a small height above the floor's relief: 3 mm by default, about a fifth of a grain, adjustable from 0 to 8 mm.</li>
-    <li>A hard, patchy edge covering about a fifth to a quarter of that band in grain-sized spots, not a gradient.</li>
-    <li>No extra dark band: the renderer already shades the contact.</li>
-    <li>Removing it gives the object's material back exactly as it was.</li>
-  </ul>
-
-  <h3>Limits of the study</h3>
-  <ul class="items">
-    <li>Two scans of the same kind of site, by the same photographer: dry ground, flat rock slabs.</li>
-    <li>The rocks barely stand out of the ground. Nothing here measures a vertical side standing in loose fill.</li>
-    <li>We found no free scan of paving contacts with the lighting removed: the no-blend verdict for paving comes from photos only.</li>
-    <li>The classifier learned from areas picked with the height map, so some dusty rock in Rocks Ground 06 counts as floor.</li>
-    <li>All heights scale with Poly Haven's displacement value of 0.2 m.</li>
-  </ul>
-  <div class="col"><p style="margin-top:0.8rem">More detail and every number: <a href="development.md#research-what-a-real-contact-looks-like">development notes</a>.</p></div>
-</section>
-
-<section>
-  <h2>Limitations</h2>
-  <ul class="items">
-    <li>The relief is carved below the mesh. It can cut into the outline, never extend past it, so the object looks slightly smaller.</li>
-    <li>Parallax writes no depth. Contact covers objects standing in the relief. The shadow cast by the part of an object above the floor still lands on the flat surface, not on the stones.</li>
-    <li>Contact works for one floor per material: two floors sharing a material need their own copies. Objects far apart on one floor share one contact map, so their outlines get coarser. Where a Silhouette POM rock meets a Silhouette POM floor, the outline is less exact at very grazing views.</li>
-    <li>Only bulging surfaces break the outline. Where the surface is hollow or saddle-shaped, it behaves like ordinary parallax.</li>
-    <li>Sharp edges between flat faces, such as the edges of a cube, stay straight.</li>
-    <li>The relief is cut at the border of the whole texture square, not at the borders of UV islands inside it.</li>
-    <li>Back faces are not drawn. A single-sided plane is invisible from behind.</li>
-    <li>Mesh edits are picked up when you leave Edit Mode. Deformation by modifiers or armatures is not: the relief keeps to the base mesh.</li>
-    <li>The scale of a Mapping node is used. Its rotation is not.</li>
+  <ul class="results">
+    <li><a href="paper.html#intro">
+      <img src="img/thumb_outline.jpg" width="480" height="480" loading="lazy" alt="Rim close-ups of a cobblestone sphere: plain parallax keeps a smooth outline, Silhouette POM cuts it at the joints like true displacement.">
+      <h3>Broken outline</h3>
+      <p>Rim error 1.4 to 2.9 px against 5.2 to 13.5 for plain parallax.</p>
+    </a></li>
+    <li><a href="paper.html#polygons">
+      <img src="img/thumb_polygons.jpg" width="480" height="480" loading="lazy" alt="A cobblestone sphere with Silhouette POM on a coarse mesh above its wireframe.">
+      <h3>No extra geometry</h3>
+      <p>The relief of 1,046,528 triangles on 3,968.</p>
+    </a></li>
+    <li><a href="paper.html#contact">
+      <img src="img/thumb_contact.jpg" width="480" height="480" loading="lazy" alt="The base of a cylinder sunk among cobblestones.">
+      <h3>Contact</h3>
+      <p>Objects sink into the relief by themselves: 0.07 px outline error at the base.</p>
+    </a></li>
+    <li><a href="paper.html#research">
+      <img src="img/thumb_research.jpg" width="480" height="480" loading="lazy" alt="Close-up of a rock edge in gravel from a ground scan.">
+      <h3>Research</h3>
+      <p>How a rock really meets loose ground, measured on 6,274 rays in two scans.</p>
+    </a></li>
   </ul>
 </section>
 
-<section>
-  <h2 class="plain">Acknowledgments</h2>
-  <div class="col">
-    <p>The first scene uses Ganges River Pebbles, Aerial Beach 01, Dense Sand, Namaqualand Boulder 06 and the HDRI Spiaggia di Mondello; the polygon comparison and the Contact figure use Cobblestone Floor 04, the polygon comparison also the HDRI Autumn Field (Pure Sky); the research figures use Rocks Ground 05 and 06. All from <a href="https://polyhaven.com">Poly Haven</a> (CC0). The rim close-ups, the two-engine figure and the Wall Fix figure are older renders from photos on Unsplash by Gareth David (cobblestone) and Wolfgang Weiser (stone wall), with height maps made from normal maps predicted from the photos by an earlier version of the pipeline. Bollard photos by Ruben Kelevra (CC0) and Ha17 (public domain) on Wikimedia Commons. Set in Libertinus, SIL Open Font License.</p>
+<section class="wrap">
+  <h2>Paper</h2>
+  <div class="paper">
+    <a href="paper.html"><img src="img/paper_thumb.jpg" width="396" height="516" loading="lazy" alt="First page of the paper: title, author, the pebble comparison figure and the abstract."></a>
+    <div>
+      <p class="title"><a href="paper.html">Silhouette POM: Parallax Relief That Breaks the Outline of Curved Meshes</a></p>
+      <p>How the add-on works, every measurement against true displacement, the contact research and the full list of limitations. Product notes set as a paper, not peer reviewed.</p>
+    </div>
   </div>
 </section>
 
-<section>
-  <h2 class="plain">References</h2>
-  <ol class="refs">
-    <li id="r-dachsbacher">Carsten Dachsbacher and Natalya Tatarchuk. 2007. Prism Parallax Occlusion Mapping with Accurate Silhouette Generation. Poster, ACM SIGGRAPH Symposium on Interactive 3D Graphics and Games (I3D).</li>
-    <li id="r-jeschke">Stefan Jeschke, Stephan Mantler, and Michael Wimmer. 2007. Interactive Smooth and Curved Shell Mapping. In <i>Eurographics Symposium on Rendering</i>.</li>
-    <li id="r-kaneko">Tomomichi Kaneko, Toshiyuki Takahei, Masahiko Inami, Naoki Kawakami, Yasuyuki Yanagida, Taro Maeda, and Susumu Tachi. 2001. Detailed Shape Representation with Parallax Mapping. In <i>Proceedings of ICAT 2001</i>.</li>
-    <li id="r-oliveira">Manuel M. Oliveira and Fabio Policarpo. 2005. An Efficient Representation for Surface Details. Technical Report RP-351, Instituto de Informática, UFRGS.</li>
-    <li id="r-policarpo">Fabio Policarpo, Manuel M. Oliveira, and João L. D. Comba. 2005. Real-Time Relief Mapping on Arbitrary Polygonal Surfaces. In <i>ACM SIGGRAPH Symposium on Interactive 3D Graphics and Games (I3D)</i>.</li>
-    <li id="r-tatarchuk">Natalya Tatarchuk. 2006. Dynamic Parallax Occlusion Mapping with Approximate Soft Shadows. In <i>ACM SIGGRAPH Symposium on Interactive 3D Graphics and Games (I3D)</i>.</li>
-  </ol>
+<section class="wrap">
+  <h2>Cite</h2>
+  <pre class="cite">@misc{syarif2026silhouettepom,
+  title        = {Silhouette POM: Parallax Relief That Breaks
+                  the Outline of Curved Meshes},
+  author       = {Syarif, Alan},
+  year         = {2026},
+  note         = {Blender add-on, version 0.3.1},
+  howpublished = {\url{https://github.com/alanmsyarif/blender-silhouette-pom}}
+}</pre>
 </section>
 
 </main>
 
-<footer class="colophon">
-  <p>Silhouette POM is made by Amsy3D. It needs Blender 5.0 or later and is developed on Blender 5.3, on Windows. macOS and Linux have not been tested yet. Licence: GPL.</p>
-  <p>Download: <a href="https://github.com/alanmsyarif/blender-silhouette-pom/releases/tag/v0.3.1">version 0.3.1 on GitHub</a>. Step by step with screenshots: <a href="user-guide.md">user guide</a>. How it works, how it is measured and what is still open: <a href="development.md">development notes</a>.</p>
+<footer>
+  <div class="wrap">
+    <p>Silhouette POM is made by Alan Syarif (Amsy3D). It needs Blender 5.0 or later and is developed on Blender 5.3, on Windows; macOS and Linux have not been tested yet. Licence: GPL.</p>
+    <p>Teaser scene: Ganges River Pebbles, Aerial Beach 01, Dense Sand, Namaqualand Boulder 06 and Spiaggia di Mondello from <a href="https://polyhaven.com">Poly Haven</a> (CC0). Other image credits are in the paper. Set in Libertinus, SIL Open Font License.</p>
+  </div>
 </footer>
-
-</div>
 
 <script>
   const compare = document.getElementById('compare');
