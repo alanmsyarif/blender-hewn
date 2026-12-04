@@ -376,6 +376,55 @@ Scripts under `dev/` are documented in `dev/README.md`.
 - Self-shadow darkens the base colour, so it also darkens ambient light slightly. Turning the shading normal away from the light instead was tried and was no closer to ground truth.
 - AO and the wall / no-wall decision are baked for the panel Depth. The `Depth` input rescales the relief, the wall fold and its fade, but not the AO.
 
+## Research: what a real contact looks like
+
+Before blending the floor's material onto objects that stand in it (planned for after 0.3.1), we measured what real contacts look like, so the blend copies something real instead of a guess. The study was done in December 2026; the add-on does not have the blend yet.
+
+**Sources.**
+- Two Poly Haven ground scans where rocks and gravel were captured together, **Rocks Ground 05** and **Rocks Ground 06** (Rob Tuytel, CC0). Both are 3 × 3 m, with delit albedo and 16-bit height; read at 4K, 0.73 mm per pixel.
+  - Heights use Poly Haven's own displacement scale of 0.2 m, so millimetre heights are only as good as that value.
+  - The rocks are flat slabs and outcrops in dry soil and gravel, with no vertical sides.
+- Photos of posts and bollards in cobbles from Wikimedia Commons, only used to judge each case yes or no. Most of them are not CC0, so they are not shown here.
+
+**Method.**
+1. Find each rock's outline from what is visible: a two-class linear classifier on colour and local texture, trained on rock and floor seeds. It agrees with the seeds 92–94 % of the time.
+2. Cast a ray every 8 mm along the outline, from 40 mm out on the floor to 70 mm onto the rock. That gives 6,274 rays on 72 rocks.
+3. Along each ray, measure how much each point looks like rock or like floor, in brightness and separately in colour, and read the height above the floor from the scan.
+
+![Three rocks from Rocks Ground 05 with the visible edge in red and the rays in yellow; below each, the rock-likeness across the edge and the height above the floor.](img/research_contact_edge.jpg)
+
+*Three rocks from Rocks Ground 05 (CC0). Red: edge found from what is visible. Yellow: measuring rays. Cyan: contact taken from the height map. Below: rock-likeness across the edge (blue, median and spread), height above the floor (green).*
+
+![Rock-likeness against distance from the edge for all rays, Rocks Ground 05 left and 06 right: in 05 colour reaches rock at the edge while brightness creeps up over 20–30 mm.](img/research_contact_profile.png)
+
+*All rays, Rocks Ground 05 (left, 2,659) and 06 (right, 2,516). Orange: colour. Blue: brightness. Green: median height above the floor. In 06 rock and gravel have almost the same colour, so its colour curve is weak evidence.*
+
+**Findings.**
+- **Floor material stops at a step at the visible edge.** In Rocks Ground 05 the colour is 90 % of the way to the rock's at the edge and 97 % at 2 mm. Half to 71 % of rays make at least 70 % of the change within 2–5 mm.
+- **Brightness creeps up over another 20–30 mm, but the colour does not.** That tail is the rock's own darker lower margin (shading, weathering, moisture), not floor material. The renderer's occlusion and the object's own texture already give it.
+- **Grains sit on the foot of the rock.** In the first 2–15 mm onto the rock, 18–27 % of pixels look like floor, against about 5 % deeper in. The pixels are either rock or floor, not in between: scattered grains and fines, not a soft blend.
+- **The height they reach is small.** At the point where brightness reaches 90 % of the rock, the median height above the floor is 1.3–3.3 mm (75th percentile 7–10 mm), against a floor grain of about 15–18 mm.
+- **No darkening of the floor next to the rock.** Rocks Ground 05 gets slightly paler towards the rock, from rock debris lying on the floor.
+- **Posts, bollards and walls in cobbles show a hard seam** (joint, grout or soil ring) and no paving material on the object. Old stone posts get a darker, sometimes green base a few cm high: grime and moss, a different effect, not measured. A clean basalt boulder in washed pebbles also has a crisp edge.
+
+**A trap worth knowing.** A first pass took the contact from the height map. It averaged into a smooth fade over 60–80 mm, which looked like a strong blend band. Taking the contact from the visible edge showed that the height map places it 10 to 40 mm off, in both directions.
+
+![Rocks Ground 05 crops: red marks (contact from the height map) often sit out on the gravel, away from the rock's visible edge.](img/research_contact_misreg.jpg)
+
+*Contact from the height map (red) and 30 mm further onto the rock (green). The red marks often sit out on the gravel.*
+
+**What this means for the blend.**
+- On by default only for loose floors (gravel, soil, sand). Off for paving, cobbles and set stone.
+- Floor colour and roughness on the object, up to a small height above the floor relief: 3 mm by default (about a fifth of a grain), adjustable from 0 to 8 mm.
+- Hard edged and patchy, about a fifth to a quarter coverage, at grain scale.
+- No extra darkening band.
+
+**Limits of the study.**
+- Two scans of the same kind of site, by the same photographer.
+- No vertical faces in loose fill.
+- No CC0 albedo scan of paving contacts.
+- The classifier's seeds came from the height map, so some dusty rock in Rocks Ground 06 counts as floor.
+
 ## Open work
 
 - **Patch mask.** `Floor Cut` is in the add-on, the mask that shapes a patch is not : the pebble scene lowers the height outside a mask in its own script.
@@ -388,6 +437,6 @@ Scripts under `dev/` are documented in `dev/README.md`.
 
 ## Credits
 
-Scanned sets, models and HDRIs, all from [Poly Haven](https://polyhaven.com) (CC0) : Ganges River Pebbles, Aerial Beach 01, Dense Sand, Namaqualand Boulder 06, Spiaggia di Mondello, Cobblestone Floor 04, Rustic Stone Wall 02.
+Scanned sets, models and HDRIs, all from [Poly Haven](https://polyhaven.com) (CC0) : Ganges River Pebbles, Aerial Beach 01, Dense Sand, Namaqualand Boulder 06, Spiaggia di Mondello, Cobblestone Floor 04, Rustic Stone Wall 02, Rocks Ground 05 and Rocks Ground 06 (research figures).
 
 Photo figures : Unsplash photos by Gareth David (cobblestone), Wolfgang Weiser (stone wall) and Bernard Hermant (brick wall), with height maps integrated from normal maps predicted from the photos by an earlier version of the pipeline.
