@@ -4,7 +4,7 @@
 
 ![Top row: the rim of a dry-stone post on a beach. Plain parallax keeps a smooth straight outline, Hewn breaks it stone by stone, true displacement on a dense mesh for reference. Bottom row: the foot of a wooden barrel on cobblestones. With Contact off it ends on a straight line above the stones; with Contact on it sinks in among them, as with true displacement.](docs/img/readme_hero.jpg)
 
-<sub>Cycles, Blender 5.3, 768 samples, lit by the CC0 HDRI Spiaggia di Mondello. Top: Poly Haven `rustic_stone_wall_02` at 8K on a post 0.48 m across, 54 mm relief, 64 steps; true displacement takes 20,979,708 triangles, Hewn 8,316. Bottom: Poly Haven `wine_barrel_01` on `cobblestone_floor_08`, 60 mm relief. Right column: the same height map as real geometry. With Contact on, the sunk part of the barrel's rim is lit by the sun where true displacement keeps it in shadow: a known flaw, fix planned for 0.4.1.</sub>
+<sub>Cycles, Blender 5.3, 768 samples, lit by the CC0 HDRI Spiaggia di Mondello. Top: Poly Haven `rustic_stone_wall_02` at 8K on a post 0.48 m across, 54 mm relief, 64 steps; true displacement takes 20,979,708 triangles, Hewn 8,316. Bottom: Poly Haven `wine_barrel_01` on `cobblestone_floor_08`, 60 mm relief. Right column: the same height map as real geometry. A plane hidden from the camera sits under the floor: in Cycles, Contact needs something below the floor (see Limits).</sub>
 
 **[Download v0.4.0](https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.0)** · [User guide](docs/user-guide.md) · [How it works and how it is measured](docs/development.md)
 

@@ -8,7 +8,10 @@ Render (Blender 5.3, headless; BLENDER_USER_SCRIPTS = a temp dir whose 'addons' 
   --fig 2, 3 or 5: dry-stone post (rustic_stone_wall_02), one run writes all three. Figs. 2 and 3 also print outline
       IoU / edge px against the dense mesh (NUM lines), Fig. 5 triangle counts and wire passes (mid_*_wire.png).
   --fig 6 or 7: barrel (--barrel BLEND, Poly Haven wine_barrel_01) on cobbles (cobblestone_floor_08, --tile-size 2),
-      Contact off / on / true displacement and Wall Fix 0 / 1 / true displacement at 3 and 6 cm. One run writes both.
+      Contact off / on / true displacement and Wall Fix 0 / 1 / true displacement at 3 and 6 cm (--fig 7 writes both;
+      --fig 6 writes Fig. 6 plus one Wall Fix check panel). --under-ground 1 (default) puts a camera-invisible plane
+      with the floor's mean albedo at -(Depth + 3 mm) under the Hewn floor in every panel: without it Cycles lights the
+      sunk band of a Contact object from below with the HDRI's lower half.
   --limbtest (fig 2): outline softness of the Hewn limb per group-input variant (Dither, Steps, Refine, Closest/Cubic,
       pixel filter).
   Prints TEXEL (texels per screen pixel at the target and along the bottom edge, >= 1 = no magnified texture),
@@ -745,11 +748,38 @@ def dust(mat, top=0.22, colour=(0.42, 0.37, 0.30, 1)):
         nt.links.new(mix.outputs['Result'], sock)
 
 
+def under_ground(floor, depth, files, gap=0.003):
+    """Camera-invisible plane at -(Depth + gap) under the Hewn floor, the floor's mean albedo, rough diffuse.
+    Without it, Cycles rays leaving the sunk band of a Contact object downward / sideways never meet the floor mesh
+    and pick up the HDRI's lower half (orange band). True displacement is unaffected (the plane is below its relief)."""
+    img = bpy.data.images.load(files['color'], check_existing=True).copy()
+    img.scale(64, 64)
+    px = np.empty(64 * 64 * 4, np.float32)
+    img.pixels.foreach_get(px)
+    bpy.data.images.remove(img)
+    albedo = px.reshape(-1, 4)[:, :3].mean(0)  # linear (scene-referred float buffer)
+    size = floor.dimensions.x * 1.5
+    plane = H.make_object('under_ground', 'plane', 1, 1, (size, size))
+    plane.location = floor.location.x, floor.location.y, floor.location.z - depth - gap
+    plane.visible_camera = False
+    plane['spom_no_contact'] = True
+    mat = bpy.data.materials.new('under_ground')
+    mat.use_nodes = True
+    bsdf = mat.node_tree.nodes['Principled BSDF']
+    bsdf.inputs['Base Color'].default_value = (*albedo, 1)
+    bsdf.inputs['Roughness'].default_value = 1.0
+    plane.data.materials.append(mat)
+    print(f'UNDER GROUND at z {plane.location.z:.4f} m, albedo {np.round(albedo, 3)}')
+    return plane
+
+
 def fig_floor(args, ctx, files, sun, cam):
     """Fig. 6: barrel foot on the cobbles, parallax only | Contact (object map) | true displacement.
     Fig. 7: one stone at a steep view, Wall Fix 0 | 1 | true displacement."""
     floor, mat, node, height, tex, size, reps = floor_scene(args, ctx, files)
     texel = size / reps / tex
+    if args.under_ground:
+        under_ground(floor, node.inputs['Depth'].default_value, files)
     obj = barrel(args)
     CT.contact_op(ctx, floor, [obj], True)  # settle on the relief (as dev/contact_test.py)
     CT.remove_op(ctx, floor)
@@ -783,6 +813,14 @@ def fig_floor(args, ctx, files, sun, cam):
     bpy.data.objects.remove(gt)
     obj.hide_render = True
     floor.hide_render = False
+    if args.fig == '6':  # Fig. 7 check only: one Wall Fix panel at the generated depth, to diff against a Fig. 7 run
+        bpy.context.scene.render.resolution_x, bpy.context.scene.render.resolution_y = args.panel
+        target = Vector(tuple(float(v) for v in args.target.split(',')))
+        aim(cam, target, args.elev, args.dist, azimuth=0, lens=args.lens)
+        focus(cam, target, 0)
+        node.inputs['Wall Fix'].default_value = 0.0
+        shot(args, 'check_wallfix_6cm_0')
+        return out
 
     bpy.context.scene.render.resolution_x, bpy.context.scene.render.resolution_y = args.panel
     target = Vector(tuple(float(v) for v in args.target.split(',')))
@@ -843,6 +881,7 @@ def main():
     p.add_argument('--limb-z', type=float, default=0.6)
     p.add_argument('--sink', type=float, default=0.015)
     p.add_argument('--white-balance', action='store_true')
+    p.add_argument('--under-ground', type=int, default=1, help='figs 6/7: camera-invisible plane under the Hewn floor (1/0)')
     p.add_argument('--coarse', default='64x64', help='post: segments x rings of the light mesh')
     p.add_argument('--limbtest', action='store_true')
     p.add_argument('--gtonly', action='store_true', help='fig 2: re-render only the true-displacement panels, wires and masks')
