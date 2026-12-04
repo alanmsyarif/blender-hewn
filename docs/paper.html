@@ -180,7 +180,7 @@
   <div class="col">
     <p>Ordinary parallax mapping moves the texture inside each face. At the edge of a curved object nothing moves, so the stones look deep in the middle of a sphere and painted on at its rim.</p>
     <p>Silhouette POM knows how the surface curves under each pixel. Near the rim, a view ray that would pass over the relief without touching it is dropped, and the outline follows the stones (Fig. 2, Table 1).</p>
-    <p>None of this is new as a technique. Parallax mapping <a class="ref" href="#r-kaneko">[Kaneko et al. 2001]</a> and its occlusion form <a class="ref" href="#r-policarpo">[Policarpo et al. 2005</a>; <a class="ref" href="#r-tatarchuk">Tatarchuk 2006]</a> march a height field inside the face. Curved relief mapping <a class="ref" href="#r-oliveira">[Oliveira and Policarpo 2005]</a> already used the local curvature of the surface to produce silhouettes, and shell methods <a class="ref" href="#r-dachsbacher">[Dachsbacher and Tatarchuk 2007</a>; <a class="ref" href="#r-jeschke">Jeschke et al. 2007]</a> add geometry around the mesh to do so. What this add-on contributes is the work around the idea: one click from a texture set to a Blender material, both render engines, and contact with the objects that stand in the relief.</p>
+    <p>None of this is new as a technique. Parallax mapping <a class="ref" href="#r-kaneko">[Kaneko et al. 2001]</a> and its occlusion form <a class="ref" href="#r-policarpo">[Policarpo et al. 2005</a>; <a class="ref" href="#r-tatarchuk">Tatarchuk 2006]</a> march a height field inside the face. Curved relief mapping <a class="ref" href="#r-oliveira">[Oliveira and Policarpo 2005]</a> already used the local curvature of the surface to produce silhouettes, and shell methods <a class="ref" href="#r-dachsbacher">[Dachsbacher and Tatarchuk 2007</a>; <a class="ref" href="#r-jeschke">Jeschke et al. 2007]</a> add geometry around the mesh to do so. The name is not new either: CryEngine 3 ships a shader feature called Silhouette POM, short for silhouette parallax occlusion mapping, that cuts the outline of the mesh without tessellating it <a class="ref" href="#r-crytek">[Crytek n.d.]</a>. In Blender, at least one paid shader claims silhouettes on non-planar meshes <a class="ref" href="#r-medicraft">[Medicraft n.d.]</a>; we have not tested it. What this add-on contributes is the work around the idea: one click from a texture set to a Blender material, both render engines, and contact with the objects that stand in the relief.</p>
   </div>
   <figure class="narrow">
     <img src="img/limb_plain_vs_silhouette.jpg" width="1131" height="1362" loading="lazy" alt="Three rim close-ups in three columns: plain parallax keeps a smooth outline, Silhouette POM cuts it at the joints, true displacement looks nearly the same as Silhouette POM.">
@@ -420,9 +420,11 @@
 <section>
   <h2 class="plain">References</h2>
   <ol class="refs">
+    <li id="r-crytek">Crytek. n.d. Silhouette POM. In <i>CRYENGINE 3 Manual</i>. <a href="https://cryengine.com/docs/static/engines/cryengine-3/categories/1114113/pages/1048726">cryengine.com</a>. Accessed December 2026.</li>
     <li id="r-dachsbacher">Carsten Dachsbacher and Natalya Tatarchuk. 2007. Prism Parallax Occlusion Mapping with Accurate Silhouette Generation. <i>ACM SIGGRAPH Symposium on Interactive 3D Graphics and Games (I3D 2007)</i>. <a href="https://inria.hal.science/inria-00606806">HAL inria-00606806</a>.</li>
     <li id="r-jeschke">Stefan Jeschke, Stephan Mantler, and Michael Wimmer. 2007. Interactive Smooth and Curved Shell Mapping. In <i>Eurographics Symposium on Rendering</i>, 351–360. <a href="https://doi.org/10.2312/EGWR/EGSR07/351-360">doi:10.2312/EGWR/EGSR07/351-360</a>.</li>
     <li id="r-kaneko">Tomomichi Kaneko, Toshiyuki Takahei, Masahiko Inami, Naoki Kawakami, Yasuyuki Yanagida, Taro Maeda, and Susumu Tachi. 2001. Detailed Shape Representation with Parallax Mapping. In <i>Proceedings of ICAT 2001</i>, 205–208.</li>
+    <li id="r-medicraft">Medicraft. n.d. Best Parallax Om Mapping Shader for Blender. Blender add-on, Superhive Market. <a href="https://superhivemarket.com/products/best-parallax-om-mapping-shader-for-blender">superhivemarket.com</a>. Accessed December 2026.</li>
     <li id="r-oliveira">Manuel M. Oliveira and Fabio Policarpo. 2005. An Efficient Representation for Surface Details. Technical Report RP-351, Instituto de Informática, UFRGS.</li>
     <li id="r-policarpo">Fabio Policarpo, Manuel M. Oliveira, and João L. D. Comba. 2005. Real-Time Relief Mapping on Arbitrary Polygonal Surfaces. In <i>ACM SIGGRAPH Symposium on Interactive 3D Graphics and Games (I3D)</i>, 155–162.</li>
     <li id="r-tatarchuk">Natalya Tatarchuk. 2006. Dynamic Parallax Occlusion Mapping with Approximate Soft Shadows. In <i>ACM SIGGRAPH Symposium on Interactive 3D Graphics and Games (I3D)</i>, 63–69. <a href="https://doi.org/10.1145/1111411.1111423">doi:10.1145/1111411.1111423</a>.</li>
@@ -432,7 +434,7 @@
 </main>
 
 <footer class="colophon">
-  <p>Silhouette POM is made by Alan Syarif (Amsy3D). It needs Blender 5.0 or later and is developed on Blender 5.3, on Windows. macOS and Linux have not been tested yet. Licence: GPL.</p>
+  <p>This Blender add-on is written by Alan Syarif (Amsy3D). The technique is older: silhouette parallax occlusion mapping goes back to curved relief mapping (Oliveira and Policarpo, 2005), and CryEngine 3 ships it under the same name, Silhouette POM. The add-on needs Blender 5.0 or later and is developed on Blender 5.3, on Windows. macOS and Linux have not been tested yet. Licence: GPL.</p>
   <p>Download: <a href="https://github.com/alanmsyarif/blender-silhouette-pom/releases/tag/v0.3.1">version 0.3.1 on GitHub</a>. Step by step with screenshots: <a href="user-guide.md">user guide</a>. How it works, how it is measured and what is still open: <a href="development.md">development notes</a>.</p>
 </footer>
 
