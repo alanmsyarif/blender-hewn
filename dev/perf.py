@@ -1,4 +1,4 @@
-"""GPU cost and accuracy evidence for Silhouette POM (EEVEE / Cycles), with the free 'Parallax Node' extension as a
+"""GPU cost and accuracy evidence for Hewn (EEVEE / Cycles), with the free 'Parallax Node' extension as a
 competitor. Blender renders, a plain Python (venv with flip-evaluator, numpy, Pillow) parses and scores.
 
 Blender part (headless; TMP = temp dir with an empty 'addons' folder made before Blender starts, RES = temp user
@@ -138,7 +138,7 @@ def blender_main(argv):
         obj.data.materials.append(mat)
         obj.data.materials.append(bpy.data.materials.new('cap'))
         M.generate(ctx, obj, mat)
-        pom = mat.node_tree.nodes['Silhouette POM']
+        pom = mat.node_tree.nodes[module_pom.NODE_NAME]
         depth = pom.inputs['Depth'].default_value
         print(f'DEPTH {shape}: {depth * 1000:.2f} mm, uv scale {uv_scale}, tile {tile}')
         mats = {'pom': mat, 'cull': mat.use_backface_culling}
@@ -146,7 +146,7 @@ def blender_main(argv):
         def same_inputs(m):
             """Inputs of the POM node of 'm' (group swapped: sockets rebuilt at group defaults) as on the material's
             (evaluated: the driven Light Direction too), by name."""
-            node = m.node_tree.nodes['Silhouette POM']
+            node = m.node_tree.nodes[module_pom.NODE_NAME]
             for s in pom.inputs:
                 if s.name in node.inputs and hasattr(s, 'default_value'):
                     node.inputs[s.name].default_value = s.default_value
@@ -174,7 +174,7 @@ def blender_main(argv):
         print('nowall images', {k: v.name for k, v in images.items()})
         nowall = mat.copy()
         nowall.name = mat.name + '_nowall'
-        nowall.node_tree.nodes['Silhouette POM'].node_tree = module_pom.build_group(
+        nowall.node_tree.nodes[module_pom.NODE_NAME].node_tree = module_pom.build_group(
             f'SPOM nowall {mat.name}', color_img, images, shadow=True)
         same_inputs(nowall)
         mats['nowall'] = nowall
@@ -187,7 +187,7 @@ def blender_main(argv):
             if n.bl_idname == 'ShaderNodeTexImage' and n.image == images['height']:
                 n.interpolation = 'Closest'
                 n_closest += 1
-        closest.node_tree.nodes['Silhouette POM'].node_tree = g2
+        closest.node_tree.nodes[module_pom.NODE_NAME].node_tree = g2
         same_inputs(closest)
         mats['closest'] = closest
         print(f'closest: {n_closest} height samplers')
@@ -219,7 +219,7 @@ def blender_main(argv):
             m.name = f'{mat.name}_{key}'
             g = group.copy()
             edit(g)
-            m.node_tree.nodes['Silhouette POM'].node_tree = g
+            m.node_tree.nodes[module_pom.NODE_NAME].node_tree = g
             same_inputs(m)
             mats[key] = m
 
@@ -250,7 +250,7 @@ def blender_main(argv):
             print('orig images', sorted(every))
             orig = mat.copy()
             orig.name = mat.name + '_orig'
-            orig.node_tree.nodes['Silhouette POM'].node_tree = old_pom.build_group(
+            orig.node_tree.nodes[module_pom.NODE_NAME].node_tree = old_pom.build_group(
                 f'SPOM orig {mat.name}', color_img, every, shadow=True)
             same_inputs(orig)
             mats['orig'] = orig
@@ -266,7 +266,7 @@ def blender_main(argv):
                                         if n.bl_idname == 'ShaderNodeTexImage' and n.image == images['height']])
             gt_mat = mat.copy()
             gt_mat.use_backface_culling = False  # as in Step 1
-            gp = gt_mat.node_tree.nodes['Silhouette POM']
+            gp = gt_mat.node_tree.nodes[module_pom.NODE_NAME]
             gp.inputs['Depth'].default_value = 0.0
             gp.inputs['Normal Strength'].default_value = 0.0
             gp.inputs['Wall Fix'].default_value = 0.0
@@ -313,7 +313,7 @@ def blender_main(argv):
                     cull = cull and extra not in ('old', 'orig')  # the add-on before Step 2 did not cull
                 elif extra[0] == 'm':
                     max_steps = int(extra[1:])
-            node = mat.node_tree.nodes['Silhouette POM']
+            node = mat.node_tree.nodes[module_pom.NODE_NAME]
             for name, value in (('Steps', steps), ('Refine Steps', SHADOW['Refine']), ('Shadow Steps', shadow),
                                 ('Wall Fix', wall), ('Dither', dither), ('Step Texels', texels),
                                 ('Max Steps', max_steps)):

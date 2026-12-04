@@ -4,7 +4,7 @@ it, late-afternoon sun. Renders the same camera and light four ways, all from th
   UV, relief shadows off (a flat cast shadow with the mask outline);
 - entry: the metric baseline, identical to pom except that the Floor Cut test samples the height at the entry (mesh)
   UV instead of the ray-hit UV (interior parallax kept, outline and holes decided where the ray enters the mesh);
-- pom: Silhouette POM, floor cut at the hit UV, relief shadows;
+- pom: Hewn, floor cut at the hit UV, relief shadows;
 - gt: the ground truth (dense mesh truly displaced by the masked height, same floor cut).
 The defaults are the hero composition.
 
@@ -748,7 +748,7 @@ def main():
     if args.final:
         final(args, frames, cam, crop_points(args, cam, shared, sun_dir), objects['gt'])
     if args.blend:
-        # Variants as collections (Silhouette POM visible), the sun-free HDRI written next to the .blend (the
+        # Variants as collections (Hewn visible), the sun-free HDRI written next to the .blend (the
         # original file would bring the sun back on top of the lamp), relative paths
         path = os.path.abspath(args.blend)
         for variant, obj in objects.items():

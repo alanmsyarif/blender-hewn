@@ -1,4 +1,4 @@
-"""Mesh refresh check: a floor with Silhouette POM, one edge extruded into a wall and unwrapped in Edit mode.
+"""Mesh refresh check: a floor with Hewn, one edge extruded into a wall and unwrapped in Edit mode.
 Leaving Edit mode must re-bake the pom_* attributes (no Generate re-run). Renders the wall with the stale
 attributes (refresh handler off) and after the refresh, asserts the refreshed attributes equal a fresh bake.
 

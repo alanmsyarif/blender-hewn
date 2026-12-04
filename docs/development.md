@@ -1,4 +1,4 @@
-# Silhouette POM — development notes
+# Hewn — development notes
 
 Maintainer : Amsy3D. Target : Blender 5.0+ (developed on 5.3), EEVEE first, Cycles supported.
 
@@ -26,15 +26,15 @@ Contents :
 
 ### Pebble patch on sand (scanned sets)
 
-A granite boulder on a patch of river pebbles bedded in rippled sand. Left to right : ordinary parallax with an alpha mask, Silhouette POM, and the same height as true displacement on a dense mesh (ground truth). Same camera, sun and sky. EEVEE, 1920×1080, 256 samples.
+A granite boulder on a patch of river pebbles bedded in rippled sand. Left to right : ordinary parallax with an alpha mask, Hewn, and the same height as true displacement on a dense mesh (ground truth). Same camera, sun and sky. EEVEE, 1920×1080, 256 samples.
 
 ![pebble patch, three versions](img/gravel_three.jpg)
 
-Near edge at 100 %, Silhouette POM left, ground truth right :
+Near edge at 100 %, Hewn left, ground truth right :
 
 ![near edge, POM and ground truth](img/gravel_crop_near.jpg)
 
-Parallax with an alpha mask left, Silhouette POM right :
+Parallax with an alpha mask left, Hewn right :
 
 ![near edge, alpha mask and POM](img/gravel_crop_near_plain.jpg)
 
@@ -44,7 +44,7 @@ The mesh behind each version, edges one pixel wide :
 
 | Part | Triangles |
 |---|---|
-| Pebble patch, Silhouette POM | 2 |
+| Pebble patch, Hewn | 2 |
 | Pebble patch, ground truth (2 mm grid) | 1,685,268 |
 | Sand (real geometry, identical in every version) | 6,013,512 |
 | Boulder (scan, identical in every version) | 109,114 |
@@ -60,7 +60,7 @@ Script : `dev/scene_gravel.py`. Numbers are under [Pebble patch against two base
 
 ### Sphere and plane (photo figures)
 
-Top to bottom : colour + normal map only, Silhouette POM, true displacement on a dense mesh.
+Top to bottom : colour + normal map only, Hewn, true displacement on a dense mesh.
 
 ![cobblestone](img/hero_cobble.jpg)
 
@@ -82,7 +82,7 @@ flowchart LR
     height -. no normal / no AO .-> derived[Derived normal, AO]
     height --> wall[Wall, base, detail maps]
     mesh[Active mesh] --> bake[Bake per corner<br/>pom_dPdu, pom_dPdv, pom_II]
-    height & normal & other & derived & wall & bake --> group[Silhouette POM<br/>node group]
+    height & normal & other & derived & wall & bake --> group[Hewn<br/>node group]
     light[Light object] -. drivers .-> group
     group --> bsdf[Principled BSDF]
 ```
@@ -238,37 +238,37 @@ Patch coverage against ground truth, 1920×1080. Coverage is the alpha of the pa
 
 | | IoU | Edge error |
 |---|---|---|
-| EEVEE, Silhouette POM | 0.9868 | 0.19 px |
+| EEVEE, Hewn | 0.9868 | 0.19 px |
 | EEVEE, alpha mask | 0.6957 | 5.93 px |
 | EEVEE, entry cut | 0.6116 | 6.74 px |
-| Cycles, Silhouette POM | 0.9850 | 0.20 px |
+| Cycles, Hewn | 0.9850 | 0.20 px |
 | Cycles, alpha mask | 0.6949 | 5.62 px |
 | Cycles, entry cut | 0.6101 | 6.40 px |
 
 - **Alpha mask** is what a plain parallax user can build today : the same masked height and maps, no floor cut, and the same mask (thresholded at 0.5) as alpha on the mesh. It keeps this add-on's self-shadowing, Wall Fix and AO, which favours it. Its error is the outline plus the missing gaps between pebbles.
-- **Entry cut** isolates the one idea : everything identical to Silhouette POM, except that the Floor Cut test reads the height where the ray enters the mesh instead of where it lands.
+- **Entry cut** isolates the one idea : everything identical to Hewn, except that the Floor Cut test reads the height where the ray enters the mesh instead of where it lands.
 
 ![entry cut, POM, ground truth](img/gravel_isolated.jpg)
 
 ![near edge, entry cut and POM](img/gravel_crop_near_entry.jpg)
 
-Entry cut scores below the alpha mask because it puts every hole in the wrong place, which counts twice : a missing hole and a false one. Wrongly opaque / wrongly transparent pixels, EEVEE : entry cut 80,312 / 88,269, alpha mask 133,098 / 15,027, Silhouette POM 2,453 / 2,258.
+Entry cut scores below the alpha mask because it puts every hole in the wrong place, which counts twice : a missing hole and a false one. Wrongly opaque / wrongly transparent pixels, EEVEE : entry cut 80,312 / 88,269, alpha mask 133,098 / 15,027, Hewn 2,453 / 2,258.
 
-Over the patch area, Silhouette POM differs from ground truth by 3.6/255 on average in EEVEE (5.7 % of pixels above 16/255) and 2.8/255 in Cycles (3.9 %).
+Over the patch area, Hewn differs from ground truth by 3.6/255 on average in EEVEE (5.7 % of pixels above 16/255) and 2.8/255 in Cycles (3.9 %).
 
 Cycles, same three versions :
 
 ![pebble patch in Cycles](img/gravel_three_cycles.jpg)
 
-### Plain POM against Silhouette POM (photo figures)
+### Plain POM against Hewn (photo figures)
 
-Close-ups of the outline of a sphere and a cylinder. Plain POM (no curvature term) keeps the smooth mesh outline; Silhouette POM cuts it where the relief does.
+Close-ups of the outline of a sphere and a cylinder. Plain POM (no curvature term) keeps the smooth mesh outline; Hewn cuts it where the relief does.
 
 ![limb](img/limb_plain_vs_silhouette.jpg)
 
 Mismatched outline pixels per outline pixel against ground truth (Blender 5.3, EEVEE, Medium, three photo textures) :
 
-| Case | Silhouette POM | Plain POM |
+| Case | Hewn | Plain POM |
 |---|---|---|
 | Sphere and cylinder limb close-ups | 1.4–2.9 px | 5.2–13.5 px |
 | Synthetic sphere, limb close-up | 2.4 px | 23.9 px |
@@ -293,7 +293,7 @@ The starting reference was the Blender Artists "Parallax shader with silhouette 
 
 ![reference](img/reference_vs_spom.jpg)
 
-| Synthetic plane | Silhouette POM | Reference-style |
+| Synthetic plane | Hewn | Reference-style |
 |---|---|---|
 | Edge at 80°, outline error | 0.0 px | 21.6 px |
 | 80° view, colour MAE | 0.007 | 0.072 |
@@ -349,7 +349,7 @@ Measured on an RTX 5050.
 - Shader compile on 5.3 : about 1.3–1.5 s, one shader for every quality. Changing `Steps` does not recompile.
 - Generate at 4K on scanned Poly Haven sets : about 13 s for the maps and 2.4 s for the material.
 - `.blend` with two 4K materials : 95 MB.
-- Pebble scene, 1920×1080, first render of each version, shader compile included. EEVEE, 256 samples : Silhouette POM 13.7 s, ground truth 18.2 s. Cycles, 128 samples and denoise : Silhouette POM 54.0 s, ground truth 27.9 s. An earlier Cycles run of this scene took far longer and the difference is unexplained, so treat the Cycles figures as provisional.
+- Pebble scene, 1920×1080, first render of each version, shader compile included. EEVEE, 256 samples : Hewn 13.7 s, ground truth 18.2 s. Cycles, 128 samples and denoise : Hewn 54.0 s, ground truth 27.9 s. An earlier Cycles run of this scene took far longer and the difference is unexplained, so treat the Cycles figures as provisional.
 - Per-sample GPU cost (`dev/perf.py`; GPU events from `--gpu-backend opengl --profile-gpu`, Vulkan gives none headless; Vulkan wall-clock slope agrees within ~10 %). EEVEE, 1920×1080, cobble plane at a grazing view, fixed Steps : plain Principled 7.8 ms, Steps 16 11.5 ms, 64 18.1 ms, 128 24.6 ms, 512 71 ms. Linear in Steps : about 0.12 ms per step on a plane, 0.20 on a sphere.
 - Per-pixel step count against fixed Steps (`dev/perf.py`, 3 scanned sets × plane / sphere / cylinder × 45° / 70° / 82°, error vs true displacement against GPU time) : with the final code (the `Steps` floor), below the fixed-Steps curve on 23 of the 25 views with valid timing. Stone wall plane at 82° : outline 3.58 → 0.38 px at about the old Medium cost; spheres and cylinders about 10 % cheaper and sharper. The two misses are the pebble cylinder at 45° / 70° (its error against true displacement grows with Steps, unexplained; below the curve against a 256-step reference). Timing noise of up to 1.4 ms between rounds on this machine: single views can swap.
 

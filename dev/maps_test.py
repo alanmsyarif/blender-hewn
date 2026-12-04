@@ -52,7 +52,7 @@ import module_pom  # noqa: E402
 # Ground truth mesh resolution (quads along u, v) and how many texture repeats each shape shows
 GT_RES = {'plane': (2048, 2048), 'sphere': (2048, 1024), 'cylinder': (2048, 1024)}
 REPO = os.path.dirname(DEV)
-NAME = 'SilhouettePOM'
+NAME = 'SilhouettePOM'  # add-on folder (module) name: kept for 0.4.0 Hewn, so a new zip replaces the old add-on
 
 
 def addon_files():
@@ -235,7 +235,7 @@ def main():
         obj.data.materials.append(mat)
         obj.data.materials.append(bpy.data.materials.new('cap'))
         generate(ctx, obj, mat)
-        pom = mat.node_tree.nodes['Silhouette POM']
+        pom = mat.node_tree.nodes[module_pom.NODE_NAME]
         depth = pom.inputs['Depth'].default_value
         print(f'DEPTH {shape}: {depth * 1000:.2f} mm (height range {lo:.4f}..{hi:.4f})')
 
@@ -306,7 +306,7 @@ def main():
             gt_height = module_pbr_maps._downsample((gt_values - lo) / (hi - lo), k, tile)
             gt = H.make_object(f'{shape}_gt', shape, nu, nv, plane_size, gt_height, depth)
             gt_mat = mat.copy()
-            gt_pom = gt_mat.node_tree.nodes['Silhouette POM']
+            gt_pom = gt_mat.node_tree.nodes[module_pom.NODE_NAME]
             gt_pom.inputs['Depth'].default_value = 0.0
             gt_pom.inputs['Normal Strength'].default_value = 0.0
             gt_pom.inputs['Wall Fix'].default_value = 0.0

@@ -164,7 +164,7 @@ def s_areas():
 
 
 def s_category():
-    region(area('NODE_EDITOR'), 'UI').active_panel_category = 'SPOM'
+    region(area('NODE_EDITOR'), 'UI').active_panel_category = 'Hewn'
     ne = area('NODE_EDITOR')
     with bpy.context.temp_override(window=win(), area=ne, region=region(ne, 'WINDOW')):
         bpy.ops.node.view_all()

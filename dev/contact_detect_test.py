@@ -1,4 +1,4 @@
-"""Automatic contact: every Silhouette POM floor gets an object map of the meshes that reach into its relief layer, with
+"""Automatic contact: every Hewn floor gets an object map of the meshes that reach into its relief layer, with
 no selection. Checks: a drop on a floor with no map builds one; nothing rebuilds again on idle updates (no loop); a
 lift-off leaves the floor exactly untouched (no image / properties, transparent shadows off, same node group, render
 diff 0) and a later drop gets contact again; scale rebuilds, a light move does not; hide_render, excluded collection,

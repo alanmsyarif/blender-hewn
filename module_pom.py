@@ -26,7 +26,8 @@ WALL_SLOPES = (0.2, 0.5)
 MAX_WALL_SLOPE = 2.5
 # Range (pixels) of the wall map's edge vectors (module_pbr_maps.WALL_RANGE)
 WALL_RANGE = 64
-NODE_NAME = 'Silhouette POM'
+NODE_NAME = 'Hewn'
+OLD_NAME = 'Silhouette POM'  # NODE_NAME before 0.4.0 (rename_old)
 # Object map nodes (module_contact) and the bisection steps of brackets that hold an object
 OBJECTS = 'SPOM Objects'
 OBJECT_REFINES = 6
@@ -675,13 +676,39 @@ def find_bsdf(color_node, pom=None):
     return None
 
 
+def find_node(node_tree):
+    """The Hewn group node of a material's node tree (also under its 0.3.x name), or None."""
+    return node_tree.nodes.get(NODE_NAME) or node_tree.nodes.get(OLD_NAME)
+
+
+def rename_old(material):
+    """0.3.x material: its group node 'Silhouette POM', the node's group 'Silhouette POM <material>', the UV node and
+    the drivers take the Hewn names (else a re-run builds a second group). Returns True if renamed."""
+    nt = material.node_tree
+    pom = nt.nodes.get(OLD_NAME) if nt is not None and material.library is None else None
+    if pom is None or pom.bl_idname != 'ShaderNodeGroup':
+        return False
+    pom.name = NODE_NAME
+    if pom.label == OLD_NAME:
+        pom.label = NODE_NAME
+    group = pom.node_tree
+    if group is not None and group.library is None and group.name.startswith(OLD_NAME):
+        group.name = NODE_NAME + group.name[len(OLD_NAME):]
+    uv = nt.nodes.get(OLD_NAME + ' UV')
+    if uv is not None:
+        uv.name = uv.label = NODE_NAME + ' UV'
+    for fcurve in nt.animation_data.drivers if nt.animation_data else ():
+        fcurve.data_path = fcurve.data_path.replace(f'nodes["{OLD_NAME}"]', f'nodes["{NODE_NAME}"]')
+    return True
+
+
 def find_maps(material, color_node):
     """Existing maps around the colour image node : ({role: (image, channel)}, displacement node, notes) for the
     roles 'height', 'normal', 'roughness' & 'ao' (channel None = whole image, else 0..2 of a packed map). Looked
     for in : the Principled BSDF's inputs and a Displacement node, the record of a previous run (the BSDF's inputs
     then come from the group), files next to the colour image named like it (loaded as Non-Color)."""
     nt = material.node_tree
-    pom = nt.nodes.get(NODE_NAME)
+    pom = find_node(nt)
     found, notes = {}, []
 
     def add(role, source, how):
@@ -806,6 +833,7 @@ def generate(obj, material, color_node, maps, depth=0.03, quality='MEDIUM', tile
     'relief_shadows' : the relief casts the shadows (marched along the light) instead of the mesh."""
     node_tree = material.node_tree
     nodes, links = node_tree.nodes, node_tree.links
+    rename_old(material)  # (a material appended from a 0.3.x file: load_post did not see it)
     pom = nodes.get(NODE_NAME)
     tweaked = {s.name: s.default_value[:] if s.type == 'VECTOR' else s.default_value
                for s in pom.inputs if hasattr(s, 'default_value')} if pom else {}

@@ -1,4 +1,4 @@
-"""Contact: objects sinking into a Silhouette POM floor.
+"""Contact: objects sinking into a Hewn floor.
 
 POM writes no depth: an object standing on the floor is sorted against the flat mesh, so it never sinks into the joints
 and the stones in front never cover its base.
@@ -25,11 +25,11 @@ except ImportError:  # tests: the add-on folder is on sys.path
     import module_pom
 
 def pom_material(floor):
-    """The floor's Silhouette POM material (the active one first), or None."""
+    """The floor's Hewn material (the active one first), or None."""
     if floor is None or floor.type != 'MESH':
         return None
     for mat in [floor.active_material] + [slot.material for slot in floor.material_slots]:
-        if mat is not None and mat.node_tree is not None and module_pom.NODE_NAME in mat.node_tree.nodes:
+        if mat is not None and mat.node_tree is not None and module_pom.find_node(mat.node_tree) is not None:
             return mat
     return None
 
@@ -71,7 +71,7 @@ class _Surface:
         mesh = evaluated.to_mesh()
         try:
             if any(name not in mesh.attributes for name in ('pom_dPdu', 'pom_dPdv', 'pom_II')):
-                raise ValueError(f'{floor.name} has no Silhouette POM attributes: run Generate on it first')
+                raise ValueError(f'{floor.name} has no Hewn attributes: run Generate on it first')
             tri, loop_vert, co, uv, nrm = module_pom._mesh_arrays(mesh)
             poly = np.empty(len(tri), np.int32)
             mesh.loop_triangles.foreach_get('polygon_index', poly)
@@ -144,7 +144,7 @@ class _Surface:
 
 
 def _object_relief(obj):
-    """Relief of a contact object with its own Silhouette POM material (Depth > 0, height image found), else None."""
+    """Relief of a contact object with its own Hewn material (Depth > 0, height image found), else None."""
     material = pom_material(obj)
     if material is None:
         return None
@@ -165,7 +165,7 @@ def _object_mesh(objects, depsgraph=None, relief=False):
     """World vertices (V,3), triangles (T,3) and the index in 'objects' of each triangle of the objects' evaluated
     meshes ('depsgraph': the view layer's, or the render's while an animation renders: the original objects are not
     moved then). 'relief': also, per triangle, corner UVs (T,3,2), world unit corner normals (T,3,3) and the index in a
-    list of Relief (-1: none; objects with their own Silhouette POM material), and that list."""
+    list of Relief (-1: none; objects with their own Hewn material), and that list."""
     depsgraph = depsgraph or bpy.context.evaluated_depsgraph_get()
     verts, tris, count, corner_uv, corner_n, rid, reliefs = [], [], 0, [], [], [], []
     for obj in objects:
@@ -241,7 +241,7 @@ class Relief:
 
     def __init__(self, material):
         self.material = material
-        self.pom = material.node_tree.nodes[module_pom.NODE_NAME]
+        self.pom = module_pom.find_node(material.node_tree)
         self.depth = self.pom.inputs['Depth'].default_value
         self.image = bpy.data.images.get(f'{material.name}_pom_height')
         if self.image is None:
@@ -346,7 +346,7 @@ def _checked(floor, objects, shared=True):
     material whose contact belongs to another floor (_shared)."""
     material = pom_material(floor)
     if material is None:
-        raise ValueError(f'{floor.name} has no Silhouette POM material')
+        raise ValueError(f'{floor.name} has no Hewn material')
     objects = [o for o in dict.fromkeys(objects) if o is not None and o != floor and o.type == 'MESH']
     if not objects:
         raise ValueError('Select the objects touching the floor, then the floor (active)')
@@ -428,7 +428,7 @@ def _floor_coords(surface, points, lo, hi):
 
 REFINE_EDGE = 1.0
 CULL = True  # _bake: drop the object triangles far from the floor first (tests switch it off to compare)
-# Contact objects with their own Silhouette POM material: baked from their relief surface (RELIEF off: flat mesh, the
+# Contact objects with their own Hewn material: baked from their relief surface (RELIEF off: flat mesh, the
 # 0.3.0 bake). Their triangles in the floor's layer are split until edges reach RELIEF_TEXELS of their height texels
 # (not finer than the floor's), at most RELIEF_MAX_TRIANGLES in all
 RELIEF = True
@@ -744,7 +744,7 @@ def _world_per_uv(surface):
 
 
 def build_map(floor, objects, settle=False, depsgraph=None, auto=False):
-    """Creates or replaces the object map of 'floor' (its Silhouette POM material): the objects' part inside the relief
+    """Creates or replaces the object map of 'floor' (its Hewn material): the objects' part inside the relief
     layer, baked in the floor's UV space. The march meets it like the relief; a hit on an object makes the floor
     transparent (camera and shadow rays), so the object's own sunk surface shows between the stones. No geometry.
     'settle': first drop each object along the floor normal onto the relief. 'depsgraph': where the objects are (default
@@ -771,7 +771,7 @@ def build_map(floor, objects, settle=False, depsgraph=None, auto=False):
     image['spom_box'] = box
     image['spom_floor'] = floor.name
     image['spom_sdf'] = 1  # B is a distance field: sampled Cubic (module_pom.set_objects)
-    module_pom.set_objects(material.node_tree.nodes[module_pom.NODE_NAME].node_tree, image)
+    module_pom.set_objects(module_pom.find_node(material.node_tree).node_tree, image)
     floor['spom_objects'] = 1.0
     floor['spom_contacts'] = {str(k): o for k, o in enumerate(info['touching'] or objects)}
     material.use_transparent_shadow = True  # light reaches the objects' sunk part between the stones
@@ -789,7 +789,7 @@ def remove(floor, objects=()):
         if key in floor:
             del floor[key]
     if material is not None:
-        pom = material.node_tree.nodes[module_pom.NODE_NAME]
+        pom = module_pom.find_node(material.node_tree)
         module_pom.set_objects(pom.node_tree, None)
         image = bpy.data.images.get(f'{material.name}_pom_objects')
         if image is not None:
@@ -824,5 +824,5 @@ def migrate():
             build_map(floor, objects) if objects else remove(floor)
         except ValueError as e:
             remove(floor)
-            print(f'Silhouette POM : the contact patch of {floor.name} was removed, no object map :', e)
+            print(f'Hewn : the contact patch of {floor.name} was removed, no object map :', e)
     return list(floors)

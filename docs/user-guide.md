@@ -1,13 +1,15 @@
-# Silhouette POM — user guide
+# Hewn — user guide
 
-Silhouette POM turns a PBR texture set (colour plus a height or normal map) into a parallax occlusion material. The relief
+Hewn turns a PBR texture set (colour plus a height or normal map) into a parallax occlusion material. The relief
 breaks the outline of the object, on flat meshes and on curved ones (spheres, cylinders, organic shapes), without adding
 geometry.
 
 Blender 5.0 or newer, EEVEE and Cycles. Screenshots: Blender 5.3 on Windows, Shading workspace, Poly Haven
-`cobblestone_floor_04` (CC0) on a UV sphere.
+`cobblestone_floor_04` (CC0) on a UV sphere. Hewn was called Silhouette POM up to 0.3.1 and the screenshots predate the
+rename: they show the tab **SPOM**, the panel and node **Silhouette POM** and the button **Generate Silhouette POM
+Material**, which are now **Hewn**, **Hewn** and **Generate Hewn Material**.
 
-## Plain parallax, Silhouette POM and real displacement
+## Plain parallax, Hewn and real displacement
 
 Three ways to turn a height map into relief:
 
@@ -15,7 +17,7 @@ Three ways to turn a height map into relief:
   the height map and shows the texel where the ray first hits the relief. The mesh does not change: the relief looks
   deep from the front, but the outline stays the smooth outline of the mesh and anything standing on it meets the flat
   surface.
-- **Silhouette POM** is the same shader trick with the missing parts added. The ray bends with the surface: near the
+- **Hewn** is the same shader trick with the missing parts added. The ray bends with the surface: near the
   outline of a sphere the ray passes under the stones and comes back out without hitting one, and that pixel turns
   transparent, so the outline breaks stone by stone. Depth is in scene units, the relief is cut at the border of open
   meshes, and Contact makes objects sink in between the stones. The mesh still does not change.
@@ -23,7 +25,7 @@ Three ways to turn a height map into relief:
   output). The relief is real geometry, so everything is right, at the price of hundreds of thousands to millions of
   triangles.
 
-| | Plain POM | Silhouette POM | Real displacement |
+| | Plain POM | Hewn | Real displacement |
 |---|---|---|---|
 | Extra geometry | none | none | dense mesh: 1,046,528 triangles for the cobble sphere (3,968 without) |
 | Relief seen from the front | yes | yes | yes |
@@ -37,22 +39,26 @@ Three ways to turn a height map into relief:
 | Cost | per pixel, grows with Steps | per pixel, a little more | per triangle: memory, scene build time |
 
 Measured against real displacement, same camera and light (EEVEE, Blender 5.3): sphere outline 37 px off with plain POM,
-2.6 px with Silhouette POM; contact outline of a box on pebbles 48 px vs 0.3 px. Render time depends on the engine: on
-the pebble scene (1920x1080) EEVEE took 13.7 s for Silhouette POM and 18.2 s for the 1.7 M-triangle displaced mesh,
+2.6 px with Hewn; contact outline of a box on pebbles 48 px vs 0.3 px. Render time depends on the engine: on
+the pebble scene (1920x1080) EEVEE took 13.7 s for Hewn and 18.2 s for the 1.7 M-triangle displaced mesh,
 while Cycles took 54 s and 28 s: in Cycles a displaced mesh can be the faster option when it fits in memory.
 
-When to use which: Silhouette POM for large or curved surfaces seen at mid distance, EEVEE, scenes where millions of
+When to use which: Hewn for large or curved surfaces seen at mid distance, EEVEE, scenes where millions of
 triangles are too heavy, and objects that move on the floor. Real displacement for hero close-ups where the relief must
 stick out past the outline, objects cut through it, or cube edges must break. Plain POM is enough on flat surfaces
 whose outline is never seen.
 
 ## 1. Install
 
-1. Download `SilhouettePOM-v0.3.1.zip` from the
-   [Releases page](https://github.com/alanmsyarif/blender-silhouette-pom/releases) (do not unzip it).
+1. Download `Hewn-v0.4.0.zip` from the
+   [Releases page](https://github.com/alanmsyarif/blender-hewn/releases) (do not unzip it).
 2. **Edit > Preferences > Add-ons**, the drop-down arrow at the top right of the list, **Install from Disk...**, pick the zip.
-3. Tick **Silhouette POM** in the list. Nothing else to install: no Python packages, no model download.
+3. Tick **Hewn** in the list. Nothing else to install: no Python packages, no model download.
 4. If an older copy was installed, restart Blender once after installing the new one.
+
+Upgrading from Silhouette POM 0.3.x (the add-on's name before 0.4.0): install the new zip over it and restart
+Blender. It is the same add-on; files made with 0.3.x keep working, their node groups are renamed to Hewn when
+opened.
 
 ## 2. Prepare the object and the material
 
@@ -90,14 +96,14 @@ How the maps are read:
   panel (**Normal Map**). Without a normal map, one is derived from the height, consistent with Depth.
 - **AO**: a sibling AO file is used even if it is not wired to the material.
 
-## 3. Select the colour image and open the SPOM tab
+## 3. Select the colour image and open the Hewn tab
 
 In the **Shader Editor**, click the colour **Image Texture** node so it is the active node (white outline), press **N**
-for the sidebar and open the **SPOM** tab.
+for the sidebar and open the **Hewn** tab.
 
-![Shading workspace before Generate: colour image node selected, SPOM tab open in the Shader Editor sidebar](img/guide_workspace_before.jpg)
+![Shading workspace before Generate: colour image node selected, Hewn tab open in the Shader Editor sidebar](img/guide_workspace_before.jpg)
 
-![The SPOM panel, upper part: Depth, Quality, Seamless, Invert relief, Normal Map, Light, Relief Shadows and the Generate button](img/guide_panel.png)
+![The Hewn panel, upper part: Depth, Quality, Seamless, Invert relief, Normal Map, Light, Relief Shadows and the Generate button](img/guide_panel.png)
 
 The screenshot predates the **Contact (auto: objects in the relief)** section, which sits below the Generate button (see
 [section 6](#6-objects-standing-on-the-relief-contact)).
@@ -114,16 +120,16 @@ The screenshot predates the **Contact (auto: objects in the relief)** section, w
 
 ## 4. Generate
 
-Click **Generate Silhouette POM Material**. At 4K it takes about 15–20 s (the derived maps are computed in Python), then
+Click **Generate Hewn Material**. At 4K it takes about 15–20 s (the derived maps are computed in Python), then
 the shader compiles ("Compiling shaders" in the viewport).
 
 ![Shading workspace after Generate](img/guide_workspace_after.jpg)
 
 What changed in the material:
 
-![After Generate: the Silhouette POM node sits between the image textures and the Principled BSDF; the Displacement link is muted (red)](img/guide_nodes_after.png)
+![After Generate: the Hewn node sits between the image textures and the Principled BSDF; the Displacement link is muted (red)](img/guide_nodes_after.png)
 
-- A **Silhouette POM** node group now feeds Base Color, Roughness, Specular, Normal and Alpha of the Principled BSDF.
+- A **Hewn** node group now feeds Base Color, Roughness, Specular, Normal and Alpha of the Principled BSDF.
 - The **Displacement link to the Material Output is muted** (red). True displacement or bump would add the relief a second
   time. Unmute it to go back to the original material.
 - Nodes between the colour image and the BSDF (Hue/Saturation...) are bypassed.
@@ -146,10 +152,10 @@ close-up of the right edge. The stones now break the outline.
 
 ## 5. Tweak on the node
 
-Select the **Silhouette POM** node: its inputs are in the sidebar **Node** tab (or on the node itself). They take effect
+Select the **Hewn** node: its inputs are in the sidebar **Node** tab (or on the node itself). They take effect
 immediately, no re-run needed.
 
-![Silhouette POM node inputs in the sidebar Node tab](img/guide_group_inputs.png)
+![Hewn node inputs in the sidebar Node tab](img/guide_group_inputs.png)
 
 | Input | Use |
 |---|---|
@@ -176,12 +182,12 @@ refreshes the mesh data the shader uses, in milliseconds.
 POM writes no depth, so an object standing on a POM floor meets it on the flat mesh: it cannot sink into the joints and
 the stones in front never cover its base. **Contact** fixes this where objects touch the floor.
 
-With **Auto update** on (default) there is nothing to click: every mesh that reaches into the relief of a Silhouette
-POM floor gets contact by itself, with the Object Map. Objects that do not render (Disable in Renders on the object or
+With **Auto update** on (default) there is nothing to click: every mesh that reaches into the relief of a Hewn
+floor gets contact by itself, with the Object Map. Objects that do not render (Disable in Renders on the object or
 on one of its collections, or an excluded collection) are ignored. To pick objects by hand (or with Auto update off):
 
 1. In Object mode, select the objects touching the floor, then the floor last (active).
-2. In the **SPOM** tab, under **Contact (auto: objects in the relief)**, click **Contact**.
+2. In the **Hewn** tab, under **Contact (auto: objects in the relief)**, click **Contact**.
 
 Contact uses an **Object Map**: no geometry. The objects' part below the floor surface (inside the relief layer) is
 baked into a small image in the floor's UV space (`<material>_pom_objects`, packed in the .blend, about 0.1 s). The
@@ -198,7 +204,7 @@ and the object's own sunk surface shows. Light reaches the sunk part between the
   back. Select them and click **Contact** to bring them back; the objects already in are kept. Deleting a contact
   object clears it from the map by itself.
 - **Upgrading from 0.2.1 or older** changes existing scenes: with Auto update on, objects already resting in the
-  relief of a Silhouette POM floor start sinking in when the file is opened and rendered. Click **Remove** (or turn
+  relief of a Hewn floor start sinking in when the file is opened and rendered. Click **Remove** (or turn
   Auto update off) to keep the old look.
 - **Files with a Contact Patch** (0.2.x had a second method, a dense displaced mesh around the objects; removed after
   0.2.1: hundreds of thousands of triangles, not more accurate than the Object Map): when such a file is opened, the
@@ -211,10 +217,10 @@ and the object's own sunk surface shows. Light reaches the sunk part between the
   update. Shadow rays crossing the floor meet the stones, so light reaches the
   object's sunk part only between them. The floor's own self-shadow (toward the panel Light) ignores the objects:
   their real cast shadow already darkens the floor.
-- A contact object with its own Silhouette POM material (a POM rock on a POM floor) is baked from its relief, not its
+- A contact object with its own Hewn material (a POM rock on a POM floor) is baked from its relief, not its
   flat mesh, so the floor does not open a dark gap where the rock's surface is carved in. Changing the rock's Depth or
   Mapping rebuilds the map. The bake then takes longer (about 0.5 s instead of 0.2-0.4 s for a 0.3 m rock).
-  When two Silhouette POM objects touch, only the larger one (the ground) takes the other as a contact.
+  When two Hewn objects touch, only the larger one (the ground) takes the other as a contact.
 - After editing the **floor** mesh, click Contact again: Auto update watches the contact objects and Depth, not the
   floor.
 - The floor's material gets **transparent shadows** while a contact exists, also an automatic one (light must reach
@@ -272,13 +278,13 @@ and the object's own sunk surface shows. Light reaches the sunk part between the
 | `Active object must have a UV map.` | Unwrap the mesh. |
 | `No height or normal map found for <image>...` | Wire a height map (Displacement or Bump node) or a normal map (Normal Map node), or put it next to the colour image, named like it (`stone_diff.jpg` + `stone_disp.png`). Nothing is created. |
 | `normal map convention unclear from its slopes ... : OpenGL assumed` | Set **Normal Map** to OpenGL or DirectX in the panel and re-run if the lighting looks inverted. |
-| Greyed-out Contact / Remove | Object mode; the floor (with a Silhouette POM material) must be the active object. Remove also needs an existing contact. |
+| Greyed-out Contact / Remove | Object mode; the floor (with a Hewn material) must be the active object. Remove also needs an existing contact. |
 | Panel shows old labels after installing a new zip over an old one | Restart Blender once. |
 | `Select the objects touching the floor, then the floor (active)` | Select the objects first, the floor last. |
 | `The selected objects are not near the floor` | The objects are not over the floor's relief; move them onto the floor. |
-| `<floor> has no Silhouette POM attributes: run Generate on it first` | The material was generated on another object: run Generate with this floor active. |
+| `<floor> has no Hewn attributes: run Generate on it first` | The material was generated on another object: run Generate with this floor active. |
 | `<material> already has contact objects on <other floor>...` | Give this floor its own copy of the material (Material tab: click the number next to its name), then run Generate on the copy with this floor active. |
-| `<material>: height map <material>_pom_height not found (run Generate on this material)` | The material is a copy of a Silhouette POM material: run Generate on it with this floor active. |
+| `<material>: height map <material>_pom_height not found (run Generate on this material)` | The material is a copy of a Hewn material: run Generate on it with this floor active. |
 
 ---
 

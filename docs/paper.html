@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Silhouette POM: parallax relief that breaks the outline of curved meshes</title>
-<meta name="description" content="Blender 5 add-on. Parallax occlusion material from your PBR texture set, with a broken silhouette on curved meshes. EEVEE and Cycles.">
+<title>Hewn: parallax relief with real outlines</title>
+<meta name="description" content="Hewn, a Blender 5 add-on: parallax relief with real outlines. Parallax occlusion material from your PBR texture set, with a broken silhouette on curved meshes. EEVEE and Cycles.">
 <style>
   /* Libertinus (SIL OFL 1.1, fonts/OFL.txt): the open continuation of Linux Libertine and Biolinum, the faces of ACM papers */
   @font-face { font-family: 'Libertinus Serif'; font-style: normal; font-weight: 400; font-display: swap; src: url(fonts/LibertinusSerif-400.woff2) format('woff2'); }
@@ -140,10 +140,10 @@
 
 <header>
   <div class="runhead">
-    <span><a href="index.html">Silhouette POM project page</a></span>
-    <span>Preview 0.3.1, free: <a href="https://github.com/alanmsyarif/blender-silhouette-pom/releases/tag/v0.3.1">download from GitHub</a></span>
+    <span><a href="index.html">Hewn project page</a></span>
+    <span>Preview 0.4.0, free: <a href="https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.0">download from GitHub</a></span>
   </div>
-  <h1>Silhouette POM: Parallax Relief That Breaks the Outline of Curved Meshes</h1>
+  <h1>Hewn: Parallax Relief with Real Outlines</h1>
   <p class="authors"><b>Alan Syarif</b> (Amsy3D), independent</p>
   <p class="standing">Product notes set as a paper. Not peer reviewed.</p>
 </header>
@@ -152,12 +152,12 @@
 
 <figure class="teaser">
   <div class="compare" id="compare">
-    <img src="img/page_hero_spom.jpg" width="1920" height="1080" alt="A granite boulder resting on a patch of river pebbles bedded in rippled sand, low sun. With Silhouette POM each pebble stands on the sand with its own shadow, sand shows between the pebbles and the edge of the patch is ragged.">
+    <img src="img/page_hero_spom.jpg" width="1920" height="1080" alt="A granite boulder resting on a patch of river pebbles bedded in rippled sand, low sun. With Hewn each pebble stands on the sand with its own shadow, sand shows between the pebbles and the edge of the patch is ragged.">
     <img class="before" id="before" src="img/page_hero_plain.jpg" width="1920" height="1080" alt="The same scene with ordinary parallax and an alpha mask. The patch is a flat cut-out: its edge slices through pebbles, there is no sand between them and its shadow is one flat shape.">
     <span class="divider"></span>
     <input type="range" id="slider" min="0" max="100" value="61" aria-label="Position of the divider between the two renders">
   </div>
-  <div class="sides"><span id="left-name">Parallax with an alpha mask</span><span>Silhouette POM</span></div>
+  <div class="sides"><span id="left-name">Parallax with an alpha mask</span><span>Hewn</span></div>
   <fieldset class="pick">
     <legend>Left of the line</legend>
     <label><input type="radio" name="left" value="plain" checked> Parallax with an alpha mask</label>
@@ -168,27 +168,27 @@
 
 <div class="abstract">
   <h2 class="plain">Abstract</h2>
-  <p>Silhouette POM is a Blender 5 add-on. It turns the PBR texture set you already have into a parallax occlusion material for EEVEE and Cycles. The mesh stays as light as it was, and the edge of a sphere stops being a smooth circle: near the rim, the material knows how the surface curves under each pixel and drops view rays that would pass over the relief. Against true displacement on a dense mesh, outlines land within 1.4 to 2.9 pixels at the rim of spheres and cylinders, where plain parallax is off by 5.2 to 13.5. Objects standing in the relief sink into it without added geometry. Everything on this page was rendered in Blender and measured against a displaced reference, and the limits we know of are listed in Section 6.</p>
+  <p>Hewn is a Blender 5 add-on. It turns the PBR texture set you already have into a parallax occlusion material for EEVEE and Cycles. The mesh stays as light as it was, and the edge of a sphere stops being a smooth circle: near the rim, the material knows how the surface curves under each pixel and drops view rays that would pass over the relief. Against true displacement on a dense mesh, outlines land within 1.4 to 2.9 pixels at the rim of spheres and cylinders, where plain parallax is off by 5.2 to 13.5. Objects standing in the relief sink into it without added geometry. Everything on this page was rendered in Blender and measured against a displaced reference, and the limits we know of are listed in Section 6.</p>
 </div>
 <div class="meta">
   <p><b>Additional key words:</b> parallax occlusion mapping, relief mapping, silhouettes, contact, Blender, EEVEE, Cycles.</p>
-  <p><b>Availability:</b> version 0.3.1, free, GPL: <a href="https://github.com/alanmsyarif/blender-silhouette-pom/releases/tag/v0.3.1">GitHub release</a>. Step by step with screenshots: <a href="user-guide.md">user guide</a>. How it works and how it is measured: <a href="development.md">development notes</a>.</p>
+  <p><b>Availability:</b> version 0.4.0, free, GPL: <a href="https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.0">GitHub release</a>. Step by step with screenshots: <a href="user-guide.md">user guide</a>. How it works and how it is measured: <a href="development.md">development notes</a>.</p>
 </div>
 
 <section id="intro">
   <h2>Introduction</h2>
   <div class="col">
     <p>Ordinary parallax mapping moves the texture inside each face. At the edge of a curved object nothing moves, so the stones look deep in the middle of a sphere and painted on at its rim.</p>
-    <p>Silhouette POM knows how the surface curves under each pixel. Near the rim, a view ray that would pass over the relief without touching it is dropped, and the outline follows the stones (Fig. 2, Table 1).</p>
-    <p>None of this is new as a technique. Parallax mapping <a class="ref" href="#r-kaneko">[Kaneko et al. 2001]</a> and its occlusion form <a class="ref" href="#r-policarpo">[Policarpo et al. 2005</a>; <a class="ref" href="#r-tatarchuk">Tatarchuk 2006]</a> march a height field inside the face. Curved relief mapping <a class="ref" href="#r-oliveira">[Oliveira and Policarpo 2005]</a> already used the local curvature of the surface to produce silhouettes, and shell methods <a class="ref" href="#r-dachsbacher">[Dachsbacher and Tatarchuk 2007</a>; <a class="ref" href="#r-jeschke">Jeschke et al. 2007]</a> add geometry around the mesh to do so. The name is not new either: CryEngine 3 ships a shader feature called Silhouette POM, short for silhouette parallax occlusion mapping, that cuts the outline of the mesh without tessellating it <a class="ref" href="#r-crytek">[Crytek n.d.]</a>. In Blender, at least one paid shader claims silhouettes on non-planar meshes <a class="ref" href="#r-medicraft">[Medicraft n.d.]</a>; we have not tested it. What this add-on contributes is the work around the idea: one click from a texture set to a Blender material, both render engines, and contact with the objects that stand in the relief.</p>
+    <p>Hewn knows how the surface curves under each pixel. Near the rim, a view ray that would pass over the relief without touching it is dropped, and the outline follows the stones (Fig. 2, Table 1).</p>
+    <p>None of this is new as a technique. Parallax mapping <a class="ref" href="#r-kaneko">[Kaneko et al. 2001]</a> and its occlusion form <a class="ref" href="#r-policarpo">[Policarpo et al. 2005</a>; <a class="ref" href="#r-tatarchuk">Tatarchuk 2006]</a> march a height field inside the face. Curved relief mapping <a class="ref" href="#r-oliveira">[Oliveira and Policarpo 2005]</a> already used the local curvature of the surface to produce silhouettes, and shell methods <a class="ref" href="#r-dachsbacher">[Dachsbacher and Tatarchuk 2007</a>; <a class="ref" href="#r-jeschke">Jeschke et al. 2007]</a> add geometry around the mesh to do so. CryEngine 3 ships it as a shader feature called Silhouette POM, short for silhouette parallax occlusion mapping, that cuts the outline of the mesh without tessellating it <a class="ref" href="#r-crytek">[Crytek n.d.]</a>; this add-on carried the same name up to version 0.3.1. In Blender, at least one paid shader claims silhouettes on non-planar meshes <a class="ref" href="#r-medicraft">[Medicraft n.d.]</a>; we have not tested it. What this add-on contributes is the work around the idea: one click from a texture set to a Blender material, both render engines, and contact with the objects that stand in the relief.</p>
   </div>
   <figure class="narrow">
-    <img src="img/limb_plain_vs_silhouette.jpg" width="1131" height="1362" loading="lazy" alt="Three rim close-ups in three columns: plain parallax keeps a smooth outline, Silhouette POM cuts it at the joints, true displacement looks nearly the same as Silhouette POM.">
-    <figcaption>Rim close-ups. Left: plain parallax. Middle: Silhouette POM. Right: the same height map as real geometry on a dense mesh, the target.</figcaption>
+    <img src="img/limb_plain_vs_silhouette.jpg" width="1131" height="1362" loading="lazy" alt="Three rim close-ups in three columns: plain parallax keeps a smooth outline, Hewn cuts it at the joints, true displacement looks nearly the same as Hewn.">
+    <figcaption>Rim close-ups. Left: plain parallax. Middle: Hewn. Right: the same height map as real geometry on a dense mesh, the target.</figcaption>
   </figure>
   <table>
     <caption>Outline error against true displacement, in pixels. Blender 5.3, EEVEE, 16 steps. Close-ups on three photo textures, measured with an earlier version of the maps.</caption>
-    <thead><tr><th scope="col">View</th><th scope="col">Silhouette POM</th><th scope="col">Plain parallax</th></tr></thead>
+    <thead><tr><th scope="col">View</th><th scope="col">Hewn</th><th scope="col">Plain parallax</th></tr></thead>
     <tbody>
       <tr><th scope="row">Rim close-ups, sphere and cylinder</th><td class="ours">1.4 to 2.9</td><td>5.2 to 13.5</td></tr>
       <tr><th scope="row">Whole sphere, test pattern, seen at 0° to 80°</th><td class="ours">0.6 to 0.9</td><td>4.5 to 5.7</td></tr>
@@ -201,7 +201,7 @@
   <ol class="steps">
     <li><p><span class="runin">Select the colour image.</span> In the Shader Editor, click the image node that feeds Base Color on your material.</p></li>
     <li><p><span class="runin">Set the depth.</span> Depth is a real length: 3 cm of relief is 3 cm, whatever the scale of the object. If the material has a Displacement node, its scale is used.</p></li>
-    <li><p><span class="runin">Generate.</span> Open the SPOM tab in the Shader Editor sidebar (N) and click Generate Silhouette POM Material. Height, normal, roughness and ambient occlusion are picked up from the material, or from the files next to the colour image. A missing height, normal or ambient occlusion map is worked out from the ones you have. Roughness is never invented. A 4K set takes about 17 seconds; the cursor counts the progress.</p></li>
+    <li><p><span class="runin">Generate.</span> Open the Hewn tab in the Shader Editor sidebar (N) and click Generate Hewn Material. Height, normal, roughness and ambient occlusion are picked up from the material, or from the files next to the colour image. A missing height, normal or ambient occlusion map is worked out from the ones you have. Roughness is never invented. A 4K set takes about 17 seconds; the cursor counts the progress.</p></li>
   </ol>
 </section>
 
@@ -232,12 +232,12 @@
     <p>What the scene needed beyond one click. The height map was lowered outside a hand-made mask by the scene script: the add-on has the Floor Cut input but no mask option yet. Relief Shadows was switched on, so the pebbles cast their own shadows on the sand. The march ran at 64 steps, twice the High preset. The left version keeps this add-on's self-shadowing, Wall Fix and ambient occlusion.</p>
   </div>
   <figure class="half">
-    <img src="img/gravel_crop_near.jpg" width="1030" height="512" loading="lazy" alt="Close-up of the near edge of the pebble patch, twice. Silhouette POM on the left and true displacement on the right show the same pebbles, the same sand between them and the same shadows.">
-    <figcaption>Near edge of the patch at full size. Silhouette POM on the left, true displacement on the right.</figcaption>
+    <img src="img/gravel_crop_near.jpg" width="1030" height="512" loading="lazy" alt="Close-up of the near edge of the pebble patch, twice. Hewn on the left and true displacement on the right show the same pebbles, the same sand between them and the same shadows.">
+    <figcaption>Near edge of the patch at full size. Hewn on the left, true displacement on the right.</figcaption>
   </figure>
   <table>
     <caption>Pebble patch against true displacement, 1920 by 1080, EEVEE. Coverage counts the outline and the gaps between pebbles.</caption>
-    <thead><tr><th scope="col">Measure</th><th scope="col">Silhouette POM</th><th scope="col">Parallax with an alpha mask</th></tr></thead>
+    <thead><tr><th scope="col">Measure</th><th scope="col">Hewn</th><th scope="col">Parallax with an alpha mask</th></tr></thead>
     <tbody>
       <tr><th scope="row">Coverage in common</th><td class="ours">98.7%</td><td>69.6%</td></tr>
       <tr><th scope="row">Edge error, pixels</th><td class="ours">0.19</td><td>5.93</td></tr>
@@ -246,17 +246,17 @@
 
   <h3 id="polygons">The relief of a million triangles on four thousand</h3>
   <div class="col">
-    <p>Displacement needs geometry to push around. On the mesh you would actually keep in a scene, it has almost nothing to work with. Silhouette POM puts the relief in the material, so the mesh stays as it is (Fig. 5, Table 3).</p>
+    <p>Displacement needs geometry to push around. On the mesh you would actually keep in a scene, it has almost nothing to work with. Hewn puts the relief in the material, so the mesh stays as it is (Fig. 5, Table 3).</p>
   </div>
   <figure>
-    <img src="img/polygons_cobble.jpg" width="1800" height="1199" loading="lazy" alt="Three spheres with the same cobblestone texture set, each above a wireframe of its mesh. Silhouette POM on a coarse mesh and true displacement on a mesh so dense its wireframe is solid white both show deep joints and a notched outline. True displacement on the coarse mesh looks flat and smooth.">
+    <img src="img/polygons_cobble.jpg" width="1800" height="1199" loading="lazy" alt="Three spheres with the same cobblestone texture set, each above a wireframe of its mesh. Hewn on a coarse mesh and true displacement on a mesh so dense its wireframe is solid white both show deep joints and a notched outline. True displacement on the coarse mesh looks flat and smooth.">
     <figcaption>Above, the render. Below, the mesh that produced it, edges drawn one pixel wide.</figcaption>
   </figure>
   <table>
     <caption>Same height map, same depth of about 3 cm on a sphere about 1 m across. EEVEE in Blender 5.3, lit by an HDRI.</caption>
     <thead><tr><th scope="col">Column</th><th scope="col">Relief made by</th><th scope="col">Triangles</th></tr></thead>
     <tbody>
-      <tr><th scope="row">Left</th><td class="ours">Silhouette POM</td><td class="ours">3,968</td></tr>
+      <tr><th scope="row">Left</th><td class="ours">Hewn</td><td class="ours">3,968</td></tr>
       <tr><th scope="row">Middle</th><td>Displacement, same mesh</td><td>3,968</td></tr>
       <tr><th scope="row">Right</th><td>Displacement, dense mesh</td><td>1,046,528</td></tr>
     </tbody>
@@ -265,8 +265,8 @@
   <h3 id="contact">Objects that stand in the relief</h3>
   <div class="col">
     <p>Parallax writes no depth. An object standing on a parallax floor meets the flat mesh, so its base ends on a straight line above the stones.</p>
-    <p>Contact bakes the part of the object that sits inside the relief into a small image under the floor. The march meets it along with the stones: where a stone comes first, the stone covers the object; where the object comes first, the floor lets the object's own surface show. It happens by itself: any mesh that reaches into the relief of a Silhouette POM floor sinks in, with nothing to select or click. Remove keeps an object out.</p>
-    <p>It adds no geometry, bakes in 0.1 to 2 seconds depending on how dense the object is, and follows objects that are added, moved, scaled, deleted or animated. The outline at the base stays smooth in close-ups. A Silhouette POM rock on a Silhouette POM floor meets the floor with its own relief, not its flat mesh, so no gap opens under it (Fig. 6, Table 4).</p>
+    <p>Contact bakes the part of the object that sits inside the relief into a small image under the floor. The march meets it along with the stones: where a stone comes first, the stone covers the object; where the object comes first, the floor lets the object's own surface show. It happens by itself: any mesh that reaches into the relief of a Hewn floor sinks in, with nothing to select or click. Remove keeps an object out.</p>
+    <p>It adds no geometry, bakes in 0.1 to 2 seconds depending on how dense the object is, and follows objects that are added, moved, scaled, deleted or animated. The outline at the base stays smooth in close-ups. A Hewn rock on a Hewn floor meets the floor with its own relief, not its flat mesh, so no gap opens under it (Fig. 6, Table 4).</p>
   </div>
   <figure>
     <img src="img/page_contact_base.jpg" width="2416" height="400" loading="lazy" alt="The base of a pale cylinder standing on cobblestones, three times. With parallax only the cylinder ends on a straight line above the stones. With Contact and with true displacement the base sits lower, down among the stones, and the two look the same.">
@@ -400,7 +400,7 @@
   <ul class="items">
     <li>The relief is carved below the mesh. It can cut into the outline, never extend past it, so the object looks slightly smaller.</li>
     <li>Parallax writes no depth. Contact covers objects standing in the relief. The shadow cast by the part of an object above the floor still lands on the flat surface, not on the stones.</li>
-    <li>Contact works for one floor per material: two floors sharing a material need their own copies. Objects far apart on one floor share one contact map, so their outlines get coarser. Where a Silhouette POM rock meets a Silhouette POM floor, the outline is less exact at very grazing views.</li>
+    <li>Contact works for one floor per material: two floors sharing a material need their own copies. Objects far apart on one floor share one contact map, so their outlines get coarser. Where a Hewn rock meets a Hewn floor, the outline is less exact at very grazing views.</li>
     <li>Only bulging surfaces break the outline. Where the surface is hollow or saddle-shaped, it behaves like ordinary parallax.</li>
     <li>Sharp edges between flat faces, such as the edges of a cube, stay straight.</li>
     <li>The relief is cut at the border of the whole texture square, not at the borders of UV islands inside it.</li>
@@ -434,8 +434,8 @@
 </main>
 
 <footer class="colophon">
-  <p>This Blender add-on is written by Alan Syarif (Amsy3D). The technique is older: silhouette parallax occlusion mapping goes back to curved relief mapping (Oliveira and Policarpo, 2005), and CryEngine 3 ships it under the same name, Silhouette POM. The add-on needs Blender 5.0 or later and is developed on Blender 5.3, on Windows. macOS and Linux have not been tested yet. Licence: GPL.</p>
-  <p>Download: <a href="https://github.com/alanmsyarif/blender-silhouette-pom/releases/tag/v0.3.1">version 0.3.1 on GitHub</a>. Step by step with screenshots: <a href="user-guide.md">user guide</a>. How it works, how it is measured and what is still open: <a href="development.md">development notes</a>.</p>
+  <p>Hewn is a Blender add-on by Alan Syarif (Amsy3D). The technique is older: silhouette parallax occlusion mapping goes back to curved relief mapping (Oliveira and Policarpo, 2005), and CryEngine 3 ships it as Silhouette POM. The add-on needs Blender 5.0 or later and is developed on Blender 5.3, on Windows. macOS and Linux have not been tested yet. Licence: GPL.</p>
+  <p>Download: <a href="https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.0">version 0.4.0 on GitHub</a>. Step by step with screenshots: <a href="user-guide.md">user guide</a>. How it works, how it is measured and what is still open: <a href="development.md">development notes</a>.</p>
 </footer>
 
 </div>
@@ -457,7 +457,7 @@
   slider.addEventListener('input', e => compare.style.setProperty('--pos', e.target.value + '%'));
   const alts = {
     plain: 'The same scene with ordinary parallax and an alpha mask. The patch is a flat cut-out: its edge slices through pebbles, there is no sand between them and its shadow is one flat shape.',
-    displacement: 'The same scene with the height map as real geometry on a dense mesh. It looks the same as Silhouette POM, pebble for pebble.'
+    displacement: 'The same scene with the height map as real geometry on a dense mesh. It looks the same as Hewn, pebble for pebble.'
   };
   document.querySelectorAll('input[name=left]').forEach(radio => radio.addEventListener('change', e => {
     const before = document.getElementById('before');

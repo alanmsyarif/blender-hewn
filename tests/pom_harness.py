@@ -1,4 +1,4 @@
-"""Silhouette POM verification harness.
+"""Hewn verification harness.
 
 blender -b --factory-startup --python tests/pom_harness.py -- --out DIR [--maps DIR --name cobble --color IMG]
     [--synthetic] [--shapes plane,sphere,cylinder] [--engine eevee|cycles] [--quality MEDIUM]

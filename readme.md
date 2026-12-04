@@ -1,12 +1,12 @@
-# Silhouette POM
+# Hewn
 
-A Blender 5 add-on that turns the PBR texture set you already have into relief without extra geometry: the stones look deep, the outline of a sphere breaks stone by stone, and objects standing on the floor sink in between the stones. It is parallax occlusion mapping (POM), with the outline and the contact fixed.
+**Parallax relief with real outlines.** A Blender 5 add-on that turns the PBR texture set you already have into relief without extra geometry: the stones look deep, the outline of a sphere breaks stone by stone, and objects standing on the floor sink in between the stones. It is parallax occlusion mapping (POM), with the outline and the contact fixed.
 
-![Top row: the left edge of a cobblestone sphere. Plain parallax keeps a smooth round outline, Silhouette POM breaks it stone by stone, true displacement on a dense mesh for reference. Bottom row: the base of a box pushed into river pebbles. Without contact it meets the pebbles on a straight line; with Silhouette POM's Contact the pebbles in front cover its base, as with true displacement.](docs/img/readme_hero.jpg)
+![Top row: the left edge of a cobblestone sphere. Plain parallax keeps a smooth round outline, Hewn breaks it stone by stone, true displacement on a dense mesh for reference. Bottom row: the base of a box pushed into river pebbles. Without contact it meets the pebbles on a straight line; with Hewn's Contact the pebbles in front cover its base, as with true displacement.](docs/img/readme_hero.jpg)
 
-<sub>EEVEE, Blender 5.3. Top: Poly Haven `cobblestone_floor_04` on a UV sphere, 5 cm relief, 32 steps. Bottom: Poly Haven `ganges_river_pebbles`, 10 cm relief, 16 steps, Contact with the default Object Map. Right column: the same material on a dense mesh truly displaced by the same height map. Bottom left is Silhouette POM with Contact off: there it meets the object like any parallax shader, on the flat mesh.</sub>
+<sub>EEVEE, Blender 5.3. Top: Poly Haven `cobblestone_floor_04` on a UV sphere, 5 cm relief, 32 steps. Bottom: Poly Haven `ganges_river_pebbles`, 10 cm relief, 16 steps, Contact with the default Object Map. Right column: the same material on a dense mesh truly displaced by the same height map. Bottom left is Hewn with Contact off: there it meets the object like any parallax shader, on the flat mesh.</sub>
 
-**[Download v0.3.1](https://github.com/alanmsyarif/blender-silhouette-pom/releases/tag/v0.3.1)** · [User guide](docs/user-guide.md) · [How it works and how it is measured](docs/development.md)
+**[Download v0.4.0](https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.0)** · [User guide](docs/user-guide.md) · [How it works and how it is measured](docs/development.md)
 
 Blender 5.0 or newer, EEVEE and Cycles. Tested on Blender 5.0 and 5.3, Windows.
 
@@ -14,25 +14,25 @@ Blender 5.0 or newer, EEVEE and Cycles. Tested on Blender 5.0 and 5.3, Windows.
 
 **Install**
 
-1. Download `SilhouettePOM-v0.3.1.zip` from [Releases](https://github.com/alanmsyarif/blender-silhouette-pom/releases). Do not unzip it.
-2. **Edit > Preferences > Add-ons**, drop-down arrow at the top right, **Install from Disk...**, pick the zip, tick **Silhouette POM**. No Python packages to install.
-3. If an older copy was installed, restart Blender once.
+1. Download `Hewn-v0.4.0.zip` from [Releases](https://github.com/alanmsyarif/blender-hewn/releases). Do not unzip it.
+2. **Edit > Preferences > Add-ons**, drop-down arrow at the top right, **Install from Disk...**, pick the zip, tick **Hewn**. No Python packages to install.
+3. If an older copy was installed, restart Blender once. Hewn was called Silhouette POM up to 0.3.1: install 0.4.0 over it (same add-on); files made with 0.3.x keep working, their node groups are renamed to Hewn when opened.
 
 **Generate**
 
 The material needs a colour Image Texture node and a height or normal map, either wired to the material (as the Poly Haven and ambientCG add-ons do) or next to the colour image with a matching name (`stone_diff.jpg` + `stone_disp.png`).
 
 1. Object Mode, the mesh selected (it needs a UV map). In the **Shader Editor**, click the colour **Image Texture** node.
-2. Press **N**, open the **SPOM** tab. Set **Depth**, the real depth of the relief in scene units: 2 to 5 cm suits cobblestones (ignored if the material has a Displacement node: its Scale is used). Tick **Seamless (tile)** when the texture repeats across the mesh, as on a sphere; leave it off on a floor or wall whose edges should cut the relief. Optional: pick a **Light** for self-shadows; raise **Quality** for deep relief seen at grazing angles.
-3. Click **Generate Silhouette POM Material**. A *Silhouette POM* node group is inserted between your images and the Principled BSDF; your image nodes stay. Running it again replaces its own nodes and keeps the inputs you changed. A 4K set takes about 17 s; the mouse cursor counts the progress.
+2. Press **N**, open the **Hewn** tab. Set **Depth**, the real depth of the relief in scene units: 2 to 5 cm suits cobblestones (ignored if the material has a Displacement node: its Scale is used). Tick **Seamless (tile)** when the texture repeats across the mesh, as on a sphere; leave it off on a floor or wall whose edges should cut the relief. Optional: pick a **Light** for self-shadows; raise **Quality** for deep relief seen at grazing angles.
+3. Click **Generate Hewn Material**. A *Hewn* node group is inserted between your images and the Principled BSDF; your image nodes stay. Running it again replaces its own nodes and keeps the inputs you changed. A 4K set takes about 17 s; the mouse cursor counts the progress.
 
 A 4K set takes about 17 s on the test machine (RTX 5050), then the shader compiles. Re-run after changing the Mapping node; mesh edits need no re-run.
 
 **Contact: objects standing on the relief**
 
 1. Generate the floor's material first (above). Then select the objects touching the floor, and the floor last (active).
-2. In the SPOM tab, under **Contact (auto: objects in the relief)**: Contact bakes the objects' part inside the relief into a small Object Map (no geometry, follows animation). Optional: **Settle objects** drops each object until it rests on the relief.
-3. Click **Contact**. With **Auto update** on (default) you can skip the clicks: any mesh that renders and reaches into the relief of a Silhouette POM floor gets contact (Object Map) by itself, and the contact follows when you move, scale or animate the objects. **Remove** takes the selected objects out, or everything if only the floor is selected; removed objects stay out until you select them and click **Contact**. While a contact exists the floor's material has transparent shadows on. Upgrading changes existing scenes: objects already resting in the relief start sinking in.
+2. In the Hewn tab, under **Contact (auto: objects in the relief)**: Contact bakes the objects' part inside the relief into a small Object Map (no geometry, follows animation). Optional: **Settle objects** drops each object until it rests on the relief.
+3. Click **Contact**. With **Auto update** on (default) you can skip the clicks: any mesh that renders and reaches into the relief of a Hewn floor gets contact (Object Map) by itself, and the contact follows when you move, scale or animate the objects. **Remove** takes the selected objects out, or everything if only the floor is selected; removed objects stay out until you select them and click **Contact**. While a contact exists the floor's material has transparent shadows on. Upgrading changes existing scenes: objects already resting in the relief start sinking in.
 
 ![Animation, three frames of the same close-up: a box pushed into river pebbles with Contact off (it meets the floor on a straight line), Contact on with the Object Map (pebbles cover its base), and true displacement for reference.](docs/img/readme_contact.gif)
 
@@ -42,37 +42,37 @@ Every option and node input: [user guide](docs/user-guide.md).
 
 Plain parallax draws relief inside the mesh but keeps the mesh's outline, and an object standing on it meets the flat mesh. True displacement gets both right but needs a dense mesh. Measured against true displacement, same camera and light (EEVEE, Blender 5.3):
 
-| | Plain parallax | Silhouette POM | Displaced mesh |
+| | Plain parallax | Hewn | Displaced mesh |
 |---|---|---|---|
 | Sphere outline error, px | 37 | 2.6 | reference |
 | Contact outline error, px | 48 | 0.3 | reference |
 | Triangles, pebble patch | 2 | 2 | 1,685,268 |
 | Triangles, cobble sphere | 3,968 | 3,968 | 1,046,528 |
 
-All three start from the same height map. Plain parallax is a shader: each pixel follows the view ray into the height map and shows where it hits, on an unchanged mesh. Silhouette POM is the same shader with the ray bending along the surface, so near the outline rays that pass under the relief miss and the pixel turns transparent; Contact does the same for objects resting on it. Displacement moves the vertices of a dense mesh: real geometry, right in every case, at a million triangles. Row by row, including render time: [user guide](docs/user-guide.md#plain-parallax-silhouette-pom-and-real-displacement).
+All three start from the same height map. Plain parallax is a shader: each pixel follows the view ray into the height map and shows where it hits, on an unchanged mesh. Hewn is the same shader with the ray bending along the surface, so near the outline rays that pass under the relief miss and the pixel turns transparent; Contact does the same for objects resting on it. Displacement moves the vertices of a dense mesh: real geometry, right in every case, at a million triangles. Row by row, including render time: [user guide](docs/user-guide.md#plain-parallax-hewn-and-real-displacement).
 
-The Object Map adds no triangles and about 16 % to the EEVEE frame time over Silhouette POM alone. The first two rows are the hero image above. Error in px = pixels that differ from true displacement per pixel of its outline, about the mean offset of the outline. "Plain parallax" is this add-on's own shader with the curvature term removed (sphere) or with Contact off (box): standard parallax occlusion mapping, not another product. Triangle counts: [pebble patch](docs/img/gravel_polygons.jpg), [cobble sphere](docs/img/polygons_cobble.jpg). Sources: [For developers](#for-developers).
+The Object Map adds no triangles and about 16 % to the EEVEE frame time over Hewn alone. The first two rows are the hero image above. Error in px = pixels that differ from true displacement per pixel of its outline, about the mean offset of the outline. "Plain parallax" is this add-on's own shader with the curvature term removed (sphere) or with Contact off (box): standard parallax occlusion mapping, not another product. Triangle counts: [pebble patch](docs/img/gravel_polygons.jpg), [cobble sphere](docs/img/polygons_cobble.jpg). Sources: [For developers](#for-developers).
 
 ## Features
 
 - **Uses your maps.** Height, normal, roughness and AO are read from the material or from files named like the colour image (Poly Haven, ambientCG, common names). 8-bit, 16-bit and float heights; OpenGL or DirectX normals. A missing AO or normal is derived from the height, a missing height from the normal map. Roughness is never invented.
 - **Outline breaks on curved meshes** (spheres, cylinders, organic shapes): rays that come back out of the relief miss. On open meshes the relief is also cut at the texture's border.
 - **Depth in scene units**, object scale respected. With a Displacement node, Depth = its Scale x the height range.
-- **Contact**: objects sink into the relief and the stones in front cover their base. Object Map: no geometry, follows moved, scaled and animated objects, including Render Animation. An object with its own Silhouette POM material (a POM rock on a POM floor) meets the floor with its relief, not its flat mesh, so no gap opens under it. (The dense Contact Patch of 0.2.x is gone; files that use it get an Object Map when opened.)
+- **Contact**: objects sink into the relief and the stones in front cover their base. Object Map: no geometry, follows moved, scaled and animated objects, including Render Animation. An object with its own Hewn material (a POM rock on a POM floor) meets the floor with its relief, not its flat mesh, so no gap opens under it. (The dense Contact Patch of 0.2.x is gone; files that use it get an Object Map when opened.)
 - **Self-shadows** toward a light you pick (moving it updates them), **Floor Cut** (the low parts turn transparent so the ground below shows, as sand between pebbles), optional **Relief Shadows** (the cast shadow follows the relief), **Wall Fix** (steep stone sides take their grain from the top instead of a few stretched texels).
 - **Live node inputs**: Depth, Steps, Dither, shadow and Wall Fix settings change without re-running.
 - Generated maps are packed in the .blend. Mesh edits are re-baked when you leave Edit or Sculpt mode.
 
-![Pebble patch bedded in sand next to a boulder: plain parallax, Silhouette POM with Floor Cut, true displacement. The parallax patch is 2 triangles.](docs/img/gravel_three.jpg)
+![Pebble patch bedded in sand next to a boulder: plain parallax, Hewn with Floor Cut, true displacement. The parallax patch is 2 triangles.](docs/img/gravel_three.jpg)
 
-<sub>Floor Cut on Poly Haven `ganges_river_pebbles`: plain parallax | Silhouette POM | true displacement (1,685,268 triangles). EEVEE, 64 steps.</sub>
+<sub>Floor Cut on Poly Haven `ganges_river_pebbles`: plain parallax | Hewn | true displacement (1,685,268 triangles). EEVEE, 64 steps.</sub>
 
 ## Known limits
 
 - The relief is carved below the mesh: it cuts into the outline, never extends past it. The object looks slightly smaller than with true displacement.
 - Only bulging surfaces break the outline. Sharp edges between flat faces (a cube) stay straight. Only the UV square is clipped, not island borders inside it.
 - POM writes no depth: intersections with other objects follow the mesh (Contact fixes it where objects touch the floor). Cast shadows follow the mesh unless Relief Shadows is on.
-- Contact: the shadow of an object's part above the floor lands on the flat floor surface, not on the stones. One contact floor per material; keep contacts away from UV seams. Where a Silhouette POM object meets a Silhouette POM floor, the outline is less exact at very grazing views.
+- Contact: the shadow of an object's part above the floor lands on the flat floor surface, not on the stones. One contact floor per material; keep contacts away from UV seams. Where a Hewn object meets a Hewn floor, the outline is less exact at very grazing views.
 - In Cycles, an object's sunk band can read lighter than real geometry when nothing is below the floor; a ground or a dark world below hides it.
 - Blender 5.0, EEVEE: the thin sunk band of a contact object can shade differently between renders. 5.3 is consistent.
 - Back faces are discarded: a single-sided plane is invisible from behind.
@@ -100,7 +100,7 @@ More messages: [user guide, section 9](docs/user-guide.md#9-messages).
 
 | Path | What |
 |---|---|
-| `__init__.py` | Operators, the SPOM panel, scene properties, map loading, handlers for mesh refresh and contact auto update |
+| `__init__.py` | Operators, the Hewn panel, scene properties, map loading, handlers for mesh refresh and contact auto update |
 | `module_pom.py` | Map detection in the material, UV frame and curvature bake (`pom_dPdu`, `pom_dPdv`, `pom_II`), the node group (ray march in a Repeat zone) |
 | `module_pbr_maps.py` | Pure numpy: file-name roles, height conventions, normals, AO, wall maps, normal to height integration |
 | `module_contact.py` | Contact: object map bake, settle, 0.2.x patch migration |

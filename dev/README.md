@@ -49,7 +49,7 @@ adds the functional checks: re-run / Generate re-run / remove / save -> reopen; 
 Scenes: `flat` (cylinder + sphere), `curved` (post on a sphere floor), `pole` (12 mm pole), `suzanne` (the user's case:
 8 m floor, Mapping 4, subdivided Suzanne partly buried, low camera; `--depth 0.09` / `0.176`), `gravel` (tilted box
 pushed into ganges_river_pebbles), `box` (1 m cube sunk 3 cm in cobblestone_floor_08, close low view of its face: asserts
-no dark fringe of the floor's shadow on the face, 5.3 only), `spom` (0.3 m sphere with its own Silhouette POM material,
+no dark fringe of the floor's shadow on the face, 5.3 only), `spom` (0.3 m sphere with its own Hewn material,
 rustic_stone_wall_02, sunk 3.5 cm in cobblestone_floor_08; adds a `flat` column = map baked from the sphere's flat mesh;
 ground truth displaces both; asserts the map shows no black gap under the sphere, 5.3 only):
 
@@ -82,7 +82,7 @@ Blender, and the add-on disabling. See its docstring.
 **Zip install** (as a user, no dependency step): `--zip` builds the add-on zip (root modules, LICENSE, readme) if missing and
 installs it through Preferences; run again with `--installed` in a new Blender on the same TMP to check after a restart:
 
-    blender -b --factory-startup --python dev/maps_test.py -- --zip OUT/SilhouettePOM.zip --color COLOR --out OUT --shapes plane --views v45
+    blender -b --factory-startup --python dev/maps_test.py -- --zip OUT/Hewn.zip --color COLOR --out OUT --shapes plane --views v45
     blender -b --factory-startup --python dev/maps_test.py -- --installed --color COLOR --out OUT --shapes plane --views v45
 
 **Comparisons** (WIP: only the Wall Fix section exists; MAPS holds `<case>_normal.png`, an OpenGL normal map of each photo,

@@ -161,11 +161,11 @@ def main():
                 except RuntimeError as err:
                     print('LONE', str(err).splitlines()[0][:160])
                     assert 'needs a height (displacement) map or a normal map' in str(err)
-            assert 'Silhouette POM' not in mat.node_tree.nodes and len(bpy.data.images) == images
+            assert module_pom.find_node(mat.node_tree) is None and len(bpy.data.images) == images
             bpy.data.objects.remove(obj)
             continue
         T.generate(ctx, obj, mat)
-        pom = mat.node_tree.nodes['Silhouette POM']
+        pom = mat.node_tree.nodes[module_pom.NODE_NAME]
         bsdf = mat.node_tree.nodes['Principled BSDF']
         rough_from = module_pom.upstream(bsdf.inputs['Roughness'])
         assert (rough_from is not None and rough_from.node == pom) == ('roughness' in found), case

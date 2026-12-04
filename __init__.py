@@ -1,10 +1,11 @@
 bl_info = {
-    'name': 'Silhouette POM',
-    'description': 'Parallax occlusion material with broken silhouettes, from a PBR texture set',
+    'name': 'Hewn',
+    'description': 'Parallax relief with real outlines: a parallax occlusion material whose relief breaks the '
+                   'silhouette, from a PBR texture set',
     'author': 'Amsy3D',
-    'version': (0, 3, 1),
+    'version': (0, 4, 0),
     'blender': (5, 0, 0),
-    'location': 'Node Editor > SPOM',
+    'location': 'Shader Editor > Sidebar > Hewn',
     'category': 'Material',
 }
 
@@ -64,7 +65,7 @@ class SPOMProperties(PropertyGroup):
         default=False
     )
     contact_auto_bool: BoolProperty(
-        description='Contact by itself: every mesh that renders and reaches into the relief of a Silhouette POM floor '
+        description='Contact by itself: every mesh that renders and reaches into the relief of a Hewn floor '
                     'gets an Object Map contact (Remove keeps an object out, Contact brings it back), rebuilt when '
                     'objects move or Depth changes and on frame change (animation, renders). Transparent shadows are on '
                     'while a contact exists',
@@ -81,7 +82,7 @@ class SPOMProperties(PropertyGroup):
 
 class SPOM_OT_Generate(Operator):
     bl_idname = 'spom.generate'
-    bl_label = 'Generate Silhouette POM Material'
+    bl_label = 'Generate Hewn Material'
     bl_description = ('Parallax occlusion material with broken silhouettes on the active object, from the selected '
                       'color image and the height / normal / roughness / AO maps wired to the material or named like '
                       'it in its folder (missing maps are derived)')
@@ -120,7 +121,7 @@ class SPOM_OT_Generate(Operator):
         material, props = context.material, context.scene.spom
         found, disp, notes = module_pom.find_maps(material, color_node)
         if 'height' not in found and 'normal' not in found:
-            self.report({'ERROR'}, f'No height or normal map found for {color_image.name}. Silhouette POM needs a '
+            self.report({'ERROR'}, f'No height or normal map found for {color_image.name}. Hewn needs a '
                                    'height (displacement) map or a normal map : wired to the material (Displacement, '
                                    'Bump or Normal Map node) or next to the color image, named like it '
                                    '(e.g. stone_diff.jpg + stone_disp.png / stone_nor_gl.png).')
@@ -152,7 +153,7 @@ class SPOM_OT_Generate(Operator):
                 notes.append('Material Output Displacement link muted (unmute it to go back to true displacement)')
         notes.append(f'Depth {depth * 1000:.1f} mm, maps {t1 - t0:.1f} s, material {time.perf_counter() - t1:.1f} s')
         for note in notes:
-            print('Silhouette POM :', note)
+            print('Hewn :', note)
         self.report({'INFO'}, ' | '.join(notes))
         return {'FINISHED'}
 
@@ -160,7 +161,7 @@ class SPOM_OT_Generate(Operator):
 class SPOM_OT_Contact(Operator):
     bl_idname = 'spom.contact'
     bl_label = 'Contact'
-    bl_description = ('The selected objects sink into the active object\'s Silhouette POM floor: the stones in front '
+    bl_description = ('The selected objects sink into the active object\'s Hewn floor: the stones in front '
                       'cover their base (Object Map: no geometry)')
     bl_options = {'REGISTER', 'UNDO'}
 
@@ -297,10 +298,10 @@ def existing_maps(material, color_img, size, found, disp, notes, props):
 
 class SPOM_PT_Panel(Panel):
     bl_idname = 'SPOM_PT_Panel'
-    bl_label = 'Silhouette POM'
+    bl_label = 'Hewn'
     bl_space_type = 'NODE_EDITOR'
     bl_region_type = 'UI'
-    bl_category = 'SPOM'
+    bl_category = 'Hewn'
 
     @classmethod
     def poll(self, context):
@@ -323,7 +324,7 @@ class SPOM_PT_Panel(Panel):
         layout.operator('spom.generate')
         from . import module_pom
         mat = context.object.active_material
-        pom = mat.node_tree.nodes.get(module_pom.NODE_NAME) if mat and mat.node_tree else None
+        pom = module_pom.find_node(mat.node_tree) if mat and mat.node_tree else None
         if pom is not None and 'Steps' in pom.inputs:
             steps = pom.inputs['Steps'].default_value
             if steps > module_pom.CYCLES_MAX_STEPS:
@@ -384,14 +385,14 @@ def _contact_fingerprint(floor, objects, depsgraph=None):
     material = module_contact.pom_material(floor)
     items = [tuple(map(tuple, at(floor).matrix_world)), bool(floor.get('spom_objects'))]  # map lost (undo...): rebuilt
     if material is not None:
-        items += [material.name, material.node_tree.nodes[module_pom.NODE_NAME].inputs['Depth'].default_value]
+        items += [material.name, module_pom.find_node(material.node_tree).inputs['Depth'].default_value]
     for obj in objects:
         items += [obj.name, tuple(map(tuple, at(obj).matrix_world)), tuple(at(obj).dimensions),  # dimensions: edits
-                  module_contact.relief_key(obj)]  # its own Silhouette POM relief (Depth, Mapping): baked from it
+                  module_contact.relief_key(obj)]  # its own Hewn relief (Depth, Mapping): baked from it
     return hash(tuple(items))
 
 
-# Automatic contact: every Silhouette POM floor gets an object map of the meshes that reach into its relief layer.
+# Automatic contact: every Hewn floor gets an object map of the meshes that reach into its relief layer.
 # Candidates = world bounding box overlapping the floor's grown by Depth; the bake decides (no triangle in the layer:
 # not a contact).
 _contact_warning = {}  # floor name -> why its contact could not be built (shared material)
@@ -434,7 +435,7 @@ def _boxes(view_layer, original=None):
 
 
 def _floors(boxes):
-    """(index, floor) of the visible Silhouette POM floors (generated: baked attributes)."""
+    """(index, floor) of the visible Hewn floors (generated: baked attributes)."""
     from . import module_contact
     return [(k, o) for k, o in enumerate(boxes[0]) if o.type == 'MESH'
             and 'pom_dPdu' in o.data.attributes and module_contact.pom_material(o) is not None]
@@ -445,12 +446,12 @@ def _candidates(k, floor, boxes):
     import numpy as np
     from . import module_contact, module_pom
     objects, lo, hi = boxes
-    depth = module_contact.pom_material(floor).node_tree.nodes[module_pom.NODE_NAME].inputs['Depth'].default_value
+    depth = module_pom.find_node(module_contact.pom_material(floor).node_tree).inputs['Depth'].default_value
     if depth <= 0:  # no relief layer (ground-truth copies of the material)
         return []
     hit = np.all((lo <= hi[k] + depth) & (hi >= lo[k] - depth), 1)
     hit[k] = False
-    # Two Silhouette POM objects touching: only the larger one (the ground) takes the other as a contact. A SPOM rock
+    # Two Hewn objects touching: only the larger one (the ground) takes the other as a contact. A Hewn rock
     # baking the floor it stands in cost ~1.7 s per move (relief split of the whole floor) for no visible gain.
     size = (hi - lo).max(1)
     return [objects[i] for i in np.nonzero(hit)[0] if objects[i].type == 'MESH'
@@ -517,7 +518,7 @@ def _rebuild_contact(floor, depsgraph=None, objects=None):
             module_contact.remove(floor)  # no hole left behind
     except ValueError as e:
         _contact_warning[floor.name] = str(e)
-        print('Silhouette POM : contact not updated :', e)
+        print('Hewn : contact not updated :', e)
     _contact_seen[floor.name] = _contact_fingerprint(floor, objects, depsgraph)
 
 
@@ -583,10 +584,13 @@ def _refresh_meshes(scene, depsgraph):
 
 @bpy.app.handlers.persistent
 def _migrate(*args):
-    """0.2.x files: a Contact Patch becomes an object map of the same objects (module_contact.migrate)."""
-    from . import module_contact
+    """0.3.x files: the 'Silhouette POM' nodes and groups take the name Hewn (module_pom.rename_old). 0.2.x files: a
+    Contact Patch becomes an object map of the same objects (module_contact.migrate)."""
+    from . import module_contact, module_pom
+    for material in bpy.data.materials:
+        module_pom.rename_old(material)
     for floor in module_contact.migrate():
-        print(f'Silhouette POM : {floor.name}: contact patch (removed after 0.2.1) replaced by an object map')
+        print(f'Hewn : {floor.name}: contact patch (removed after 0.2.1) replaced by an object map')
     return None
 
 

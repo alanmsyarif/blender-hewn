@@ -179,7 +179,7 @@ SCENES = {'pole': (None, 1.5, 1.0, None, 'v70,v82'),
           'gravel': ('ganges_river_pebbles', 2.16, 1.0, 0.12, 'v45'),
           # 1 m box sunk 3 cm in a 4 m floor, close low view of its face over the stones (dark fringe, 2026-12-03)
           'box': ('cobblestone_floor_08', 4.0, 2.0, 0.06, 'v78'),
-          # A sphere with its own Silhouette POM material (rustic_stone_wall_02) sunk in the floor: map baked from its
+          # A sphere with its own Hewn material (rustic_stone_wall_02) sunk in the floor: map baked from its
           # relief ('map') vs from its flat mesh ('flat', module_contact.RELIEF off); ground truth = both displaced
           'spom': ('cobblestone_floor_08', 4.0, 2.0, 0.06, 'v45,v70,v82,c80')}
 SPOM_BLACK = 150  # spom scene (5.3): black px (ground truth lit) of the map at most POM only's + this. Map baked from the
@@ -250,7 +250,7 @@ def build_scene(args, kind, ctx, files, sun):
         H.aim_light(sun, (-0.4, -0.6, 0.7))
     elif kind == 'spom':
         objects = [spom_rock(args, ctx)]
-        floor['spom_no_contact'] = True  # the rock (a Silhouette POM floor too) takes no map of this floor
+        floor['spom_no_contact'] = True  # the rock (a Hewn floor too) takes no map of this floor
     elif kind == 'box':
         objects = [solid('box', 'cube', (1.0,), (0.0, 0.0, -0.03), (0.8, 0.8, 0.8))]
         H.aim_light(sun, (-0.35, -0.75, 0.6))
@@ -270,7 +270,7 @@ def build_scene(args, kind, ctx, files, sun):
 
 
 def spom_rock(args, ctx):
-    """UV sphere (harness mesh, texture tiled SPOM_ROCK Mapping) with its own Silhouette POM material, sunk in the
+    """UV sphere (harness mesh, texture tiled SPOM_ROCK Mapping) with its own Hewn material, sunk in the
     floor."""
     set_name, radius, sunk, scale, uv_scale = SPOM_ROCK
     files = M.set_files(glob.glob(os.path.join(os.path.dirname(args.set), set_name, '*_diff_*'))[0])
@@ -307,7 +307,7 @@ def gt_rock(rock):
 
 
 def gt_material(mat):
-    """Copy of a Silhouette POM material that shades a truly displaced mesh: Depth 0, no normal map, no Wall Fix."""
+    """Copy of a Hewn material that shades a truly displaced mesh: Depth 0, no normal map, no Wall Fix."""
     gt_mat = mat.copy()
     pom = gt_mat.node_tree.nodes[module_pom.NODE_NAME]
     pom.inputs['Depth'].default_value = 0.0

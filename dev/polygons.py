@@ -1,4 +1,4 @@
-"""Polygon comparison figure: the same relief as Silhouette POM on a light mesh, as true displacement on that
+"""Polygon comparison figure: the same relief as Hewn on a light mesh, as true displacement on that
 same light mesh, and as true displacement on a dense mesh. Shaded renders over wireframes of the actual meshes.
 
 blender -b --factory-startup --python dev/polygons.py -- --set DIR --out OUT_DIR

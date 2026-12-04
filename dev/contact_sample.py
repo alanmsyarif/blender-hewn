@@ -1,9 +1,9 @@
 """Contact on the 2020 Pixel Depth Offset sample (patch D9198, pom-sample.blend saved in 2.91): its Camera-1 scene, a
 0.7 m cube ('Small-2') sitting in gravel on a bumpy 4 x 4 m floor ('Plane', material 'Rock': rocks-color / rocks-height,
 POM Scale 0.04, Midlevel 0.7, texture = world XY x 0.2). Its POM / Depth Offset nodes do not exist in 5.x: the floor
-gets Silhouette POM (module_pom.generate on the raw height, Depth 0.04), the cube a plain material with pom-color.png.
+gets Hewn (module_pom.generate on the raw height, Depth 0.04), the cube a plain material with pom-color.png.
 
-Convention: Midlevel 0.7 puts 30 % of his relief above the mesh; Silhouette POM only carves inward, so the floor mesh is
+Convention: Midlevel 0.7 puts 30 % of his relief above the mesh; Hewn only carves inward, so the floor mesh is
 raised by 0.3 x 0.04 = 12 mm along its vertex normals: same relief surface (h = 1 at the raised mesh).
 
 Renders Camera-1 (EEVEE 1920 x 1080 as in the file, or Cycles): POM only | object map | true displacement (the

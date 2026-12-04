@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Silhouette POM: parallax relief that breaks the outline of curved meshes</title>
-<meta name="description" content="Blender 5 add-on. Parallax occlusion material from your PBR texture set, with a broken silhouette on curved meshes. EEVEE and Cycles.">
+<title>Hewn: parallax relief with real outlines</title>
+<meta name="description" content="Hewn, a Blender 5 add-on: parallax relief with real outlines. Parallax occlusion material from your PBR texture set, with a broken silhouette on curved meshes. EEVEE and Cycles.">
 <script>
   // Old links to sections of the former single page now live in the paper
   if (['#hero-setup', '#contact', '#research'].includes(location.hash)) location.replace('paper.html' + location.hash);
@@ -66,6 +66,10 @@
   section { padding-top: clamp(2.75rem, 6vw, 4rem); }
   .text p { text-align: justify; hyphens: auto; -webkit-hyphens: auto; margin: 0; }
   .text p + p { margin-top: 0.8rem; }
+  .features { margin: 0; }
+  .features dt { font-weight: 700; margin-top: 0.9rem; }
+  .features dt:first-child { margin-top: 0; }
+  .features dd { margin: 0.15rem 0 0; }
 
   /* Results strip: each tile opens its section of the paper */
   .results { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.25rem; list-style: none; margin: 0; padding: 0; }
@@ -102,13 +106,13 @@
 <body>
 
 <header class="wrap">
-  <p class="venue">Blender 5 add-on, preview 0.3.1</p>
-  <h1>Silhouette POM: Parallax Relief That Breaks the Outline of Curved Meshes</h1>
+  <p class="venue">Blender 5 add-on, preview 0.4.0</p>
+  <h1>Hewn: Parallax Relief with Real Outlines</h1>
   <p class="authors"><b>Alan Syarif</b> (Amsy3D), independent</p>
   <ul class="links">
-    <li><a class="main" href="https://github.com/alanmsyarif/blender-silhouette-pom/releases/tag/v0.3.1">Download 0.3.1</a></li>
+    <li><a class="main" href="https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.0">Download 0.4.0</a></li>
     <li><a href="paper.html">Paper</a></li>
-    <li><a href="https://github.com/alanmsyarif/blender-silhouette-pom">Code</a></li>
+    <li><a href="https://github.com/alanmsyarif/blender-hewn">Code</a></li>
     <li><a href="user-guide.md">User guide</a></li>
     <li><a href="development.md">Development notes</a></li>
   </ul>
@@ -118,12 +122,12 @@
 
 <figure class="teaser wrap" style="margin-top:1rem; margin-bottom:0">
   <div class="compare" id="compare">
-    <img src="img/page_hero_spom.jpg" width="1920" height="1080" alt="A granite boulder resting on a patch of river pebbles bedded in rippled sand, low sun. With Silhouette POM each pebble stands on the sand with its own shadow, sand shows between the pebbles and the edge of the patch is ragged.">
+    <img src="img/page_hero_spom.jpg" width="1920" height="1080" alt="A granite boulder resting on a patch of river pebbles bedded in rippled sand, low sun. With Hewn each pebble stands on the sand with its own shadow, sand shows between the pebbles and the edge of the patch is ragged.">
     <img class="before" id="before" src="img/page_hero_plain.jpg" width="1920" height="1080" alt="The same scene with ordinary parallax and an alpha mask. The patch is a flat cut-out: its edge slices through pebbles, there is no sand between them and its shadow is one flat shape.">
     <span class="divider"></span>
     <input type="range" id="slider" min="0" max="100" value="61" aria-label="Position of the divider between the two renders">
   </div>
-  <div class="sides"><span id="left-name">Parallax with an alpha mask</span><span>Silhouette POM</span></div>
+  <div class="sides"><span id="left-name">Parallax with an alpha mask</span><span>Hewn</span></div>
   <fieldset class="pick">
     <legend>Left of the line</legend>
     <label><input type="radio" name="left" value="plain" checked> Parallax with an alpha mask</label>
@@ -135,8 +139,30 @@
 <section class="wrap">
   <h2>Abstract</h2>
   <div class="text">
-    <p>Silhouette POM turns the PBR texture set you already have into a parallax occlusion material for EEVEE and Cycles, in one click. The mesh stays as light as it was, and the edge of a sphere stops being a smooth circle: near the rim, the material knows how the surface curves under each pixel and drops view rays that would pass over the relief.</p>
-    <p>Against true displacement on a dense mesh, outlines land within 1.4 to 2.9 pixels at the rim of spheres and cylinders, where plain parallax is off by 5.2 to 13.5. Objects standing in the relief sink into it without added geometry. The technique is not new: it goes back to curved relief mapping, and CryEngine 3 ships it under the same name. This add-on is the work of making it a Blender material that holds up next to real displacement.</p>
+    <p>Hewn turns the PBR texture set you already have into a parallax occlusion material for EEVEE and Cycles, in one click. The mesh stays as light as it was, and the edge of a sphere stops being a smooth circle: near the rim, the material knows how the surface curves under each pixel and drops view rays that would pass over the relief.</p>
+    <p>Against true displacement on a dense mesh, outlines land within 1.4 to 2.9 pixels at the rim of spheres and cylinders, where plain parallax is off by 5.2 to 13.5. Objects standing in the relief sink into it without added geometry. The technique is not new: it goes back to curved relief mapping, and CryEngine 3 ships it as Silhouette POM. This add-on is the work of making it a Blender material that holds up next to real displacement.</p>
+  </div>
+</section>
+
+<section class="wrap">
+  <h2>What it does</h2>
+  <div class="text">
+    <dl class="features">
+      <dt>Real outlines on curved meshes</dt>
+      <dd>Spheres, cylinders and organic shapes lose their smooth rim and break stone by stone. Measured against true displacement: 1.4 to 2.9 px at the rim (<a href="paper.html#intro">paper, section 1</a>).</dd>
+      <dt>Contact with objects standing in the relief</dt>
+      <dd>A box, a post or a rock placed on the floor sinks in, and the stones in front cover its base. Automatic, no added geometry, follows moved and animated objects (<a href="paper.html#contact">section 4.3</a>).</dd>
+      <dt>Self-shadows from the light you pick</dt>
+      <dd>The relief shades itself toward a chosen sun or lamp, and the shadow follows the light when it moves. Optional Relief Shadows make the cast shadow follow the stones too.</dd>
+      <dt>One click from the texture set you already have</dt>
+      <dd>Generate finds the height, normal, roughness and AO maps next to your colour image or in your node tree, handles OpenGL and DirectX normals, and keeps your image nodes.</dd>
+      <dt>Built for Blender 5, EEVEE and Cycles</dt>
+      <dd>Developed on Blender 5.3, works from 5.0. One material renders in both engines.</dd>
+      <dt>Measured, and the method is public</dt>
+      <dd>Every number on these pages comes from renders compared with a dense, truly displaced mesh under the same camera and light. The scripts are in the repository.</dd>
+      <dt>Free and open source</dt>
+      <dd>GPL, on GitHub.</dd>
+    </dl>
   </div>
 </section>
 
@@ -144,12 +170,12 @@
   <h2>Results</h2>
   <ul class="results">
     <li><a href="paper.html#intro">
-      <img src="img/thumb_outline.jpg" width="480" height="480" loading="lazy" alt="Rim close-ups of a cobblestone sphere: plain parallax keeps a smooth outline, Silhouette POM cuts it at the joints like true displacement.">
+      <img src="img/thumb_outline.jpg" width="480" height="480" loading="lazy" alt="Rim close-ups of a cobblestone sphere: plain parallax keeps a smooth outline, Hewn cuts it at the joints like true displacement.">
       <h3>Broken outline</h3>
       <p>Rim error 1.4 to 2.9 px against 5.2 to 13.5 for plain parallax.</p>
     </a></li>
     <li><a href="paper.html#polygons">
-      <img src="img/thumb_polygons.jpg" width="480" height="480" loading="lazy" alt="A cobblestone sphere with Silhouette POM on a coarse mesh above its wireframe.">
+      <img src="img/thumb_polygons.jpg" width="480" height="480" loading="lazy" alt="A cobblestone sphere with Hewn on a coarse mesh above its wireframe.">
       <h3>No extra geometry</h3>
       <p>The relief of 1,046,528 triangles on 3,968.</p>
     </a></li>
@@ -171,7 +197,7 @@
   <div class="paper">
     <a href="paper.html"><img src="img/paper_thumb.jpg" width="396" height="516" loading="lazy" alt="First page of the paper: title, author, the pebble comparison figure and the abstract."></a>
     <div>
-      <p class="title"><a href="paper.html">Silhouette POM: Parallax Relief That Breaks the Outline of Curved Meshes</a></p>
+      <p class="title"><a href="paper.html">Hewn: Parallax Relief with Real Outlines</a></p>
       <p>How the add-on works, every measurement against true displacement, the contact research and the full list of limitations. Product notes set as a paper, not peer reviewed.</p>
     </div>
   </div>
@@ -179,13 +205,12 @@
 
 <section class="wrap">
   <h2>Cite</h2>
-  <pre class="cite">@misc{syarif2026silhouettepom,
-  title        = {Silhouette POM: Parallax Relief That Breaks
-                  the Outline of Curved Meshes},
+  <pre class="cite">@misc{syarif2026hewn,
+  title        = {Hewn: Parallax Relief with Real Outlines},
   author       = {Syarif, Alan},
   year         = {2026},
-  note         = {Blender add-on, version 0.3.1},
-  howpublished = {\url{https://github.com/alanmsyarif/blender-silhouette-pom}}
+  note         = {Blender add-on, version 0.4.0},
+  howpublished = {\url{https://github.com/alanmsyarif/blender-hewn}}
 }</pre>
 </section>
 
@@ -193,7 +218,7 @@
 
 <footer>
   <div class="wrap">
-    <p>This Blender add-on is written by Alan Syarif (Amsy3D). The technique is older: silhouette parallax occlusion mapping goes back to curved relief mapping (Oliveira and Policarpo, 2005), and CryEngine 3 ships it under the same name, Silhouette POM. The add-on needs Blender 5.0 or later and is developed on Blender 5.3, on Windows; macOS and Linux have not been tested yet. Licence: GPL.</p>
+    <p>Hewn is a Blender add-on by Alan Syarif (Amsy3D). The technique is older: silhouette parallax occlusion mapping goes back to curved relief mapping (Oliveira and Policarpo, 2005), and CryEngine 3 ships it as Silhouette POM. The add-on needs Blender 5.0 or later and is developed on Blender 5.3, on Windows; macOS and Linux have not been tested yet. Licence: GPL.</p>
     <p>Teaser scene: Ganges River Pebbles, Aerial Beach 01, Dense Sand, Namaqualand Boulder 06 and Spiaggia di Mondello from <a href="https://polyhaven.com">Poly Haven</a> (CC0). Other image credits are in the paper. Set in Libertinus, SIL Open Font License.</p>
   </div>
 </footer>
@@ -215,7 +240,7 @@
   slider.addEventListener('input', e => compare.style.setProperty('--pos', e.target.value + '%'));
   const alts = {
     plain: 'The same scene with ordinary parallax and an alpha mask. The patch is a flat cut-out: its edge slices through pebbles, there is no sand between them and its shadow is one flat shape.',
-    displacement: 'The same scene with the height map as real geometry on a dense mesh. It looks the same as Silhouette POM, pebble for pebble.'
+    displacement: 'The same scene with the height map as real geometry on a dense mesh. It looks the same as Hewn, pebble for pebble.'
   };
   document.querySelectorAll('input[name=left]').forEach(radio => radio.addEventListener('change', e => {
     const before = document.getElementById('before');
