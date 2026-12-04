@@ -121,3 +121,10 @@ open every PNG, frames can come out stale, re-run), before / after renders are h
     blender -b --factory-startup --python dev/polygons.py -- --set work/ph/cobblestone_floor_04 --out work/polygons \n \
         --hdri HDRI.hdr \
         # optional: HDRI lighting (the figure uses Poly Haven autumn_field_puresky, 1k)
+
+## Paper figures
+
+`paper_figures.py` renders Figs. 2, 3, 5, 6 and 7 of `docs/paper.html` (Cycles, HDRI with its own sun, grey-card grade) and
+composes the web JPEGs; usage in its docstring. Inputs: 8K Poly Haven sets from `fetch_polyhaven.py`
+(`rustic_stone_wall_02`, `cobblestone_floor_08`, `dense_sand`), the HDRI `spiaggia_di_mondello` and the model
+`wine_barrel_01`, all CC0.

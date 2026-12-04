@@ -182,14 +182,15 @@
     <p>Hewn knows how the surface curves under each pixel. Near the rim, a view ray that would pass over the relief without touching it is dropped, and the outline follows the stones (Fig. 2, Table 1).</p>
     <p>None of this is new as a technique. Parallax mapping <a class="ref" href="#r-kaneko">[Kaneko et al. 2001]</a> and its occlusion form <a class="ref" href="#r-policarpo">[Policarpo et al. 2005</a>; <a class="ref" href="#r-tatarchuk">Tatarchuk 2006]</a> march a height field inside the face. Curved relief mapping <a class="ref" href="#r-oliveira">[Oliveira and Policarpo 2005]</a> already used the local curvature of the surface to produce silhouettes, and shell methods <a class="ref" href="#r-dachsbacher">[Dachsbacher and Tatarchuk 2007</a>; <a class="ref" href="#r-jeschke">Jeschke et al. 2007]</a> add geometry around the mesh to do so. CryEngine 3 ships it as a shader feature called Silhouette POM, short for silhouette parallax occlusion mapping, that cuts the outline of the mesh without tessellating it <a class="ref" href="#r-crytek">[Crytek n.d.]</a>; this add-on carried the same name up to version 0.3.1. In Blender, at least one paid shader claims silhouettes on non-planar meshes <a class="ref" href="#r-medicraft">[Medicraft n.d.]</a>; we have not tested it. What this add-on contributes is the work around the idea: one click from a texture set to a Blender material, both render engines, and contact with the objects that stand in the relief.</p>
   </div>
-  <figure class="narrow">
-    <img src="img/limb_plain_vs_silhouette.jpg" width="1131" height="1362" loading="lazy" alt="Three rim close-ups in three columns: plain parallax keeps a smooth outline, Hewn cuts it at the joints, true displacement looks nearly the same as Hewn.">
-    <figcaption>Rim close-ups. Left: plain parallax. Middle: Hewn. Right: the same height map as real geometry on a dense mesh, the target.</figcaption>
+  <figure>
+    <img src="img/fig_limb.jpg" srcset="img/fig_limb.jpg 1x, img/fig_limb@2x.jpg 2x" width="1592" height="704" loading="lazy" alt="The rim of a dry-stone post on a beach, three times. With plain parallax the outline is a smooth straight line. With Hewn and with true displacement the outline steps in and out with the stones, and the two look the same.">
+    <figcaption>Rim of a dry-stone post standing in sand, 0.48 m across, relief 54 mm deep. Left: plain parallax. Middle: Hewn on a mesh of 8,316 triangles. Right: the same height map as real geometry, 20,979,708 triangles, the target. Poly Haven Rustic Stone Wall 02 at 8K. Cycles, 768 samples, lit only by the CC0 HDRI Spiaggia di Mondello (sun 25° high); exposure and white balance from a grey card. 85 mm lens, focus on the rim. Hewn at 64 steps: at the default 16 the outline sits in the same place but is about 0.7 px softer.</figcaption>
   </figure>
   <table>
-    <caption>Outline error against true displacement, in pixels. Blender 5.3, EEVEE, 16 steps. Close-ups on three photo textures, measured with an earlier version of the maps.</caption>
+    <caption>Outline error against true displacement, in pixels. First row: Fig. 2, Cycles, 64 steps, measured on the render at twice the size shown. Other rows: EEVEE, 16 steps, close-ups on three photo textures with an earlier version of the maps.</caption>
     <thead><tr><th scope="col">View</th><th scope="col">Hewn</th><th scope="col">Plain parallax</th></tr></thead>
     <tbody>
+      <tr><th scope="row">Rim of the stone post (Fig. 2)</th><td class="ours">2.9</td><td>43.0</td></tr>
       <tr><th scope="row">Rim close-ups, sphere and cylinder</th><td class="ours">1.4 to 2.9</td><td>5.2 to 13.5</td></tr>
       <tr><th scope="row">Whole sphere, test pattern, seen at 0° to 80°</th><td class="ours">0.6 to 0.9</td><td>4.5 to 5.7</td></tr>
     </tbody>
@@ -218,8 +219,8 @@
     <p><span class="runin">It turns banding into fine noise.</span> Each pixel starts its ray at a slightly different depth. Over a few render samples the steps of the march disappear.</p>
   </div>
   <figure>
-    <img src="img/eevee_vs_cycles.jpg" width="1428" height="866" loading="lazy" alt="The same generated material rendered in EEVEE and in Cycles. The two look alike.">
-    <figcaption>One material, both engines. Against true displacement, the errors measured in EEVEE and in Cycles are the same within noise.</figcaption>
+    <img src="img/fig_engines.jpg" srcset="img/fig_engines.jpg 1x, img/fig_engines@2x.jpg 2x" width="1592" height="528" loading="lazy" alt="The whole stone post on the beach three times: Hewn in EEVEE, Hewn in Cycles, true displacement in Cycles. The outlines match; EEVEE is a little more contrasty.">
+    <figcaption>One material, both engines. Left: Hewn in EEVEE, 64 samples. Middle: Hewn in Cycles. Right: true displacement in Cycles, the target. Same post and light as Fig. 2, 70 mm lens, Hewn at 64 steps. The outline of both Hewn renders gives the same mask, 0.40 px from the target. EEVEE comes out a little more contrasty and saturated, an engine difference. At the bottom left of the foot Hewn shows a small dark notch: the cut outline shows the sand inside the hollow mesh, which no contact covers.</figcaption>
   </figure>
 </section>
 
@@ -244,21 +245,21 @@
     </tbody>
   </table>
 
-  <h3 id="polygons">The relief of a million triangles on four thousand</h3>
+  <h3 id="polygons">The relief of twenty million triangles on eight thousand</h3>
   <div class="col">
     <p>Displacement needs geometry to push around. On the mesh you would actually keep in a scene, it has almost nothing to work with. Hewn puts the relief in the material, so the mesh stays as it is (Fig. 5, Table 3).</p>
   </div>
   <figure>
-    <img src="img/polygons_cobble.jpg" width="1800" height="1199" loading="lazy" alt="Three spheres with the same cobblestone texture set, each above a wireframe of its mesh. Hewn on a coarse mesh and true displacement on a mesh so dense its wireframe is solid white both show deep joints and a notched outline. True displacement on the coarse mesh looks flat and smooth.">
-    <figcaption>Above, the render. Below, the mesh that produced it, edges drawn one pixel wide.</figcaption>
+    <img src="img/fig_polygons.jpg" srcset="img/fig_polygons.jpg 1x, img/fig_polygons@2x.jpg 2x" width="1592" height="1060" loading="lazy" alt="The stone post three times, above the same renders with the mesh edges drawn in orange. Hewn on a coarse mesh and true displacement on a dense mesh both show deep joints and a notched outline. True displacement on the coarse mesh looks soft and shallow.">
+    <figcaption>Above, the render. Below, the same render with the mesh edges drawn in orange; the dense mesh is shown shaded only, its edges would fill every pixel. Same post, light and camera as Fig. 3, Cycles, Hewn at 64 steps.</figcaption>
   </figure>
   <table>
-    <caption>Same height map, same depth of about 3 cm on a sphere about 1 m across. EEVEE in Blender 5.3, lit by an HDRI.</caption>
+    <caption>Same height map, relief 54 mm deep on a post 0.48 m across (Fig. 5). Cycles in Blender 5.3.</caption>
     <thead><tr><th scope="col">Column</th><th scope="col">Relief made by</th><th scope="col">Triangles</th></tr></thead>
     <tbody>
-      <tr><th scope="row">Left</th><td class="ours">Hewn</td><td class="ours">3,968</td></tr>
-      <tr><th scope="row">Middle</th><td>Displacement, same mesh</td><td>3,968</td></tr>
-      <tr><th scope="row">Right</th><td>Displacement, dense mesh</td><td>1,046,528</td></tr>
+      <tr><th scope="row">Left</th><td class="ours">Hewn</td><td class="ours">8,316</td></tr>
+      <tr><th scope="row">Middle</th><td>Displacement, same mesh</td><td>8,316</td></tr>
+      <tr><th scope="row">Right</th><td>Displacement, dense mesh</td><td>20,979,708</td></tr>
     </tbody>
   </table>
 
@@ -269,14 +270,15 @@
     <p>It adds no geometry, bakes in 0.1 to 2 seconds depending on how dense the object is, and follows objects that are added, moved, scaled, deleted or animated. The outline at the base stays smooth in close-ups. A Hewn rock on a Hewn floor meets the floor with its own relief, not its flat mesh, so no gap opens under it (Fig. 6, Table 4).</p>
   </div>
   <figure>
-    <img src="img/page_contact_base.jpg" width="2416" height="400" loading="lazy" alt="The base of a pale cylinder standing on cobblestones, three times. With parallax only the cylinder ends on a straight line above the stones. With Contact and with true displacement the base sits lower, down among the stones, and the two look the same.">
-    <figcaption>Base of the cylinder at twice full size. Left: parallax only. Middle: Contact. Right: true displacement on a dense mesh, the target.</figcaption>
+    <img src="img/fig_contact.jpg" srcset="img/fig_contact.jpg 1x, img/fig_contact@2x.jpg 2x" width="1508" height="250" loading="lazy" alt="The foot of a wooden barrel standing on cobblestones, three times. With parallax only the barrel ends on a straight line above the stones. With Contact and with true displacement it sits lower, down among the stones. With Contact a thin band of the sunk rim is lit orange where true displacement keeps it dark.">
+    <figcaption>Foot of a scanned barrel (Poly Haven Wine Barrel 01) standing on cobblestones (Cobblestone Floor 08, relief 60 mm). Left: parallax only. Middle: Contact. Right: true displacement on a 0.8 mm grid, the target. Cycles, 768 samples, lit only by the CC0 HDRI Spiaggia di Mondello (sun 25° high); exposure and white balance from a grey card. A known flaw shows in the middle: the part of the barrel that sinks into the floor is lit by the sun, an orange band along the lower rim on the right, where true displacement keeps it in shadow. The floor turns transparent where the object comes first, and sunlight gets through it too; a fix is planned for version 0.4.1.</figcaption>
   </figure>
   <table>
-    <caption>Cylinder standing on a cobblestone floor, relief 51 mm deep, seen at 70°, against true displacement. EEVEE, Blender 5.3. Frame time: 1280 by 720, 64 samples. Measured with version 0.2.1.</caption>
+    <caption>Against true displacement. First row: the barrel of Fig. 6, Cycles, measured at twice the size shown: for each image column, the distance between the lowest visible pixel of the barrel and that of the target, averaged. Second row: a cylinder on another cobblestone floor, EEVEE, measured with version 0.2.1 as pixels that differ per pixel of outline. Frame time: EEVEE, 1280 by 720, 64 samples, version 0.2.1.</caption>
     <thead><tr><th scope="col">Measure</th><th scope="col">Contact</th><th scope="col">Parallax only</th></tr></thead>
     <tbody>
-      <tr><th scope="row">Outline error at the base, pixels</th><td class="ours">0.07</td><td>7.82</td></tr>
+      <tr><th scope="row">Base line of the barrel, mean offset in pixels</th><td class="ours">1.6</td><td>8.9</td></tr>
+      <tr><th scope="row">Outline error at the base of a cylinder, pixels</th><td class="ours">0.07</td><td>7.82</td></tr>
       <tr><th scope="row">Triangles added</th><td class="ours">0</td><td>0</td></tr>
       <tr><th scope="row">EEVEE frame time over parallax only</th><td class="ours">+16%</td><td>&ndash;</td></tr>
     </tbody>
@@ -289,11 +291,11 @@
   <div class="col">
     <p>The side of a stone a few centimetres deep covers one to three pixels of the photo. Parallax and true displacement both smear those pixels down the whole side.</p>
     <p>Wall Fix gives steep sides the grain of the surface above them and keeps their own tone, so dark joints stay dark (Fig. 7). It costs three more texture reads and has its own strength input, down to off.</p>
-    <p>This part is still being worked on. The figure uses a photo texture, where it works best. On scanned texture sets with deep relief, rounded stone tops also count as steep, so Wall Fix changes them too, and sides can come out paler and smoother than the tops. On some rough stone walls it still leaves streaks and pale patches.</p>
+    <p>This part is still being worked on, and Fig. 7 shows where it stands on a scanned texture set. The sides of the stones lose their streaks but carry soft brown smears instead, and at 3 cm Wall Fix off is closer to true displacement than Wall Fix on. True displacement stretches the sides too, as streaks: the scan holds no detail there. On some rough stone walls Wall Fix also leaves pale patches.</p>
   </div>
-  <figure class="half">
-    <img src="img/wallfix_cobble_userframing.jpg" width="1284" height="724" loading="lazy" alt="Close-up of one cobblestone at two depths. On the left the sides of the stone show vertical streaks. On the right the sides carry stone grain.">
-    <figcaption>Wall Fix off on the left, on on the right. Depth 3 cm above, 6 cm below.</figcaption>
+  <figure>
+    <img src="img/fig_wallfix.jpg" srcset="img/fig_wallfix.jpg 1x, img/fig_wallfix@2x.jpg 2x" width="1592" height="1364" loading="lazy" alt="Cobblestones seen low, six times. Columns: Wall Fix off, Wall Fix on, true displacement. Rows: relief 3 cm and 6 cm. With Wall Fix off the stone sides show vertical streaks; with it on they carry soft brown smears; true displacement shows streaks too.">
+    <figcaption>Wall Fix off, on, and true displacement (left to right), relief 3 cm above and 6 cm below. Poly Haven Cobblestone Floor 08 at 8K, 2 m square, default 16 steps. Cycles, 768 samples, lit only by the CC0 HDRI Spiaggia di Mondello (sun 25° high); exposure and white balance from a grey card. 85 mm lens. The stone tops of true displacement are about 11% brighter: Hewn multiplies its ambient occlusion map into the colour, the target gets occlusion from its geometry.</figcaption>
   </figure>
 </section>
 
@@ -400,6 +402,7 @@
   <ul class="items">
     <li>The relief is carved below the mesh. It can cut into the outline, never extend past it, so the object looks slightly smaller.</li>
     <li>Parallax writes no depth. Contact covers objects standing in the relief. The shadow cast by the part of an object above the floor still lands on the flat surface, not on the stones.</li>
+    <li>With Contact, the part of an object sunk in the floor is lit by the sun where it should be in shadow (Fig. 6). A fix is planned for version 0.4.1.</li>
     <li>Contact works for one floor per material: two floors sharing a material need their own copies. Objects far apart on one floor share one contact map, so their outlines get coarser. Where a Hewn rock meets a Hewn floor, the outline is less exact at very grazing views.</li>
     <li>Only bulging surfaces break the outline. Where the surface is hollow or saddle-shaped, it behaves like ordinary parallax.</li>
     <li>Sharp edges between flat faces, such as the edges of a cube, stay straight.</li>

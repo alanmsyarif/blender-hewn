@@ -2,9 +2,9 @@
 
 **Parallax relief with real outlines.** A Blender 5 add-on that turns the PBR texture set you already have into relief without extra geometry: the stones look deep, the outline of a sphere breaks stone by stone, and objects standing on the floor sink in between the stones. It is parallax occlusion mapping (POM), with the outline and the contact fixed.
 
-![Top row: the left edge of a cobblestone sphere. Plain parallax keeps a smooth round outline, Hewn breaks it stone by stone, true displacement on a dense mesh for reference. Bottom row: the base of a box pushed into river pebbles. Without contact it meets the pebbles on a straight line; with Hewn's Contact the pebbles in front cover its base, as with true displacement.](docs/img/readme_hero.jpg)
+![Top row: the rim of a dry-stone post on a beach. Plain parallax keeps a smooth straight outline, Hewn breaks it stone by stone, true displacement on a dense mesh for reference. Bottom row: the foot of a wooden barrel on cobblestones. With Contact off it ends on a straight line above the stones; with Contact on it sinks in among them, as with true displacement.](docs/img/readme_hero.jpg)
 
-<sub>EEVEE, Blender 5.3. Top: Poly Haven `cobblestone_floor_04` on a UV sphere, 5 cm relief, 32 steps. Bottom: Poly Haven `ganges_river_pebbles`, 10 cm relief, 16 steps, Contact with the default Object Map. Right column: the same material on a dense mesh truly displaced by the same height map. Bottom left is Hewn with Contact off: there it meets the object like any parallax shader, on the flat mesh.</sub>
+<sub>Cycles, Blender 5.3, 768 samples, lit by the CC0 HDRI Spiaggia di Mondello. Top: Poly Haven `rustic_stone_wall_02` at 8K on a post 0.48 m across, 54 mm relief, 64 steps; true displacement takes 20,979,708 triangles, Hewn 8,316. Bottom: Poly Haven `wine_barrel_01` on `cobblestone_floor_08`, 60 mm relief. Right column: the same height map as real geometry. With Contact on, the sunk part of the barrel's rim is lit by the sun where true displacement keeps it in shadow: a known flaw, fix planned for 0.4.1.</sub>
 
 **[Download v0.4.0](https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.0)** · [User guide](docs/user-guide.md) · [How it works and how it is measured](docs/development.md)
 
@@ -34,24 +34,25 @@ A 4K set takes about 17 s on the test machine (RTX 5050), then the shader compil
 2. In the Hewn tab, under **Contact (auto: objects in the relief)**: Contact bakes the objects' part inside the relief into a small Object Map (no geometry, follows animation). Optional: **Settle objects** drops each object until it rests on the relief.
 3. Click **Contact**. With **Auto update** on (default) you can skip the clicks: any mesh that renders and reaches into the relief of a Hewn floor gets contact (Object Map) by itself, and the contact follows when you move, scale or animate the objects. **Remove** takes the selected objects out, or everything if only the floor is selected; removed objects stay out until you select them and click **Contact**. While a contact exists the floor's material has transparent shadows on. Upgrading changes existing scenes: objects already resting in the relief start sinking in.
 
-![Animation, three frames of the same close-up: a box pushed into river pebbles with Contact off (it meets the floor on a straight line), Contact on with the Object Map (pebbles cover its base), and true displacement for reference.](docs/img/readme_contact.gif)
+![Animation, three frames of the same close-up: the foot of a barrel on cobblestones with Contact off (it meets the floor on a straight line), Contact on (it sinks in among the stones), and true displacement for reference.](docs/img/readme_contact.gif)
 
 Every option and node input: [user guide](docs/user-guide.md).
 
 ## Why not plain parallax, or Displacement?
 
-Plain parallax draws relief inside the mesh but keeps the mesh's outline, and an object standing on it meets the flat mesh. True displacement gets both right but needs a dense mesh. Measured against true displacement, same camera and light (EEVEE, Blender 5.3):
+Plain parallax draws relief inside the mesh but keeps the mesh's outline, and an object standing on it meets the flat mesh. True displacement gets both right but needs a dense mesh. Measured against true displacement, same camera and light (first two rows: the hero image above, Cycles, Blender 5.3; the rest: EEVEE):
 
 | | Plain parallax | Hewn | Displaced mesh |
 |---|---|---|---|
-| Sphere outline error, px | 37 | 2.6 | reference |
-| Contact outline error, px | 48 | 0.3 | reference |
+| Post outline error, px | 43.0 | 2.9 | reference |
+| Barrel base line, mean offset, px | 8.9 | 1.6 | reference |
+| Triangles, stone post | 8,316 | 8,316 | 20,979,708 |
 | Triangles, pebble patch | 2 | 2 | 1,685,268 |
 | Triangles, cobble sphere | 3,968 | 3,968 | 1,046,528 |
 
 All three start from the same height map. Plain parallax is a shader: each pixel follows the view ray into the height map and shows where it hits, on an unchanged mesh. Hewn is the same shader with the ray bending along the surface, so near the outline rays that pass under the relief miss and the pixel turns transparent; Contact does the same for objects resting on it. Displacement moves the vertices of a dense mesh: real geometry, right in every case, at a million triangles. Row by row, including render time: [user guide](docs/user-guide.md#plain-parallax-hewn-and-real-displacement).
 
-The Object Map adds no triangles and about 16 % to the EEVEE frame time over Hewn alone. The first two rows are the hero image above. Error in px = pixels that differ from true displacement per pixel of its outline, about the mean offset of the outline. "Plain parallax" is this add-on's own shader with the curvature term removed (sphere) or with Contact off (box): standard parallax occlusion mapping, not another product. Triangle counts: [pebble patch](docs/img/gravel_polygons.jpg), [cobble sphere](docs/img/polygons_cobble.jpg). Sources: [For developers](#for-developers).
+The Object Map adds no triangles and about 16 % to the EEVEE frame time over Hewn alone. Outline error in px = pixels that differ from true displacement per pixel of its outline, about the mean offset of the outline. Base line = for each image column, the distance between the lowest visible pixel of the barrel and that of the target, averaged. Both measured on renders at twice the size of the hero image. "Plain parallax" is this add-on's own shader with the curvature term removed (post) or with Contact off (barrel): standard parallax occlusion mapping, not another product. Triangle counts: [stone post](docs/img/fig_polygons.jpg), [pebble patch](docs/img/gravel_polygons.jpg), [cobble sphere](docs/img/polygons_cobble.jpg). Sources: [For developers](#for-developers).
 
 ## Features
 
@@ -120,8 +121,8 @@ More messages: [user guide, section 9](docs/user-guide.md#9-messages).
 
 **Sources of the numbers above** (logs under the git-ignored `work/`, scripts in the repo):
 
-- Outline at a sphere's edge, 37 vs 2.6 px: `tests/pom_harness.py --shapes sphere --views limb --flat --quality HIGH --depth 0.05 --res 1280x720` on `cobblestone_floor_04` 4K (cylinder edge: 33 vs 0.9 px).
-- Box base, 48 vs 0.3 px: `dev/contact_test.py --scenes gravel --methods map --world 0.5 --res 1600x900` (Depth 101.5 mm, 16 steps).
+- Post outline, 43.0 vs 2.9 px, barrel base line, 8.9 vs 1.6 px, and the stone post's 8,316 vs 20,979,708 triangles: `dev/paper_figures.py --fig 2` and `--fig 6` (Cycles, 768 samples, 8K Poly Haven sets, measured on the full-size frames: post 1056 x 1408, barrel 1600 x 960). The same script renders the paper's Figs. 2, 3, 5, 6 and 7.
+- Earlier, EEVEE: outline at a sphere's edge, 37 vs 2.6 px: `tests/pom_harness.py --shapes sphere --views limb --flat --quality HIGH --depth 0.05 --res 1280x720` on `cobblestone_floor_04` 4K (cylinder edge: 33 vs 0.9 px). Box base, 48 vs 0.3 px: `dev/contact_test.py --scenes gravel --methods map --world 0.5 --res 1600x900` (Depth 101.5 mm, 16 steps).
 - Pebble patch, 2 vs 1,685,268 triangles: `dev/scene_gravel.py`.
 - Cobble sphere, 3,968 vs 1,046,528 triangles: `dev/polygons.py`.
 - Object Map frame time, +16 % in EEVEE: `dev/contact_test.py --scenes flat --views v70 --samples 64 --perf` (cylinder and sphere on `cobblestone_floor_04`, 1280 x 720, best of 3 after a warm-up): 0.506 s without contact, 0.586 s with the map. The Cycles cost is not settled: three runs gave +15 % to +105 %, with the time without contact itself varying from 5.1 to 9.3 s.
