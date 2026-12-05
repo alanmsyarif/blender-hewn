@@ -152,22 +152,22 @@ def _png(img):
 
 
 def new_image(name, np_img, is_float):
-    """Creates (or updates) a Non-Color image from a C,H,W or H,W array in [0,1], packed in the
+    """Creates (or updates in-place) a Non-Color image from a C,H,W or H,W array in [0,1], packed in the
     .blend as a PNG (16 bit if 'is_float' : 6x smaller than the float EXR Blender would pack)."""
     img = np.moveaxis(np_img[None] if np_img.ndim == 2 else np_img[:4], 0, -1)
     dtype = np.uint16 if is_float else np.uint8
     data = _png((np.clip(img, 0, 1) * np.iinfo(dtype).max + 0.5).astype(dtype))
-    bl_img = bpy.data.images.new(name, 1, 1)
+    bl_img = bpy.data.images.get(name)
+    if bl_img is None or bl_img.library is not None:
+        bl_img = bpy.data.images.new(name, 1, 1)
+    # Update the existing Image datablock in-place instead of user_remap + images.remove: removing an Image
+    # frees ima->tiles while EEVEE's cached GPUMaterial may still reference it, crashing image_acquire_ibuf.
     bl_img.pack(data=data, data_len=len(data))
     bl_img.filepath_raw = f'//{bpy.path.clean_name(name)}.png'  # where File > External Data > Unpack would write it
     bl_img.source = 'FILE'
     bl_img.colorspace_settings.name = 'Non-Color'
-    old = bpy.data.images.get(name)
-    if old is not None and old != bl_img:
-        # Re-run : replace the previous image everywhere
-        old.user_remap(bl_img)
-        bpy.data.images.remove(old)
-        bl_img.name = name
+    bl_img.buffers_free()
+    bl_img.update_tag()
     return bl_img
 
 

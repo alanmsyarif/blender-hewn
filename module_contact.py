@@ -1914,8 +1914,14 @@ def remove(floor, objects=()):
     if material is not None:
         pom = module_pom.find_node(material.node_tree)
         module_pom.set_objects(pom.node_tree, None)
+        for mat in bpy.data.materials:
+            if mat.node_tree is not None and any(
+                n.bl_idname == 'ShaderNodeGroup' and n.node_tree == pom.node_tree for n in mat.node_tree.nodes
+            ):
+                mat.node_tree.update_tag()
+                mat.update_tag()
         image = bpy.data.images.get(f'{material.name}_pom_objects')
-        if image is not None:
+        if image is not None and image.users == 0:
             bpy.data.images.remove(image)
         material.use_transparent_shadow = bool(pom.get('spom_relief_shadows', False))
     return None
