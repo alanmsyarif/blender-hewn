@@ -94,7 +94,7 @@ flowchart LR
 | Mesh bake, images, node group, wiring | `module_pom.py` | `generate(obj, material, color_node, maps, depth, quality, tile, light, relief_shadows)` |
 | UI | `__init__.py` | operator `spom.generate`, properties `scene.spom` |
 
-The add-on has no dependency beyond what Blender ships. The zip is 0.041 MB.
+The add-on has no dependency beyond what Blender ships. The zip is 0.082 MB.
 
 ## Maps
 
@@ -153,6 +153,8 @@ On a flat surface (q = 0) this is ordinary parallax occlusion mapping. On a conv
 - **Loop** : a Repeat zone, so `Steps` is a live group input and all qualities share one compiled shader. It compiles to a real `for` loop with one count for the whole pixel and no early exit, so every step costs a height fetch even after the hit (37–72 % of march fetches come after the first hit at grazing views).
 - **Step count, EEVEE** : with `Step Texels` > 0 each pixel takes `n = clamp(texels crossed by the ray / Step Texels, Steps, Max Steps)` steps (presets 32 / 16 / 8 texels, `Max Steps` 128), and the height is sampled Closest in this march. A ray skimming the surface at 82° crosses hundreds of texels and gets many steps; one at 45° gets `Steps`. A fixed count wastes steps on the second and starves the first. Most of the gain on grazing planes comes from the Closest sampling: with Linear the per-pixel march only matches the fixed-Steps curve. `Step Texels` 0 gives the fixed count (render identical to before).
 - **Step count, Cycles** : Cycles runs a Repeat zone whose count varies per pixel 0 times (seen on 5.0.1 and 5.3.0, not documented). The group uses this as an engine switch: a detector zone with a non-constant count tells EEVEE from Cycles, and Cycles marches the constant `min(Steps, 64)` (32 below Blender 5.3) (the object-map test `min(Steps, 32)`). Larger counts overflow Cycles' SVM stack ("out of SVM stack space", console only, the material renders without its shader).
+- **Object-map march (EEVEE vs Cycles)** : `_object_march` splits into two Repeat zones. Zone 1 (`SPOM Objects March`) runs constant `min(Steps, 32)` in Cycles (0 in EEVEE when `Step Texels > 0`). Zone 2 (`SPOM Objects Per Pixel March`) is skipped in Cycles (zero SVM nodes added) and box-culled in EEVEE (`ray_in_box` against `[0, 1]^2`), stepping solid contact objects at `clamp(0.5 × obj_len, Steps, Max Steps)` (at least 0.5 step per object-map texel, catching 8 mm planks and 12 mm poles at 82°) and carved SPOM-on-SPOM relief objects at `Steps` (so the floor does not over-detect 1 mm grazing overhangs that the object's own POM carves).
+- **Hit Position output** : `Hewn` exposes `Position − view × (s × t_max)`, the marched world hit point on the carved relief surface, used automatically by loose-floor Contact Blend on SPOM-on-SPOM objects.
 - **Refinement** : `Refine Steps` secant (regula falsi) samples between the last sample above and the first below the height field. This removes stair-stepping far more cheaply than more linear steps.
 - **Dither** : a per-pixel random start offset. Render sample accumulation turns step banding into fine noise.
 - **Clip** : in Clip mode, rays whose displaced mesh UV leaves the unit square (minus `Clip Margin`) are discarded, which cuts the silhouette at the borders of open meshes. `Tile` disables this for seamless textures.
@@ -378,7 +380,7 @@ Scripts under `dev/` are documented in `dev/README.md`.
 
 ## Research: what a real contact looks like
 
-Before blending the floor's material onto objects that stand in it (planned for after 0.3.1), we measured what real contacts look like, so the blend copies something real instead of a guess. The study was done in December 2026; the add-on does not have the blend yet.
+Before blending the floor's material onto objects that stand in it, we measured what real contacts look like, so the blend copies something real instead of a guess. The study was done in December 2026 and now drives the opt-in **Blend (loose floor)** implementation below.
 
 **Sources.**
 - Two Poly Haven ground scans where rocks and gravel were captured together, **Rocks Ground 05** and **Rocks Ground 06** (Rob Tuytel, CC0). Both are 3 × 3 m, with delit albedo and 16-bit height; read at 4K, 0.73 mm per pixel.
@@ -425,14 +427,36 @@ Before blending the floor's material onto objects that stand in it (planned for 
 - No CC0 albedo scan of paving contacts.
 - The classifier's seeds came from the height map, so some dusty rock in Rocks Ground 06 counts as floor.
 
+### Contact fixes and loose-floor Contact Blend (implemented)
+
+**Object Map Contact pipeline hardening (`module_contact.py`, `module_pom.py`, `__init__.py`):**
+- Mirrored objects (`det < 0`) flip triangle winding while preserving `M^{-T}` outward normals; closed inverted-normal cross-sections auto-orient positive interior winding; open rows suppress scanline leaks and single-sided vertical sheets stamp as thin ridges (`_stamp_vertical_sheets`).
+- Flattened cube/slab floors filter out non-contact side/opposite faces (`_filter_near`); singular Newton Jacobians are guarded; UV seams under contact fall back to exact 3D `_bake_by_raycast` (unculled `full_bvh` for `+n` inside parity, relief `bvh` for `-n` depth crossings).
+- Per-axis `_world_per_uv_xy` keeps object-map texels square in world units on rectangular floors; linked `Mapping.Scale` (`Value` / `CombineXYZ`) is evaluated; equal-sized Hewn meshes arbitrate by sorted 3D AABB extents and manual contacts are preserved on F12 (`spom_manual_contacts`).
+- Glancing single-crossing hits (`~inside & isinf(second)`) on shallow objects clamp to the slab's deepest point so shallow meshes cannot grow full-depth stalactites.
+- `_refresh_viewport` tags the node tree, material, object-map image and floor object for live 3D Viewport parity.
+
+**Contact Material Blending (`apply_blend`, `remove_blend`, `_floor_projection`, `_build_blend_group`):**
+- Off by default (paving/cobbles keep a crisp seam); opt-in per floor (`Blend (loose floor)` + `Height`, `Coverage`, `Slope`).
+- Uses the exact same geometric contract as Object Map Contact: $h_{\text{above}} = d_{\text{mesh}} + (1 - h_{\text{floor}}(u, v)) \times \text{Depth}_{\text{floor}}$, with exact plane projection on flat floors and signed normal distance over a local quadratic surface fit on curved floors.
+- Splices `Hewn Contact Blend` directly before the contact object's `Principled BSDF`, reusing the group socket interface on rebuild so upstream `Hewn`/texture links are never dropped. Wires `Hewn.Hit Position` automatically on SPOM contact objects (`Geometry.Position` on plain meshes), gates per instance via `Object` attribute `spom_contact_blend` (shared-material twins stay untouched), gates upward slopes by `dot(N_shaded, N_floor)` (vertical walls and overhangs get `0`), and replaces Base Color, Roughness, Specular and world-space spherical-cap grain Normal coherently with sharp bimodal 3D Voronoi F1 coarse gravel (auto-sized from floor height autocorrelation) + fine base grit.
+
+**External-oracle verification (RTX 4060 Laptop, Blender 5.3 EEVEE & Cycles, Blender 5.0.1 Cycles):**
+- Analytical SPOM-on-SPOM seam height (`Hit Position` vs broken `Geometry.Position`): **0.004 mm MAE** (`max 0.009 mm`) vs **31.925 mm** across all three engine/version cells.
+- Curved sphere floor ($R = 0.8\text{ m}$): **0.326 mm MAE** (`max 0.835 mm`) vs **14.666 mm** flat-plane approximation.
+- Conservation & isolation (EEVEE 5.3): shared-material twin at $h_{\text{above}} = 0$ (`mask_max = 0.0`, `max_diff = 0.000000`), vertical wall & overhang shedding (`0.000000`), save → reopen in `--factory-startup` without add-on (`max_diff = 0.000000`), `Remove` restoration vs POM-only (`max_diff = 0.000000`). Cycles 5.3 and 5.0.1 match within MC noise (`<= 9e-5` mean diff) with **zero** `--debug-cycles` SVM warnings; EEVEE `--debug-gpu` reports **zero** shader errors.
+- Empirical scan-transect & bimodality on 22° limestone outcrop in `ganges_river_pebbles`: `26.2%` coverage in 0–3 mm, `0.0%` above 10 mm, `1.33%` intermediate mask `(0.2..0.8)` (`0.82%` on SPOM-on-SPOM rock).
+- Live GUI 3D Viewport Rendered vs F12 parity (Blender 5.3 EEVEE): `mean_diff = 0.00010`, `p95_diff = 0.00000`.
+- EEVEE `--perf` (`1280×720`, 32 samples, `cobblestone_floor_08`): POM-only `0.253 s`, transparent shadows `0.274 s`, box-culled adaptive object map `0.323 s` (`+1.5 ms/sample`) with contact mask **IoU 0.9995 / 0.03 px** vs dense displaced ground truth (`pole v82` IoU **0.9978 / 0.04 px**, 8 mm plank grazing IoU **0.9988 / 0.13 px**, `spom c80` black delta `+71 px <= 150`).
+
 ## Open work
 
 - **Patch mask.** `Floor Cut` is in the add-on, the mask that shapes a patch is not : the pebble scene lowers the height outside a mask in its own script.
 - **Relief shadows in EEVEE** : pale fringe past the terminator on curved meshes. Cost at 64 steps not measured. Tried on one scanned set only (cobble).
 - **Wall fix.** Not clean on scanned sets (see [Wall fix](#wall-fix)). On photo heights : faint smear on some lower cobble walls, dark specks in narrow crevices, whitish glossy patches on stone wall. Ideas not tried yet : clamp the detail ratio to about 0.5–1.5 or take its square root, cap the fold length on small stones.
-- **Performance.** Viewport cost not measured. Not built : cone stepping (simulated, no gain at 82°, 31–33 s precompute per 4K map), an early exit (the Repeat zone has none).
+- **Performance.** Interactive 1-sample viewport FPS not measured (live EEVEE viewport vs F12 parity is verified). Not built : cone stepping (simulated, no gain at 82°, 31–33 s precompute per 4K map), an early exit (the Repeat zone has none).
 - **Figures.** `dev/compare.py` only renders the wall-fix comparison. The photo figures are not reproducible from the repo and should be redone on scanned sets : limb close-ups, reference shader (its panel is a Blender 4.4 render), quality presets, EEVEE against Cycles, Wall Fix.
-- Not tested : normal-only sets at 4K, the viewport, macOS and Linux.
+- Not tested : normal-only sets at 4K, macOS and Linux.
 - Mapping rotation, UV island border clipping, sharp-edge silhouettes.
 
 ## Credits

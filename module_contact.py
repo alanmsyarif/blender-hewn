@@ -34,10 +34,15 @@ def pom_material(floor):
     return None
 
 
+def _alive_key(owner, key):
+    """Objects in the custom dict property 'key' of 'owner' still in a scene."""
+    return [o for o in owner.get(key, {}).values() if o is not None and o.users_scene]
+
+
 def _alive(owner):
     """Objects in the 'spom_contacts' property of 'owner' still in a scene (a deleted object lives on while this
     property points at it)."""
-    return [o for o in owner.get('spom_contacts', {}).values() if o is not None and o.users_scene]
+    return _alive_key(owner, 'spom_contacts')
 
 
 def contacts(floor):
@@ -175,13 +180,17 @@ def _object_mesh(objects, depsgraph=None, relief=False):
             co = np.empty(len(mesh.vertices) * 3, np.float32)
             mesh.vertices.foreach_get('co', co)
             matrix = np.array(evaluated.matrix_world)
+            det_m = float(np.linalg.det(matrix[:3, :3]))
             co = co.reshape(-1, 3) @ matrix[:3, :3].T + matrix[:3, 3]
             mesh.calc_loop_triangles()
             tri = np.empty(len(mesh.loop_triangles) * 3, np.int32)
             mesh.loop_triangles.foreach_get('vertices', tri)
+            tri = tri.reshape(-1, 3)
+            if det_m < 0:  # mirrored object scale: restore outward triangle winding
+                tri = tri[:, [0, 2, 1]]
             own = _object_relief(obj) if relief else None
             if relief:
-                n_tri = len(tri) // 3
+                n_tri = len(tri)
                 uv, nrm, r = np.zeros((n_tri, 3, 2)), np.zeros((n_tri, 3, 3)), np.full(n_tri, -1)
                 if own is not None and mesh.uv_layers:
                     tri_loops, _, _, loop_uv, loop_n = module_pom._mesh_arrays(mesh)
@@ -190,7 +199,10 @@ def _object_mesh(objects, depsgraph=None, relief=False):
                     mat_index = np.empty(len(mesh.polygons), np.int32)
                     mesh.polygons.foreach_get('material_index', mat_index)
                     slots = [i for i, slot in enumerate(obj.material_slots) if slot.material == own.material]
-                    uv, nrm = loop_uv[tri_loops].astype(np.float64), loop_n[tri_loops] @ np.linalg.inv(matrix[:3, :3])
+                    uv = loop_uv[tri_loops].astype(np.float64)
+                    nrm = loop_n[tri_loops] @ np.linalg.inv(matrix[:3, :3])
+                    if det_m < 0:  # keep corners aligned with flipped tri (M^-T already keeps normals outward)
+                        uv, nrm = uv[:, [0, 2, 1]], nrm[:, [0, 2, 1]]
                     nrm /= np.maximum(np.linalg.norm(nrm, axis=2, keepdims=True), 1e-12)
                     r = np.where(np.isin(mat_index[poly], slots), len(reliefs), -1)
                     reliefs.append(own)
@@ -200,7 +212,7 @@ def _object_mesh(objects, depsgraph=None, relief=False):
         finally:
             evaluated.to_mesh_clear()
         verts.append(co)
-        tris.append(tri.reshape(-1, 3) + count)
+        tris.append(tri + count)
         count += len(co)
     owner = np.repeat(np.arange(len(tris)), [len(t) for t in tris])
     verts, tris = np.concatenate(verts), np.concatenate(tris)
@@ -223,10 +235,30 @@ def _mapping(pom):
     return source.node if source is not None and source.node.bl_idname == 'ShaderNodeMapping' else None
 
 
+def _socket_float(socket):
+    """Evaluates a float socket, following a linked Value node if present."""
+    src = module_pom.upstream(socket)
+    if src is not None and src.node.bl_idname == 'ShaderNodeValue':
+        return float(src.default_value)
+    return float(socket.default_value)
+
+
+def _socket_vec3(socket):
+    """Evaluates a Vector socket, following linked Value or CombineXYZ nodes if present."""
+    src = module_pom.upstream(socket)
+    if src is not None:
+        if src.node.bl_idname == 'ShaderNodeValue':
+            v = float(src.default_value)
+            return (v, v, v)
+        if src.node.bl_idname == 'ShaderNodeCombineXYZ':
+            return tuple(_socket_float(src.node.inputs[k]) for k in ('X', 'Y', 'Z'))
+    return tuple(socket.default_value)
+
+
 def _mapping_values(node):
     if node is None:
         return (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (1.0, 1.0, 1.0)
-    return tuple(tuple(node.inputs[k].default_value) for k in ('Location', 'Rotation', 'Scale'))
+    return tuple(_socket_vec3(node.inputs[k]) for k in ('Location', 'Rotation', 'Scale'))
 
 
 def _mapped(uv, mapping):
@@ -377,15 +409,49 @@ MAP_MAX = 1024
 TEXEL_MIN = 1.0
 
 
-def _floor_coords(surface, points, lo, hi):
+def _surface_world_normals(surface, idx):
+    """Outward unit world corner normals (K,3,3) of floor triangles 'idx' (inverse transpose: safe for negative scale)."""
+    normals = (surface.N[idx].reshape(-1, 3) @ np.linalg.inv(surface.matrix[:3, :3])).reshape(-1, 3, 3)
+    return normals / np.maximum(np.linalg.norm(normals, axis=2, keepdims=True), 1e-12)
+
+
+def _filter_near(surface, near, obj_lo, obj_hi, depth):
+    """Floor triangles from 'near' whose relief layer faces and overlaps the objects' world AABB (drops the side and
+    opposite faces of a slab / cube floor so they don't pull points onto the wrong UV island or normal)."""
+    if not len(near):
+        return near
+    P = surface.world[near].astype(np.float64)
+    normals = _surface_world_normals(surface, near)
+    nf = normals.mean(1)
+    nf /= np.maximum(np.linalg.norm(nf, axis=1, keepdims=True), 1e-12)
+    max_v = np.sum(np.where(nf >= 0, obj_hi, obj_lo) * nf, axis=1)
+    min_v = np.sum(np.where(nf >= 0, obj_lo, obj_hi) * nf, axis=1)
+    p_proj = np.sum(P * nf[:, None, :], axis=2)
+    d_min = p_proj.min(1) - max_v
+    d_max = p_proj.max(1) - min_v
+    margin = max(0.5 * depth, 1e-4)
+    keep = (d_min < depth + margin) & (d_max > -margin)
+    if not keep.any():
+        return near
+    near_k, nf_k, above_k = near[keep], nf[keep], -d_min[keep]
+    # Opposite-facing faces (e.g. top vs bottom of a thin slab): keep the side the objects protrude out of most
+    best = int(np.argmax(above_k))
+    opp = (nf_k @ nf_k[best]) < -0.5
+    if opp.any():
+        near_k = near_k[~opp]
+    return near_k
+
+
+def _floor_coords(surface, points, lo, hi, obj_box=None, depth=0.0):
     """Floor coordinates (u, v, depth below the floor along its normal) of world points (N,3), the sign of the
     world -> (u, v, depth) Jacobian (mirrored UVs: -1) and whether the floor is curved there. Affine where the floor is flat (one plane, affine UVs) around
     the box lo..hi, else from the nearest floor point."""
     near = np.nonzero(np.all((surface.world.min(1) <= hi) & (surface.world.max(1) >= lo), 1))[0]
     if not len(near):
         raise ValueError('The selected objects are not near the floor')
-    normals = (surface.N[near].reshape(-1, 3) @ np.linalg.inv(surface.matrix[:3, :3])).reshape(-1, 3, 3)
-    normals /= np.linalg.norm(normals, axis=2, keepdims=True)  # world (inverse transpose)
+    if obj_box is not None and depth > 0:
+        near = _filter_near(surface, near, obj_box[0], obj_box[1], depth)
+    normals = _surface_world_normals(surface, near)
     P, UV = surface.world[near].astype(np.float64), surface.UV[near].astype(np.float64)
     n = _unit(normals.reshape(-1, 3).mean(0))
     X = np.column_stack([P.reshape(-1, 3), np.ones(3 * len(near))])
@@ -406,16 +472,31 @@ def _floor_coords(surface, points, lo, hi):
     e1, e2 = Pt[:, 1] - Pt[:, 0], Pt[:, 2] - Pt[:, 0]
     dn1, dn2 = Nt[:, 1] - Nt[:, 0], Nt[:, 2] - Nt[:, 0]
     x = np.zeros((len(points), 3))  # l1, l2, depth
-    x[:, :2] = np.linalg.solve(np.stack([np.einsum('ki,ki->k', e1, e1), np.einsum('ki,ki->k', e1, e2),
-                                         np.einsum('ki,ki->k', e1, e2), np.einsum('ki,ki->k', e2, e2)], 1).reshape(-1, 2, 2),
-                               np.stack([np.einsum('ki,ki->k', points - Pt[:, 0], e1),
-                                         np.einsum('ki,ki->k', points - Pt[:, 0], e2)], 1)[..., None])[..., 0]
+    g11, g12, g22 = np.einsum('ki,ki->k', e1, e1), np.einsum('ki,ki->k', e1, e2), np.einsum('ki,ki->k', e2, e2)
+    det2 = g11 * g22 - g12 * g12
+    ok2 = np.abs(det2) > 1e-18
+    if ok2.any():
+        rhs1 = np.einsum('ki,ki->k', points[ok2] - Pt[ok2, 0], e1[ok2])
+        rhs2 = np.einsum('ki,ki->k', points[ok2] - Pt[ok2, 0], e2[ok2])
+        x[ok2, 0] = (g22[ok2] * rhs1 - g12[ok2] * rhs2) / det2[ok2]
+        x[ok2, 1] = (g11[ok2] * rhs2 - g12[ok2] * rhs1) / det2[ok2]
+    n0 = Nt[:, 0] + x[:, :1] * dn1 + x[:, 1:2] * dn2
+    n0 /= np.maximum(np.linalg.norm(n0, axis=1, keepdims=True), 1e-12)
+    x[:, 2] = -np.einsum('ki,ki->k', points - (Pt[:, 0] + x[:, :1] * e1 + x[:, 1:2] * e2), n0)
     for _ in range(4):
         n = Nt[:, 0] + x[:, :1] * dn1 + x[:, 1:2] * dn2
-        length = np.linalg.norm(n, axis=1, keepdims=True)
+        length = np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
         f = Pt[:, 0] + x[:, :1] * e1 + x[:, 1:2] * e2 - x[:, 2:] * n / length - points
         jac = np.stack([e1 - x[:, 2:] * dn1 / length, e2 - x[:, 2:] * dn2 / length, -n / length], 2)
-        x -= np.linalg.solve(jac, f[..., None])[..., 0]
+        # Guard against singular Jacobians (concave creases, degenerate triangles) so Newton never throws LinAlgError
+        det3 = np.linalg.det(jac)
+        ok3 = np.abs(det3) > 1e-12
+        if ok3.any():
+            step_x = np.linalg.solve(jac[ok3], f[ok3, :, None])[..., 0]
+            # Clamp crazy jumps near degenerate creases
+            good = np.all(np.isfinite(step_x), axis=1) & (np.abs(step_x[:, :2]).max(1) < 2.0)
+            idx_ok = np.nonzero(ok3)[0][good]
+            x[idx_ok] -= step_x[good]
     bary = np.column_stack([1 - x[:, 0] - x[:, 1], x[:, 0], x[:, 1]])
     coords = np.column_stack([np.einsum('kc,kcd->kd', bary, UV[index]), x[:, 2]])
     # Orientation of (dP/du, dP/dv, -n) on each floor triangle, majority
@@ -534,8 +615,8 @@ def _crossings_vectorized(slab, origin, step, shape, eps):
     with np.errstate(divide='ignore', invalid='ignore'):
         l1 = (u * (c[:, 1] - a[:, 1]) - v * (c[:, 0] - a[:, 0])) / det
         l2 = ((b[:, 0] - a[:, 0]) * v - (b[:, 1] - a[:, 1]) * u) / det
-    l0 = 1 - l1 - l2
-    x = l0 * z[k, 0] + l1 * z[k, 1] + l2 * z[k, 2]
+        l0 = 1 - l1 - l2
+        x = l0 * z[k, 0] + l1 * z[k, 1] + l2 * z[k, 2]
     ok = (np.abs(det) >= 1e-18) & (l0 >= -1e-9) & (l1 >= -1e-9) & (l2 >= -1e-9) & (x > 0)
     idx, x = ii[ok] * W + jj[ok], x[ok]
     first, second = np.full(H * W, np.inf), np.full(H * W, np.inf)
@@ -545,26 +626,157 @@ def _crossings_vectorized(slab, origin, step, shape, eps):
     return first.reshape(H, W), second.reshape(H, W)
 
 
+def _world_per_uv_xy(surface):
+    """Area-weighted world length per mesh UV unit along u and v separately (handles non-square floors)."""
+    P, UV = surface.world.astype(np.float64), surface.UV.astype(np.float64)
+    dP1, dP2 = P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]
+    dUV1, dUV2 = UV[:, 1] - UV[:, 0], UV[:, 2] - UV[:, 0]
+    det = dUV1[:, 0] * dUV2[:, 1] - dUV1[:, 1] * dUV2[:, 0]
+    area = np.linalg.norm(np.cross(dP1, dP2), axis=1)
+    ok = (np.abs(det) > 1e-18) & (area > 1e-18)
+    if not ok.any():
+        wpu = _world_per_uv(surface)
+        return np.array([wpu, wpu], np.float64)
+    inv_det = 1.0 / det[ok]
+    dPdu = (dUV2[ok, 1:2] * dP1[ok] - dUV1[ok, 1:2] * dP2[ok]) * inv_det[:, None]
+    dPdv = (-dUV2[ok, 0:1] * dP1[ok] + dUV1[ok, 0:1] * dP2[ok]) * inv_det[:, None]
+    w = area[ok]
+    wsum = max(w.sum(), 1e-20)
+    return np.array([float(np.sum(np.linalg.norm(dPdu, axis=1) * w) / wsum),
+                     float(np.sum(np.linalg.norm(dPdv, axis=1) * w) / wsum)], np.float64)
+
+
+def _bake_by_raycast(surface, verts, tris, full_verts, full_tris, depth, origin, step, shape):
+    """Exact 3D raycast crossings along the floor's interpolated normal at every valid floor texel center.
+    Used when the contact spans a UV seam / discontinuous floor UV islands (avoids cross-island bridge triangles).
+    'full_verts/tris': unculled object meshes for the upward inside/outside parity check (CULL drops tall top caps)."""
+    H, W = shape
+    tri_id, bary = surface.rasterize(origin + 0.5 * step, step, (H, W))
+    valid = tri_id >= 0
+    first, second = np.full((H, W), np.inf), np.full((H, W), np.inf)
+    inside = np.zeros((H, W), bool)
+    if not valid.any():
+        return first, second, inside
+    ii, jj = np.nonzero(valid)
+    t_idx, b = tri_id[ii, jj], bary[ii, jj]
+    P_w = surface.at(surface.world, t_idx, b)
+    v_lo, v_hi = verts.min(0) - depth * 1.1, verts.max(0) + depth * 1.1
+    near_px = np.all((P_w >= v_lo) & (P_w <= v_hi), axis=1)
+    if not near_px.any():
+        return first, second, inside
+    ii, jj, t_idx, b, P_w = ii[near_px], jj[near_px], t_idx[near_px], b[near_px], P_w[near_px]
+    # Outward world unit normal interpolated per texel
+    inv_m = np.linalg.inv(surface.matrix[:3, :3])
+    N_w = surface.at(surface.N, t_idx, b) @ inv_m
+    N_w /= np.maximum(np.linalg.norm(N_w, axis=1, keepdims=True), 1e-12)
+    bvh = BVHTree.FromPolygons(verts.tolist(), tris.tolist())
+    full_bvh = bvh if full_verts is verts else BVHTree.FromPolygons(full_verts.tolist(), full_tris.tolist())
+    eps = max(depth * 1e-4, 1e-6)
+    for idx_k in range(len(ii)):
+        r, c = int(ii[idx_k]), int(jj[idx_k])
+        p = Vector(P_w[idx_k])
+        n = Vector(N_w[idx_k])
+        # Count crossings upward (+n) against the unculled mesh to decide inside/outside at depth 0
+        hits_up = 0
+        q = p + n * eps
+        for _ in range(16):
+            h_loc, _, _, h_dist = full_bvh.ray_cast(q, n, 1e4)
+            if h_loc is None:
+                break
+            hits_up += 1
+            q = h_loc + n * eps
+        if hits_up % 2 == 1:
+            inside[r, c] = True
+        # First and second crossings downward (-n) inside (0, depth]
+        q = p - n * eps
+        h_loc, _, _, h_dist = bvh.ray_cast(q, -n, depth)
+        if h_loc is not None:
+            d1 = h_dist + eps
+            first[r, c] = d1
+            rem2 = depth - d1 - eps
+            if rem2 > 0:
+                h_loc2, _, _, h_dist2 = bvh.ray_cast(h_loc - n * eps, -n, rem2)
+                if h_loc2 is not None:
+                    second[r, c] = d1 + h_dist2 + eps
+    return first, second, inside
+
+
+def _stamp_vertical_sheets(slab_obj, origin, step, shape, depth):
+    """Rasterizes nearly-vertical / open-sheet triangles as a 1.5-texel-radius capsule along their clipped UV segment,
+    returning (present, top, bottom) so single-sided walls / thin sheets register cleanly without scanline leaks."""
+    H, W = shape
+    pres = np.zeros((H, W), bool)
+    top = np.zeros((H, W), np.float64)
+    bot = np.ones((H, W), np.float64)
+    rad = 1.5  # texels (gives cubic SDF a clean B > 0.5 ridge)
+    for tri in slab_obj:
+        # Clip triangle corners/edges to 0 <= d <= depth
+        pts = [p for p in tri if 0.0 <= p[2] <= depth]
+        for i, j in ((0, 1), (1, 2), (2, 0)):
+            a, b = tri[i], tri[j]
+            for level in (0.0, depth):
+                if (a[2] - level) * (b[2] - level) < 0:
+                    f = (level - a[2]) / (b[2] - a[2])
+                    pts.append(a + f * (b - a))
+        if len(pts) < 2:
+            continue
+        pts = np.asarray(pts, np.float64)
+        # Project endpoints into texel-center coordinates
+        uv_px = (pts[:, :2] - origin) / step - 0.5
+        # Pick the two farthest points in UV to form the 2D sheet segment
+        d2 = np.sum((uv_px[:, None, :] - uv_px[None, :, :]) ** 2, axis=-1)
+        ia, ib = np.unravel_index(int(np.argmax(d2)), d2.shape)
+        p0, p1 = uv_px[ia], uv_px[ib]
+        d_lo, d_hi = float(pts[:, 2].min()), float(pts[:, 2].max())
+        t_val, b_val = 1.0 - d_lo / depth, 1.0 - d_hi / depth
+        j0 = max(int(math.floor(min(p0[0], p1[0]) - rad)), 0)
+        j1 = min(int(math.ceil(max(p0[0], p1[0]) + rad)), W - 1)
+        i0 = max(int(math.floor(min(p0[1], p1[1]) - rad)), 0)
+        i1 = min(int(math.ceil(max(p0[1], p1[1]) + rad)), H - 1)
+        if j0 > j1 or i0 > i1:
+            continue
+        jj, ii = np.meshgrid(np.arange(j0, j1 + 1), np.arange(i0, i1 + 1))
+        seg = p1 - p0
+        seg_l2 = float(seg[0] * seg[0] + seg[1] * seg[1])
+        if seg_l2 > 1e-12:
+            t_seg = np.clip(((jj - p0[0]) * seg[0] + (ii - p0[1]) * seg[1]) / seg_l2, 0.0, 1.0)
+        else:
+            t_seg = 0.0
+        dist2 = (jj - (p0[0] + t_seg * seg[0])) ** 2 + (ii - (p0[1] + t_seg * seg[1])) ** 2
+        hit = dist2 <= rad * rad
+        if not hit.any():
+            continue
+        p_blk, t_blk, b_blk = pres[i0:i1 + 1, j0:j1 + 1], top[i0:i1 + 1, j0:j1 + 1], bot[i0:i1 + 1, j0:j1 + 1]
+        p_blk[hit] = True
+        t_blk[hit] = np.maximum(t_blk[hit], t_val)
+        b_blk[hit] = np.minimum(b_blk[hit], b_val)
+    return pres, top, np.where(pres, bot, 0.0)
+
+
 def _bake(surface, relief, objects, depsgraph=None):
     """Object map: per texel of a box in the floor's mesh UV, the top and bottom (relief heights, 1 = floor surface,
     0 = Depth below) of the objects' first interval inside the relief layer, (0, 0) where none. Returns the C,H,W
     array (bottom row first), the box (u0, v0, width, height) and numbers for the report."""
     depth = relief.depth
     verts, tris, owner, extra = _object_mesh(objects, depsgraph, relief=True)
+    full_verts, full_tris = verts, tris
     if not RELIEF:
         extra = (*extra[:3], [])
     corner_uv, corner_n, rid, reliefs = extra
     rid = np.where(rid < len(reliefs), rid, -1)
     carve = max([r.depth for r in reliefs], default=0.0)  # their relief lies up to this inside their mesh
     empty = np.zeros((3, 4, 4), np.float32), (0.0, 0.0, 1e-6, 1e-6), dict(slab_triangles=0, shape=(4, 4), touching=[])
-    box = lo, hi = verts.min(0) - 2 * depth - carve, verts.max(0) + 2 * depth + carve  # (same floor triangles with or without cull)
-    near = surface.world[np.all((surface.world.min(1) <= hi) & (surface.world.max(1) >= lo), 1)]
+    obj_box = (verts.min(0), verts.max(0))
+    box = lo, hi = obj_box[0] - 2 * depth - carve, obj_box[1] + 2 * depth + carve  # (same floor triangles with or without cull)
+    near_idx = np.nonzero(np.all((surface.world.min(1) <= hi) & (surface.world.max(1) >= lo), 1))[0]
+    near_idx = _filter_near(surface, near_idx, obj_box[0], obj_box[1], depth + carve)
+    near = surface.world[near_idx]
     if CULL:
-        # Only the triangles in the band of the nearby floor along its mean normal, +- 2 Depth (one big mesh above
-        # the floor would otherwise go through the floor coordinates, a Python loop per vertex on curved floors)
+        # Only the triangles in the band of the nearby floor along its outward mean normal, +- 2 Depth (one big mesh
+        # above the floor would otherwise go through the floor coordinates, a Python loop per vertex on curved floors)
         if not len(near):
             return empty
-        n = _unit(np.cross(near[:, 1] - near[:, 0], near[:, 2] - near[:, 0]).sum(0))
+        n = _unit(_surface_world_normals(surface, near_idx).reshape(-1, 3).mean(0))
         h, vh = near.reshape(-1, 3) @ n, verts @ n
         th = vh[tris]
         keep = (th.max(1) >= h.min() - 2 * depth - carve) & (th.min(1) <= h.max() + 2 * depth + carve)
@@ -573,116 +785,186 @@ def _bake(surface, relief, objects, depsgraph=None):
         used, inverse = np.unique(tris[keep], return_inverse=True)
         verts, tris, owner = verts[used], inverse.reshape(-1, 3), owner[keep]
         corner_uv, corner_n, rid = corner_uv[keep], corner_n[keep], rid[keep]
+    wpu_xy = _world_per_uv_xy(surface)
+    wpu_mean = math.sqrt(wpu_xy[0] * wpu_xy[1])
     splits, relief_used = 0, bool((rid >= 0).any() and len(near))
     if relief_used:
         # Objects with their own relief: their relief surface, finely split in the floor's layer
-        n = _unit(np.cross(near[:, 1] - near[:, 0], near[:, 2] - near[:, 0]).sum(0))
+        n = _unit(_surface_world_normals(surface, near_idx).reshape(-1, 3).mean(0))
         h = near.reshape(-1, 3) @ n
-        floor_texel = _world_per_uv(surface) / (np.array(relief.image.size)
-                                                * np.maximum(np.abs(np.array(relief.mapping[2][:2])), 1e-9)).max()
+        scale = np.maximum(np.abs(np.array(relief.mapping[2][:2])), 1e-9)
+        floor_texel = float(np.min(wpu_xy / (np.array(relief.image.size) * scale)))
         verts, tris, owner, splits = _relief_surface(verts, tris, owner, (corner_uv, corner_n, rid, reliefs),
                                                      (n, h.min() - depth, h.max()), floor_texel * TEXEL_MIN)
-    coords, orient, curved = _floor_coords(surface, verts, *box)
+    coords, orient, curved = _floor_coords(surface, verts, *box, obj_box=obj_box, depth=depth + carve)
     d = coords[tris, 2]
     touching = [objects[k] for k in np.unique(owner[(d.min(1) < depth) & (d.max(1) > 0)])]
-    # Curved floor: straight object edges are curves in floor coordinates; split the long triangles near the layer
-    # (midpoints) until their edges are under REFINE_EDGE x Depth
+    # Curved / seamed floor: straight object edges are curves in floor coordinates; split long triangles near the layer
     for _ in range(6 if curved else 0):
         d = coords[tris, 2]
         edges = np.linalg.norm(verts[tris] - verts[np.roll(tris, 1, 1)], axis=2).max(1)
         split = (edges > REFINE_EDGE * depth) & (d.min(1) < depth + edges) & (d.max(1) > -edges)
         if not split.any():
             break
-        verts, tris = _subdivide(verts, tris, split)
-        coords, orient, curved = _floor_coords(surface, verts, *box)
+        per_tri = np.repeat(owner[:, None], 3, 1)
+        verts, tris, per_tri = _subdivide(verts, tris, split, (per_tri,))
+        owner = per_tri[:, 0].astype(np.int64)
+        coords, orient, curved = _floor_coords(surface, verts, *box, obj_box=obj_box, depth=depth + carve)
     T = coords[tris]  # (T, 3 corners, (u, v, depth))
     d = T[..., 2]
-    slab = T[(d.min(1) < depth) & (d.max(1) > 0)]
-    # Footprint: the slab triangles clipped to 0 <= depth <= Depth (corners inside + edge crossings)
+    slab_mask = (d.min(1) < depth) & (d.max(1) > 0)
+    slab = T[slab_mask]
+    slab_owner = owner[slab_mask]
+
+    # Detect floor UV seams straddled by slab triangles (UV jump much larger than world edge length)
+    has_uv_seam = False
+    seam_edge_ok = None
+    if curved and len(slab):
+        slab_verts = verts[tris[slab_mask]]
+        w_e = np.linalg.norm(slab_verts - np.roll(slab_verts, -1, 1), axis=2)  # (S, 3) edges 0-1, 1-2, 2-0
+        uv_d = (slab[..., :2] - np.roll(slab[..., :2], -1, 1)) * wpu_xy[None, None, :]
+        uv_e = np.linalg.norm(uv_d, axis=2)
+        seam_edge_ok = uv_e <= np.maximum(2.5 * w_e + 0.5 * depth, 2.0 * depth)
+        has_uv_seam = bool((~seam_edge_ok).any())
+
+    # Footprint: the slab triangles clipped to 0 <= depth <= Depth (skip seam-bridging edges)
     pts = [slab[..., :2][(slab[..., 2] >= 0) & (slab[..., 2] <= depth)]]
-    for i, j in ((0, 1), (1, 2), (2, 0)):
+    for e_idx, (i, j) in enumerate(((0, 1), (1, 2), (2, 0))):
         a, b = slab[:, i], slab[:, j]
+        e_ok = np.ones(len(slab), bool) if seam_edge_ok is None else seam_edge_ok[:, e_idx]
         for level in (0.0, depth):
             with np.errstate(divide='ignore', invalid='ignore'):
                 f = (level - a[:, 2]) / (b[:, 2] - a[:, 2])
-            ok = (f >= 0) & (f <= 1)
+            ok = e_ok & (f >= 0) & (f <= 1)
             pts.append((a[ok] + f[ok, None] * (b[ok] - a[ok]))[:, :2])
-    pts = np.concatenate(pts)
+    pts = np.concatenate(pts) if pts else np.empty((0, 2))
     info = dict(slab_triangles=len(slab), touching=touching, relief_levels=splits, relief_triangles=len(tris) if relief_used else 0)
     if not len(pts):
         return empty[0], empty[1], dict(info, shape=(4, 4))
-    # Texel: MAP_MAX over the footprint, not finer than TEXEL_MIN height texels; square in world units
-    world_per_uv = _world_per_uv(surface)
+    # Texel: MAP_MAX over the footprint, not finer than TEXEL_MIN height texels; square in world units (per axis)
     scale = np.maximum(np.abs(np.array(relief.mapping[2][:2])), 1e-9)
-    height_texel = world_per_uv / (np.array(relief.image.size) * scale).max()
+    height_texel = float(np.min(wpu_xy / (np.array(relief.image.size) * scale)))
     lo, hi = pts.min(0), pts.max(0)
-    texel = max((hi - lo).max() * world_per_uv / (MAP_MAX - 4), height_texel * TEXEL_MIN)
-    step = np.full(2, texel / world_per_uv)
-    origin = lo - 2 * step
-    W, H = (np.ceil((hi - lo) / step).astype(np.int64) + 4)
+    world_span = float(np.max((hi - lo) * wpu_xy))
+    texel = max(world_span / (MAP_MAX - 4), height_texel * TEXEL_MIN)
+    step = texel / wpu_xy
+    pad = np.where((hi - lo) < 2 * step, 4, 2)
+    origin = lo - pad * step
+    W, H = (np.ceil((hi - lo) / step).astype(np.int64) + 2 * pad)
     info.update(shape=(int(H), int(W)), texel_mm=texel * 1000)
 
-    # First and second crossing depths below the floor surface per texel centre (triangles with an area in UV)
-    first, second = np.full((H, W), np.inf), np.full((H, W), np.inf)
     eps = depth * 1e-4
-    uv = slab[..., :2]
-    j0, i0 = np.maximum(np.ceil((uv.min(1) - origin) / step - 0.5), 0).astype(np.int64).T
-    j1, i1 = np.minimum(np.floor((uv.max(1) - origin) / step - 0.5), (W - 1, H - 1)).astype(np.int64).T
-    if relief_used:  # many small triangles: in one pass (the loop below: ~20 us per triangle, kept for flat meshes)
-        first, second = _crossings_vectorized(slab, origin, step, (H, W), eps)
-    for k in (np.nonzero((j0 <= j1) & (i0 <= i1))[0] if not relief_used else ()):
-        a, b, c = uv[k]
-        det = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
-        if abs(det) < 1e-18:
-            continue
-        u = origin[0] + (np.arange(j0[k], j1[k] + 1) + 0.5) * step[0] - a[0]
-        v = origin[1] + (np.arange(i0[k], i1[k] + 1)[:, None] + 0.5) * step[1] - a[1]
-        l1 = (u * (c[1] - a[1]) - v * (c[0] - a[0])) / det
-        l2 = ((b[0] - a[0]) * v - (b[1] - a[1]) * u) / det
-        l0 = 1 - l1 - l2
-        x = l0 * slab[k, 0, 2] + l1 * slab[k, 1, 2] + l2 * slab[k, 2, 2]
-        ok = (l0 >= -1e-9) & (l1 >= -1e-9) & (l2 >= -1e-9) & (x > 0)
-        if not ok.any():
-            continue
-        f_blk, s_blk = first[i0[k]:i1[k] + 1, j0[k]:j1[k] + 1], second[i0[k]:i1[k] + 1, j0[k]:j1[k] + 1]
-        x, f = x[ok], f_blk[ok]
-        low, high = np.minimum(f, x), np.maximum(f, x)
-        s_blk[ok] = np.minimum(s_blk[ok], np.where(high > low + eps, high, np.inf))
-        f_blk[ok] = low
+    if has_uv_seam:
+        # Floor UV seam under the contact: exact 3D raycast per valid floor texel avoids seam-bridge artifacts
+        first, second, inside = _bake_by_raycast(surface, verts, tris, full_verts, full_tris, depth, origin, step, (H, W))
+        thin_present = np.zeros((H, W), bool)
+        thin_top = np.zeros((H, W), np.float64)
+        thin_bot = np.zeros((H, W), np.float64)
+    else:
+        # First and second crossing depths below the floor surface per texel centre (triangles with an area in UV)
+        first, second = np.full((H, W), np.inf), np.full((H, W), np.inf)
+        uv = slab[..., :2]
+        j0, i0 = np.maximum(np.ceil((uv.min(1) - origin) / step - 0.5), 0).astype(np.int64).T
+        j1, i1 = np.minimum(np.floor((uv.max(1) - origin) / step - 0.5), (W - 1, H - 1)).astype(np.int64).T
+        if relief_used:  # many small triangles: in one pass (the loop below: ~20 us per triangle, kept for flat meshes)
+            first, second = _crossings_vectorized(slab, origin, step, (H, W), eps)
+        for k in (np.nonzero((j0 <= j1) & (i0 <= i1))[0] if not relief_used else ()):
+            a, b, c = uv[k]
+            det = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+            if abs(det) < 1e-18:
+                continue
+            u = origin[0] + (np.arange(j0[k], j1[k] + 1) + 0.5) * step[0] - a[0]
+            v = origin[1] + (np.arange(i0[k], i1[k] + 1)[:, None] + 0.5) * step[1] - a[1]
+            l1 = (u * (c[1] - a[1]) - v * (c[0] - a[0])) / det
+            l2 = ((b[0] - a[0]) * v - (b[1] - a[1]) * u) / det
+            l0 = 1 - l1 - l2
+            x = l0 * slab[k, 0, 2] + l1 * slab[k, 1, 2] + l2 * slab[k, 2, 2]
+            ok = (l0 >= -1e-9) & (l1 >= -1e-9) & (l2 >= -1e-9) & (x > 0)
+            if not ok.any():
+                continue
+            f_blk, s_blk = first[i0[k]:i1[k] + 1, j0[k]:j1[k] + 1], second[i0[k]:i1[k] + 1, j0[k]:j1[k] + 1]
+            x, f = x[ok], f_blk[ok]
+            low, high = np.minimum(f, x), np.maximum(f, x)
+            s_blk[ok] = np.minimum(s_blk[ok], np.where(high > low + eps, high, np.inf))
+            f_blk[ok] = low
 
-    # Inside the objects at the floor surface: winding number of their section (depth 0) along each texel row
-    inside = np.zeros((H, W), bool)
-    cross = T[(d.min(1) <= 0) & (d.max(1) > 0)]
-    if len(cross):
-        normal_u = np.cross(cross[:, 1] - cross[:, 0], cross[:, 2] - cross[:, 0])[:, 0] * orient  # outward, u part
-        ends = []
-        for i, j in ((0, 1), (1, 2), (2, 0)):
-            a, b = cross[:, i], cross[:, j]
-            ok = (a[:, 2] > 0) != (b[:, 2] > 0)
-            f = np.where(ok, -a[:, 2] / np.where(ok, b[:, 2] - a[:, 2], 1.0), np.nan)
-            ends.append(a[:, :2] + f[:, None] * (b[:, :2] - a[:, :2]))
-        ends = np.stack(ends, 1)  # exactly 2 of the 3 edges cross
-        order = np.argsort(np.isnan(ends[..., 0]), axis=1, kind='stable')[:, :2]
-        p, q = np.take_along_axis(ends, order[..., None], 1).transpose(1, 0, 2)
-        r0 = np.clip(np.ceil((np.minimum(p[:, 1], q[:, 1]) - origin[1]) / step[1] - 0.5), 0, H).astype(np.int64)
-        r1 = np.clip(np.ceil((np.maximum(p[:, 1], q[:, 1]) - origin[1]) / step[1] - 0.5), 0, H).astype(np.int64)
-        count = np.maximum(r1 - r0, 0)  # rows r0 .. r1 - 1: centres in [v min, v max)
-        which = np.repeat(np.arange(len(p)), count)
-        rows = np.arange(count.sum()) - np.repeat(np.cumsum(count) - count, count) + r0[which]
-        vc = origin[1] + (rows + 0.5) * step[1]
-        pw, qw = p[which], q[which]
-        uc = pw[:, 0] + (vc - pw[:, 1]) * (qw[:, 0] - pw[:, 0]) / (qw[:, 1] - pw[:, 1])
-        jc = np.clip(np.ceil((uc - origin[0]) / step[0] - 0.5), 0, W).astype(np.int64)  # texels left of the crossing
-        sign = np.sign(normal_u[which])
-        acc = np.zeros((H, W + 1))
-        np.add.at(acc, (rows, np.zeros_like(rows)), sign)
-        np.add.at(acc, (rows, jc), -sign)
-        inside = np.cumsum(acc[:, :-1], 1) > 0.5
+        # Inside the objects at the floor surface: per-object winding number of their section (depth 0)
+        # Inverted normals flip winding to -1 on closed loops -> auto-oriented; open curves don't leak across rows
+        inside = np.zeros((H, W), bool)
+        cross_mask = (d.min(1) <= 0) & (d.max(1) > 0)
+        open_owners = set()
+        if cross_mask.any():
+            cross_all = T[cross_mask]
+            cross_owner = owner[cross_mask]
+            for obj_id in np.unique(cross_owner):
+                cross = cross_all[cross_owner == obj_id]
+                normal_u = np.cross(cross[:, 1] - cross[:, 0], cross[:, 2] - cross[:, 0])[:, 0] * orient
+                ends = []
+                for i, j in ((0, 1), (1, 2), (2, 0)):
+                    a, b = cross[:, i], cross[:, j]
+                    ok = (a[:, 2] > 0) != (b[:, 2] > 0)
+                    f = np.where(ok, -a[:, 2] / np.where(ok, b[:, 2] - a[:, 2], 1.0), np.nan)
+                    ends.append(a[:, :2] + f[:, None] * (b[:, :2] - a[:, :2]))
+                ends = np.stack(ends, 1)  # exactly 2 of the 3 edges cross
+                order = np.argsort(np.isnan(ends[..., 0]), axis=1, kind='stable')[:, :2]
+                p, q = np.take_along_axis(ends, order[..., None], 1).transpose(1, 0, 2)
+                r0 = np.clip(np.ceil((np.minimum(p[:, 1], q[:, 1]) - origin[1]) / step[1] - 0.5), 0, H).astype(np.int64)
+                r1 = np.clip(np.ceil((np.maximum(p[:, 1], q[:, 1]) - origin[1]) / step[1] - 0.5), 0, H).astype(np.int64)
+                count = np.maximum(r1 - r0, 0)  # rows r0 .. r1 - 1: centres in [v min, v max)
+                if not count.sum():
+                    open_owners.add(int(obj_id))
+                    continue
+                which = np.repeat(np.arange(len(p)), count)
+                rows = np.arange(count.sum()) - np.repeat(np.cumsum(count) - count, count) + r0[which]
+                vc = origin[1] + (rows + 0.5) * step[1]
+                pw, qw = p[which], q[which]
+                uc = pw[:, 0] + (vc - pw[:, 1]) * (qw[:, 0] - pw[:, 0]) / (qw[:, 1] - pw[:, 1])
+                jc = np.clip(np.ceil((uc - origin[0]) / step[0] - 0.5), 0, W).astype(np.int64)
+                sign = np.sign(normal_u[which])
+                acc = np.zeros((H, W + 1))
+                np.add.at(acc, (rows, np.zeros_like(rows)), sign)
+                np.add.at(acc, (rows, jc), -sign)
+                # Closed rows balance back to 0 at column W; non-zero rows come from an open sheet/curve
+                row_closed = np.abs(acc.sum(axis=1)) < 0.5
+                if not row_closed.all():
+                    open_owners.add(int(obj_id))
+                w_num = np.cumsum(acc[:, :-1], 1)
+                if (w_num[row_closed] < -0.5).sum() > (w_num[row_closed] > 0.5).sum():
+                    w_num = -w_num  # inverted-normal closed mesh: restore positive interior winding
+                inside |= row_closed[:, None] & (w_num > 0.5)
+
+        # Open / single-sided vertical sheets (e.g. planes, thin walls without closed interior): rasterize as thin ridge
+        thin_present = np.zeros((H, W), bool)
+        thin_top = np.zeros((H, W), np.float64)
+        thin_bot = np.ones((H, W), np.float64)
+        for obj_id in np.unique(slab_owner):
+            obj_slab = slab[slab_owner == obj_id]
+            uv_o = obj_slab[..., :2]
+            det_o = np.abs((uv_o[:, 1, 0] - uv_o[:, 0, 0]) * (uv_o[:, 2, 1] - uv_o[:, 0, 1]) -
+                           (uv_o[:, 1, 1] - uv_o[:, 0, 1]) * (uv_o[:, 2, 0] - uv_o[:, 0, 0]))
+            all_vertical = bool((det_o < 0.1 * step[0] * step[1]).all())
+            if int(obj_id) in open_owners or (all_vertical and not inside.any()):
+                tp, tt, tb = _stamp_vertical_sheets(obj_slab, origin, step, (H, W), depth)
+                thin_top = np.maximum(thin_top, tt)
+                thin_bot = np.where(tp, np.minimum(thin_bot, tb), thin_bot)
+                thin_present |= tp
+        thin_bot = np.where(thin_present, thin_bot, 0.0)
 
     height = lambda x: np.where(x <= depth, 1 - x / depth, 0.0)  # noqa: E731
     present = inside | (first <= depth)
     top = np.where(inside, 1.0, height(first))
     bottom = np.where(present, height(np.where(inside, first, second)), 0.0)
+    # Guard single-crossing glancing hits (outside at depth 0, entered at 'first', missed exit -> second = inf):
+    # clamp to the slab's deepest point so a shallow object never grows a full-depth stalactite to height 0
+    if len(slab):
+        d_deep = float(np.clip(slab[..., 2].max(), 0.0, depth))
+        bot_floor = max(0.0, 1.0 - d_deep / depth)
+        glancing = (~inside) & (first <= depth) & np.isinf(second) & (d_deep < depth * 0.99)
+        bottom = np.where(glancing, top, np.where(present, np.maximum(bottom, bot_floor), 0.0))
+    if thin_present.any():
+        top = np.where(thin_present, np.where(present, np.maximum(top, thin_top), thin_top), top)
+        bottom = np.where(thin_present, np.where(present, np.minimum(bottom, thin_bot), thin_bot), bottom)
+        present = present | thin_present
     data = np.stack(_distance_field(present, top, bottom)).astype(np.float32)  # sampled Cubic (module_pom.set_objects)
     return data, (*origin, *(step * (W, H))), info
 
@@ -743,6 +1025,545 @@ def _world_per_uv(surface):
     return math.sqrt(area / max(np.abs(e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]).sum(), 1e-20))
 
 
+# ------------------------------------------------------------------------
+#    Contact material blending (loose floors -> objects & SPOM-on-SPOM)
+# ------------------------------------------------------------------------
+
+BLEND_NODE = 'Hewn Contact Blend'
+BLEND_GEO = 'Hewn Contact Blend Geo'
+BLEND_GROUP_PREFIX = 'Hewn Contact Blend '
+BLEND_DEFAULTS = dict(height=0.003, coverage=0.25, grain_size=0.0, slope_min=0.35)
+
+
+def blend_settings(floor):
+    """Per-floor contact material blend settings (off by default: paving / cobbles)."""
+    return dict(
+        enabled=bool(floor.get('spom_blend', False)),
+        height=float(floor.get('spom_blend_height', BLEND_DEFAULTS['height'])),
+        coverage=float(floor.get('spom_blend_coverage', BLEND_DEFAULTS['coverage'])),
+        grain_size=float(floor.get('spom_blend_grain', BLEND_DEFAULTS['grain_size'])),
+        slope_min=float(floor.get('spom_blend_slope', BLEND_DEFAULTS['slope_min'])),
+    )
+
+
+def _floor_maps(material):
+    """Floor's height, colour, roughness and AO images (and fallback roughness float, tile flag) for contact blending."""
+    nt = material.node_tree
+    pom = module_pom.find_node(nt)
+    height = bpy.data.images.get(f'{material.name}_pom_height')
+    color = bpy.data.images.get(pom.get('spom_color', '')) if pom is not None else None
+    if color is None and pom is not None and pom.node_tree is not None:
+        # Fallback for materials generated before spom_color was recorded: sRGB image inside the Hewn group
+        for node in pom.node_tree.nodes:
+            if (node.bl_idname == 'ShaderNodeTexImage' and node.image is not None
+                    and not node.image.name.startswith(f'{material.name}_pom_')):
+                color = node.image
+                break
+    rough = bpy.data.images.get(f'{material.name}_pom_roughness')
+    if rough is None and pom is not None:
+        rec = pom.get('spom_maps', {}).get('roughness')
+        if rec is not None and rec.get('channel', -1) < 0:
+            rough = bpy.data.images.get(rec['image'])
+    if rough is None and pom is not None and pom.node_tree is not None:
+        out_node = next((n for n in pom.node_tree.nodes if n.bl_idname == 'NodeGroupOutput'), None)
+        if out_node is not None and 'Roughness' in out_node.inputs:
+            src = module_pom.upstream(out_node.inputs['Roughness'])
+            if src is not None and src.node.bl_idname == 'ShaderNodeTexImage' and src.node.image is not None:
+                rough = src.node.image
+    bsdf = next((n for n in nt.nodes if n.bl_idname == 'ShaderNodeBsdfPrincipled'), None)
+    rough_val = float(bsdf.inputs['Roughness'].default_value) if bsdf is not None else 0.8
+    tile = bool(pom.inputs['Tile'].default_value > 0.5) if pom is not None and 'Tile' in pom.inputs else True
+    return dict(height=height, color=color, roughness=rough, rough_val=rough_val, tile=tile)
+
+
+def _estimate_grain_size(surface, relief):
+    """Estimates the floor's characteristic grain diameter (world metres) from its height autocorrelation."""
+    h = module_pom.read_image(relief.image, 0)
+    k = max(1, max(h.shape) // 256)
+    small = h[::k, ::k].astype(np.float64)
+    small -= small.mean()
+    f = np.fft.rfft2(small)
+    ac = np.fft.irfft2(f * np.conj(f), s=small.shape)
+    ac /= max(float(ac[0, 0]), 1e-12)
+    max_r = min(40, min(small.shape) // 4)
+    half_r = max_r
+    for r in range(1, max_r):
+        if 0.5 * (ac[0, r] + ac[r, 0]) < 0.35:
+            half_r = r
+            break
+    wpu_xy = _world_per_uv_xy(surface)
+    scale = np.maximum(np.abs(np.array(relief.mapping[2][:2])), 1e-9)
+    texel = float(np.mean(wpu_xy / (np.array(relief.image.size) * scale)))
+    # Loose deposited gravel/grit at contact margins is ~half the dominant floor stone diameter (5..14 mm)
+    return float(np.clip(half_r * k * texel, 0.005, 0.014))
+
+
+def _floor_projection(surface, relief, objects, depsgraph=None):
+    """Exact world -> floor texture UV + height-above-floor-mesh (+ optional curved quadratic term) around 'objects'.
+    Shared geometric contract with Object Map contact so height above the carved relief matches stone for stone."""
+    verts, _, _ = _object_mesh(objects, depsgraph, relief=False)
+    obj_lo, obj_hi = verts.min(0), verts.max(0)
+    depth = relief.depth
+    pad = max(depth, 0.02)
+    box_lo, box_hi = obj_lo - pad, obj_hi + pad
+    near_idx = np.nonzero(np.all((surface.world.min(1) <= box_hi) & (surface.world.max(1) >= box_lo), 1))[0]
+    near_idx = _filter_near(surface, near_idx, obj_lo, obj_hi, depth + 0.02)
+    if len(near_idx) < 4:
+        box_lo, box_hi = obj_lo - 2 * depth - 0.05, obj_hi + 2 * depth + 0.05
+        near_idx = np.nonzero(np.all((surface.world.min(1) <= box_hi) & (surface.world.max(1) >= box_lo), 1))[0]
+        near_idx = _filter_near(surface, near_idx, obj_lo, obj_hi, depth + 0.05)
+    if not len(near_idx):
+        near_idx = np.arange(len(surface.world))
+    normals = _surface_world_normals(surface, near_idx)
+    n_floor = _unit(normals.reshape(-1, 3).mean(0))
+    P = surface.world[near_idx].reshape(-1, 3).astype(np.float64)
+    UV = surface.UV[near_idx].reshape(-1, 2).astype(np.float64)
+    P_c = P.mean(0)
+    # Affine world -> mesh UV constrained orthogonal to n_floor
+    X = np.column_stack([P - P_c, np.ones(len(P))])
+    fit = np.linalg.lstsq(np.vstack([X, np.append(n_floor, 0.0)]),
+                          np.vstack([UV, [0.0, 0.0]]), rcond=None)[0]
+    M_mesh, b_mesh = fit[:3], fit[3]  # (3,2), (2,)
+    # Compose with floor Mapping (Location, Rotation, Scale) -> exact world -> texture UV
+    loc, rot, scale = (np.array(v, np.float64) for v in relief.mapping)
+    R2 = np.array(Euler(rot, 'XYZ').to_matrix(), np.float64)[:2, :2]
+    A_map = R2 @ np.diag(scale[:2])
+    M_tex = M_mesh @ A_map.T
+    b_tex = b_mesh @ A_map.T + loc[:2]
+    tu_vec, tv_vec = M_tex[:, 0], M_tex[:, 1]
+    tu_off = float(b_tex[0] - np.dot(P_c, tu_vec))
+    tv_off = float(b_tex[1] - np.dot(P_c, tv_vec))
+    # Mesh UV bounds of the floor (for spatial bounds gating)
+    uv_all = surface.UV.reshape(-1, 2)
+    uv_lo, uv_hi = uv_all.min(0), uv_all.max(0)
+    mu_vec, mv_vec = M_mesh[:, 0], M_mesh[:, 1]
+    mu_off = float(b_mesh[0] - np.dot(P_c, mu_vec))
+    mv_off = float(b_mesh[1] - np.dot(P_c, mv_vec))
+
+    # Height above floor mesh: exact plane on flat floors; local quadratic surface fit on curved floors
+    z_s = (P - P_c) @ n_floor
+    flat_err = float(np.abs(z_s).max())
+    curved = flat_err > 1e-4
+    # Orthonormal tangent frame (t1, t2) perpendicular to n_floor
+    ref = np.array([1.0, 0.0, 0.0]) if abs(n_floor[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
+    t1 = _unit(np.cross(n_floor, ref))
+    t2 = _unit(np.cross(n_floor, t1))
+    quad = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    if curved:
+        x1, x2 = (P - P_c) @ t1, (P - P_c) @ t2
+        Q = np.column_stack([np.ones(len(P)), x1, x2, x1 * x1, x1 * x2, x2 * x2])
+        q_fit = np.linalg.lstsq(Q, z_s, rcond=None)[0]
+        quad = tuple(float(v) for v in q_fit)
+    return dict(
+        n_floor=tuple(float(v) for v in n_floor),
+        n_off=float(-np.dot(P_c, n_floor)),
+        P_c=tuple(float(v) for v in P_c),
+        tu_vec=tuple(float(v) for v in tu_vec), tu_off=tu_off,
+        tv_vec=tuple(float(v) for v in tv_vec), tv_off=tv_off,
+        mu_vec=tuple(float(v) for v in mu_vec), mu_off=mu_off,
+        mv_vec=tuple(float(v) for v in mv_vec), mv_off=mv_off,
+        uv_lo=tuple(float(v) for v in uv_lo), uv_hi=tuple(float(v) for v in uv_hi),
+        curved=curved, t1=tuple(float(v) for v in t1), t2=tuple(float(v) for v in t2), quad=quad,
+        depth=float(depth),
+        grain_size=_estimate_grain_size(surface, relief),
+    )
+
+
+def _build_blend_group(floor_material, proj, maps):
+    """Builds or updates 'Hewn Contact Blend <floor_material.name>': evaluates exact height above the floor's carved
+    relief at Position (Hewn.Hit Position for SPOM objects, Geometry.Position for plain meshes), gates by upward slope
+    (angle of repose) and per-instance object attribute 'spom_contact_blend', and replaces Base Color, Roughness,
+    Specular and Normal coherently with sharp bimodal loose grains."""
+    name = BLEND_GROUP_PREFIX + floor_material.name
+    inputs = [
+        ('Position', 'Vector'),
+        ('Base Color', 'Color', (0.5, 0.5, 0.5, 1.0)),
+        ('Roughness', 'Float', 0.5),
+        ('Specular', 'Float', 0.5),
+        ('Normal', 'Vector'),
+        ('Blend Height', 'Float', BLEND_DEFAULTS['height']),
+        ('Coverage', 'Float', BLEND_DEFAULTS['coverage']),
+        ('Grain Size', 'Float', proj['grain_size']),
+        ('Slope Min', 'Float', BLEND_DEFAULTS['slope_min']),
+        ('Depth', 'Float', proj['depth']),
+    ]
+    outputs = [
+        ('Base Color', 'Color'),
+        ('Roughness', 'Float'),
+        ('Specular', 'Float'),
+        ('Normal', 'Vector'),
+        ('Mask', 'Float'),
+        ('Height Above Relief', 'Float'),
+    ]
+    # Reuse existing node group's socket interface when it matches so rebuilding NEVER drops external links
+    # on blended materials (especially SPOM-on-SPOM materials wired from Hewn -> Hewn Contact Blend -> BSDF)!
+    nt = bpy.data.node_groups.get(name)
+    in_sig = [(n, 'NodeSocket' + ty) for n, ty, *_ in inputs]
+    out_sig = [(n, 'NodeSocket' + ty) for n, ty in outputs]
+    same_iface = False
+    if nt is not None:
+        cur_in = [(s.name, s.socket_type) for s in nt.interface.items_tree if s.in_out == 'INPUT']
+        cur_out = [(s.name, s.socket_type) for s in nt.interface.items_tree if s.in_out == 'OUTPUT']
+        same_iface = (cur_in == in_sig and cur_out == out_sig)
+    if same_iface:
+        nt.nodes.clear()
+        for socket_name, _, *default in inputs:
+            if default:
+                nt.interface.items_tree[socket_name].default_value = default[0]
+        t = module_pom._Tree(nt)
+        i, o = t.node('NodeGroupInput').outputs, t.node('NodeGroupOutput').inputs
+    else:
+        t, i, o = module_pom._new_group(name, inputs, outputs)
+    for sock_name, lo, hi in (('Blend Height', 0.0, 0.05), ('Coverage', 0.0, 1.0),
+                              ('Grain Size', 0.001, 0.2), ('Slope Min', -1.0, 1.0), ('Depth', 0.0, 1.0)):
+        sock = t.nt.interface.items_tree[sock_name]
+        sock.min_value, sock.max_value = lo, hi
+
+    P = i['Position']
+    n_floor = proj['n_floor']
+    # Per-instance isolation: only objects carrying spom_contact_blend = 1 receive blending (0 on shared-material twins)
+    gate = t.node('ShaderNodeAttribute', attribute_type='OBJECT', attribute_name='spom_contact_blend').outputs['Fac']
+
+    # World -> floor texture UV
+    u_tex = t.math('ADD', t.vmath('DOT_PRODUCT', P, proj['tu_vec']), proj['tu_off'])
+    v_tex = t.math('ADD', t.vmath('DOT_PRODUCT', P, proj['tv_vec']), proj['tv_off'])
+    uv_floor = t.node('ShaderNodeCombineXYZ', u_tex, v_tex, 0.0).outputs[0]
+
+    # Spatial floor UV bounds check (with 2 cm tolerance so edges stay crisp, distant parts outside floor stay 0)
+    u_m = t.math('ADD', t.vmath('DOT_PRODUCT', P, proj['mu_vec']), proj['mu_off'])
+    v_m = t.math('ADD', t.vmath('DOT_PRODUCT', P, proj['mv_vec']), proj['mv_off'])
+    in_u = t.math('MULTIPLY', t.math('GREATER_THAN', u_m, proj['uv_lo'][0] - 0.02),
+                  t.math('LESS_THAN', u_m, proj['uv_hi'][0] + 0.02))
+    in_v = t.math('MULTIPLY', t.math('GREATER_THAN', v_m, proj['uv_lo'][1] - 0.02),
+                  t.math('LESS_THAN', v_m, proj['uv_hi'][1] + 0.02))
+    in_bounds = t.math('MULTIPLY', in_u, in_v)
+
+    # Height above floor mesh (flat exact plane, or curved local quadratic surface)
+    d_mesh = t.math('ADD', t.vmath('DOT_PRODUCT', P, n_floor), proj['n_off'])
+    if proj['curved']:
+        dp = t.vmath('SUBTRACT', P, proj['P_c'])
+        x1 = t.vmath('DOT_PRODUCT', dp, proj['t1'])
+        x2 = t.vmath('DOT_PRODUCT', dp, proj['t2'])
+        c0, c1, c2, c11, c12, c22 = proj['quad']
+        z_surf = t.math('MULTIPLY_ADD', x1, c1, c0)
+        z_surf = t.math('MULTIPLY_ADD', x2, c2, z_surf)
+        z_surf = t.math('MULTIPLY_ADD', t.math('MULTIPLY', x1, x1), c11, z_surf)
+        z_surf = t.math('MULTIPLY_ADD', t.math('MULTIPLY', x1, x2), c12, z_surf)
+        z_surf = t.math('MULTIPLY_ADD', t.math('MULTIPLY', x2, x2), c22, z_surf)
+        # Convert vertical offset to signed normal distance: (d_mesh - z_surf) / sqrt(1 + |grad z_surf|^2)
+        gx = t.math('MULTIPLY_ADD', x1, 2.0 * c11, t.math('MULTIPLY_ADD', x2, c12, c1))
+        gy = t.math('MULTIPLY_ADD', x2, 2.0 * c22, t.math('MULTIPLY_ADD', x1, c12, c2))
+        inv_cos = t.math('SQRT', t.math('ADD', 1.0, t.math('ADD', t.math('MULTIPLY', gx, gx), t.math('MULTIPLY', gy, gy))))
+        d_mesh = t.math('DIVIDE', t.math('SUBTRACT', d_mesh, z_surf), inv_cos)
+
+    # Exact height above the floor's carved relief: d_mesh + (1 - h_floor(uv)) * Depth
+    ext = 'REPEAT' if maps['tile'] else 'EXTEND'
+    h_node = t.named('ShaderNodeTexImage', {'Vector': uv_floor}, image=maps['height'], extension=ext)
+    h_floor = h_node.outputs['Color']
+    h_above = t.math('MULTIPLY_ADD', t.math('SUBTRACT', 1.0, h_floor), i['Depth'], d_mesh)
+    t.set(o['Height Above Relief'], h_above)
+
+    # Upward slope / angle-of-repose gating: dot(N_shaded, N_floor); vertical walls (dot=0) & overhangs (<0) get 0
+    n_unit = t.vmath('NORMALIZE', i['Normal'])
+    n_dot = t.vmath('DOT_PRODUCT', n_unit, n_floor)
+    slope_w = t.named('ShaderNodeMapRange', {
+        'Value': n_dot,
+        'From Min': t.math('SUBTRACT', i['Slope Min'], 0.15),
+        'From Max': t.math('ADD', i['Slope Min'], 0.30),
+        'To Min': 0.0, 'To Max': 1.0,
+    }, interpolation_type='SMOOTHSTEP', clamp=True).outputs['Result']
+
+    # Sharp bimodal loose-grain deposition: discrete Voronoi F1 grains whose survival probability drops with height,
+    # keeping each surviving grain 100% opaque floor material (bimodal rock-or-grain, never a soft alpha wash)
+    h_safe = t.math('MAXIMUM', i['Blend Height'], 1e-5)
+    h_norm = t.math('DIVIDE', h_above, h_safe)
+    in_h = t.math('MULTIPLY', t.math('GREATER_THAN', h_above, -0.005),
+                  t.math('GREATER_THAN', i['Blend Height'], 1e-5))
+    h_decay = t.named('ShaderNodeMapRange', {
+        'Value': h_norm, 'From Min': 0.0, 'From Max': 1.0, 'To Min': 1.0, 'To Max': 0.0,
+    }, clamp=True).outputs['Result']
+
+    scale_coarse = t.math('DIVIDE', 1.0, t.math('MAXIMUM', i['Grain Size'], 1e-4))
+    vor = t.named('ShaderNodeTexVoronoi', {'Vector': P, 'Scale': scale_coarse, 'Randomness': 1.0},
+                  voronoi_dimensions='3D', feature='F1', distance='EUCLIDEAN')
+    cid = t.node('ShaderNodeSeparateColor', vor.outputs['Color']).outputs['Red']
+    # 3D Voronoi F1 sphere cutoff at r=0.45 covers ~32% volume fraction -> scale cell survival probability by 3.2
+    # so expected grain area fraction near h=0 matches target Coverage cleanly while staying crisp & bimodal
+    grain_disc = t.named('ShaderNodeMapRange', {
+        'Value': vor.outputs['Distance'], 'From Min': 0.44, 'From Max': 0.46, 'To Min': 1.0, 'To Max': 0.0,
+    }, clamp=True).outputs['Result']
+    prob = t.math('MULTIPLY', t.math('MULTIPLY', t.math('MULTIPLY', i['Coverage'], slope_w), h_decay), 3.2)
+    grains = t.math('MULTIPLY', grain_disc, t.math('LESS_THAN', cid, prob))
+
+    # Fine-grit lip in the lowest 0..45% of Blend Height (scattered smaller sand/fines tucked at the base)
+    scale_fine = t.math('MULTIPLY', scale_coarse, 2.6)
+    vor_f = t.named('ShaderNodeTexVoronoi', {'Vector': P, 'Scale': scale_fine, 'Randomness': 1.0},
+                    voronoi_dimensions='3D', feature='F1', distance='EUCLIDEAN')
+    cid_f = t.node('ShaderNodeSeparateColor', vor_f.outputs['Color']).outputs['Red']
+    fine_disc = t.named('ShaderNodeMapRange', {
+        'Value': vor_f.outputs['Distance'], 'From Min': 0.44, 'From Max': 0.46, 'To Min': 1.0, 'To Max': 0.0,
+    }, clamp=True).outputs['Result']
+    h_fine = t.named('ShaderNodeMapRange', {
+        'Value': h_norm, 'From Min': 0.0, 'From Max': 0.45, 'To Min': 1.0, 'To Max': 0.0,
+    }, clamp=True).outputs['Result']
+    prob_f = t.math('MULTIPLY', t.math('MULTIPLY', t.math('MULTIPLY', i['Coverage'], slope_w), h_fine), 1.8)
+    fines = t.math('MULTIPLY', fine_disc, t.math('LESS_THAN', cid_f, prob_f))
+
+    raw_mask = t.math('MULTIPLY', t.math('MAXIMUM', grains, fines), t.math('MULTIPLY', in_h, in_bounds))
+    mask = t.math('MULTIPLY', raw_mask, gate, clamp=True)
+    t.set(o['Mask'], mask)
+
+    # Coherent multi-channel PBR replacement (Base Color, Roughness, Specular, world-space pebble Normal)
+    if maps['color'] is not None:
+        fl_col = t.named('ShaderNodeTexImage', {'Vector': uv_floor}, image=maps['color'], extension=ext).outputs['Color']
+    else:
+        fl_col = (0.35, 0.32, 0.28, 1.0)
+    if maps['roughness'] is not None:
+        fl_rough = t.named('ShaderNodeTexImage', {'Vector': uv_floor}, image=maps['roughness'], extension=ext).outputs['Color']
+    else:
+        fl_rough = maps['rough_val']
+    fl_spec = 0.35  # matte mineral/soil grain dielectric specular
+
+    # True world-space spherical-cap pebble normal (zero UV tangent mismatch on any object topology!)
+    # Voronoi F1 Position is in scaled space (P * scale_coarse), so d_grain = P * scale_coarse - Position points outward
+    d_grain = t.vmath('SUBTRACT', t.scale(P, scale_coarse), vor.outputs['Position'])
+    n_grain = t.vmath('NORMALIZE', t.vmath('MULTIPLY_ADD', d_grain, (0.6, 0.6, 0.6),
+                                           tuple(0.8 * c for c in n_floor)))
+
+    t.set(o['Base Color'], module_pom._vlerp(t, i['Base Color'], fl_col, mask))
+    t.set(o['Roughness'], t.lerp(i['Roughness'], fl_rough, mask))
+    t.set(o['Specular'], t.lerp(i['Specular'], fl_spec, mask))
+    t.set(o['Normal'], t.vmath('NORMALIZE', module_pom._vlerp(t, n_unit, n_grain, mask)))
+    t.nt.update_tag()
+    return t.nt
+
+
+def _find_object_bsdf(material):
+    """Active Principled BSDF of a contact object's material, or None."""
+    if material is None or not material.use_nodes or material.node_tree is None:
+        return None
+    nt = material.node_tree
+    out = next((n for n in nt.nodes if n.bl_idname == 'ShaderNodeOutputMaterial' and n.is_active_output), None)
+    if out is not None and out.inputs['Surface'].is_linked:
+        todo, seen = [module_pom.upstream(out.inputs['Surface'])], set()
+        while todo:
+            sock = todo.pop()
+            if sock is None or sock.node.name in seen:
+                continue
+            seen.add(sock.node.name)
+            if sock.node.bl_idname == 'ShaderNodeBsdfPrincipled':
+                return sock.node
+            for inp in sock.node.inputs:
+                if inp.is_linked:
+                    todo.append(module_pom.upstream(inp))
+    return next((n for n in nt.nodes if n.bl_idname == 'ShaderNodeBsdfPrincipled'), None)
+
+
+def _splice_blend(material, group, settings):
+    """Non-destructively splices (or updates) 'Hewn Contact Blend' right before the object's Principled BSDF.
+    For SPOM objects, wires Hewn.outputs['Hit Position'] into Position so blending registers to the carved relief."""
+    bsdf = _find_object_bsdf(material)
+    if bsdf is None:
+        return False
+    nt = material.node_tree
+    nodes, links = nt.nodes, nt.links
+    blend = nodes.get(BLEND_NODE)
+    if blend is not None and blend.node_tree != group:
+        # Switching to a different floor's blend group: cleanly restore BSDF first so links are never dropped
+        _unsplice_blend(material)
+        blend = None
+    is_new = blend is None
+    if is_new:
+        blend = nodes.new('ShaderNodeGroup')
+        blend.name = blend.label = BLEND_NODE
+        blend.location = (bsdf.location[0] - 260, bsdf.location[1])
+        blend.width = 210
+        blend.node_tree = group
+
+    # Wire Position: SPOM Hit Position when the object itself has a Hewn node, else Geometry.Position
+    obj_pom = module_pom.find_node(nt)
+    geo = nodes.get(BLEND_GEO)
+    if obj_pom is not None and 'Hit Position' in obj_pom.outputs:
+        pos_sock = obj_pom.outputs['Hit Position']
+    else:
+        if geo is None:
+            geo = nodes.new('ShaderNodeNewGeometry')
+            geo.name = geo.label = BLEND_GEO
+            geo.location = (blend.location[0] - 220, blend.location[1] + 80)
+        pos_sock = geo.outputs['Position']
+    for lk in list(blend.inputs['Position'].links):
+        links.remove(lk)
+    links.new(pos_sock, blend.inputs['Position'])
+
+    need_wire = is_new or not any(lk.from_node == blend for lk in bsdf.inputs['Base Color'].links)
+    if need_wire:
+        # Move existing BSDF inputs cleanly onto the blend node, remembering unlinked Normal for clean removal
+        mapping = [('Base Color', 'Base Color'), ('Roughness', 'Roughness'),
+                   ('Specular', 'Specular IOR Level'), ('Normal', 'Normal')]
+        for b_name, bsdf_name in mapping:
+            if bsdf_name not in bsdf.inputs:
+                continue
+            dst = bsdf.inputs[bsdf_name]
+            src = blend.inputs[b_name]
+            for lk in list(src.links):
+                links.remove(lk)
+            if dst.is_linked:
+                orig_from = dst.links[0].from_socket
+                for lk in list(dst.links):
+                    links.remove(lk)
+                links.new(orig_from, src)
+                if b_name == 'Normal':
+                    blend['spom_normal_unlinked'] = 0
+            else:
+                if b_name == 'Normal':
+                    if geo is None:
+                        geo = nodes.new('ShaderNodeNewGeometry')
+                        geo.name = geo.label = BLEND_GEO
+                        geo.location = (blend.location[0] - 220, blend.location[1] + 80)
+                    links.new(geo.outputs['Normal'], src)
+                    blend['spom_normal_unlinked'] = 1
+                else:
+                    src.default_value = dst.default_value[:] if hasattr(dst.default_value, '__len__') else dst.default_value
+            links.new(blend.outputs[b_name], dst)
+        blend['spom_floor_group'] = group.name
+
+    blend.inputs['Blend Height'].default_value = settings['height']
+    blend.inputs['Coverage'].default_value = settings['coverage']
+    blend.inputs['Grain Size'].default_value = settings['grain_size'] if settings['grain_size'] > 0 else group.interface.items_tree['Grain Size'].default_value
+    blend.inputs['Slope Min'].default_value = settings['slope_min']
+    blend.inputs['Depth'].default_value = group.interface.items_tree['Depth'].default_value
+    nt.update_tag()
+    material.update_tag()
+    return True
+
+
+def _unsplice_blend(material):
+    """Restores the object material's Principled BSDF links/defaults identically and removes the blend node."""
+    if material is None or not material.use_nodes or material.node_tree is None:
+        return
+    nt = material.node_tree
+    nodes, links = nt.nodes, nt.links
+    blend = nodes.get(BLEND_NODE)
+    if blend is None:
+        return
+    bsdf = _find_object_bsdf(material)
+    group = blend.node_tree
+    if bsdf is not None:
+        mapping = [('Base Color', 'Base Color'), ('Roughness', 'Roughness'),
+                   ('Specular', 'Specular IOR Level'), ('Normal', 'Normal')]
+        for b_name, bsdf_name in mapping:
+            if bsdf_name not in bsdf.inputs:
+                continue
+            dst = bsdf.inputs[bsdf_name]
+            if not any(lk.from_node == blend for lk in dst.links):
+                continue
+            for lk in list(dst.links):
+                links.remove(lk)
+            src = blend.inputs[b_name]
+            if b_name == 'Normal' and blend.get('spom_normal_unlinked'):
+                pass  # leave Normal unlinked as it originally was
+            elif src.is_linked:
+                links.new(src.links[0].from_socket, dst)
+            else:
+                dst.default_value = src.default_value[:] if hasattr(src.default_value, '__len__') else src.default_value
+    nodes.remove(blend)
+    geo = nodes.get(BLEND_GEO)
+    if geo is not None and not any(o.is_linked for o in geo.outputs):
+        nodes.remove(geo)
+    if group is not None and group.users == 0:
+        bpy.data.node_groups.remove(group)
+    nt.update_tag()
+    material.update_tag()
+
+
+def _material_still_blended(material, exclude=()):
+    """True if any live scene object (not in 'exclude') using 'material' still carries 'spom_contact_blend'."""
+    excl = set(exclude)
+    for o in bpy.data.objects:
+        if o in excl or not o.users_scene or not o.get('spom_contact_blend'):
+            continue
+        if any(slot.material == material for slot in o.material_slots):
+            return True
+    return False
+
+
+def apply_blend(floor, objects, height=None, coverage=None, grain_size=None, slope_min=None, depsgraph=None):
+    """Applies physically grounded loose-floor contact material blending to 'objects' standing on 'floor'.
+    Uses the floor's exact carved relief height and per-instance object attribute 'spom_contact_blend'."""
+    material, objects = _checked(floor, objects, shared=False)
+    relief = Relief(material)
+    surface = _Surface(floor, material, depsgraph)
+    maps = _floor_maps(material)
+    if maps['height'] is None:
+        return None
+    settings = blend_settings(floor)
+    if height is not None:
+        settings['height'] = float(height)
+    if coverage is not None:
+        settings['coverage'] = float(coverage)
+    if grain_size is not None:
+        settings['grain_size'] = float(grain_size)
+    if slope_min is not None:
+        settings['slope_min'] = float(slope_min)
+    proj = _floor_projection(surface, relief, objects, depsgraph)
+    group = _build_blend_group(material, proj, maps)
+    floor['spom_blend'] = True
+    floor['spom_blend_height'] = settings['height']
+    floor['spom_blend_coverage'] = settings['coverage']
+    floor['spom_blend_grain'] = settings['grain_size']
+    floor['spom_blend_slope'] = settings['slope_min']
+    # Clear blend flag on objects that were previously blended by this floor but are no longer touching
+    prev = _alive_key(floor, 'spom_blend_objects')
+    current_set = set(objects)
+    dropped = [o for o in prev if o not in current_set]
+    if dropped:
+        remove_blend(floor, dropped, clear_floor_flag=False)
+    blended = []
+    for obj in objects:
+        ok = False
+        for slot in obj.material_slots:
+            if slot.material is not None and slot.material != material:
+                ok |= _splice_blend(slot.material, group, settings)
+        if ok:
+            obj['spom_contact_blend'] = 1.0
+            obj.update_tag(refresh={'OBJECT'})
+            blended.append(obj)
+    floor['spom_blend_objects'] = {str(k): o for k, o in enumerate(blended)}
+    return dict(proj=proj, blended=[o.name for o in blended], group=group.name)
+
+
+def remove_blend(floor, objects=(), clear_floor_flag=True):
+    """Removes contact material blending from 'objects' (or all blended objects of 'floor'), restoring every
+    material's Principled BSDF graph identically when no other blended instance still uses that material."""
+    all_blended = _alive_key(floor, 'spom_blend_objects')
+    targets = list(objects) if objects else all_blended
+    mats = set()
+    for obj in targets:
+        if 'spom_contact_blend' in obj:
+            del obj['spom_contact_blend']
+            obj.update_tag(refresh={'OBJECT'})
+        for slot in obj.material_slots:
+            if slot.material is not None:
+                mats.add(slot.material)
+    for mat in mats:
+        if not _material_still_blended(mat, exclude=targets):
+            _unsplice_blend(mat)
+    keep = [o for o in all_blended if o not in targets]
+    if keep:
+        floor['spom_blend_objects'] = {str(k): o for k, o in enumerate(keep)}
+    elif 'spom_blend_objects' in floor:
+        del floor['spom_blend_objects']
+    if clear_floor_flag and not keep:
+        for key in ('spom_blend', 'spom_blend_height', 'spom_blend_coverage', 'spom_blend_grain', 'spom_blend_slope'):
+            if key in floor:
+                del floor[key]
+        mat = pom_material(floor)
+        if mat is not None:
+            grp = bpy.data.node_groups.get(BLEND_GROUP_PREFIX + mat.name)
+            if grp is not None and grp.users == 0:
+                bpy.data.node_groups.remove(grp)
+
+
 def build_map(floor, objects, settle=False, depsgraph=None, auto=False):
     """Creates or replaces the object map of 'floor' (its Hewn material): the objects' part inside the relief
     layer, baked in the floor's UV space. The march meets it like the relief; a hit on an object makes the floor
@@ -758,6 +1579,8 @@ def build_map(floor, objects, settle=False, depsgraph=None, auto=False):
     t0 = time.perf_counter()
     try:
         data, box, info = _bake(surface, relief, objects, depsgraph)
+    except np.linalg.LinAlgError:
+        raise
     except ValueError:  # no faces, not near the floor
         if not auto:
             raise
@@ -771,21 +1594,28 @@ def build_map(floor, objects, settle=False, depsgraph=None, auto=False):
     image['spom_box'] = box
     image['spom_floor'] = floor.name
     image['spom_sdf'] = 1  # B is a distance field: sampled Cubic (module_pom.set_objects)
+    image['spom_relief'] = 1 if info.get('relief_triangles', 0) > 0 else 0
     module_pom.set_objects(module_pom.find_node(material.node_tree).node_tree, image)
     floor['spom_objects'] = 1.0
-    floor['spom_contacts'] = {str(k): o for k, o in enumerate(info['touching'] or objects)}
+    active_contacts = info['touching'] or objects
+    floor['spom_contacts'] = {str(k): o for k, o in enumerate(active_contacts)}
     material.use_transparent_shadow = True  # light reaches the objects' sunk part between the stones
+    if floor.get('spom_blend'):
+        apply_blend(floor, active_contacts, depsgraph=depsgraph)
     return dict(info, bake=t1 - t0, image=time.perf_counter() - t1, triangles=0, drops=drops)
 
 
 def remove(floor, objects=()):
     """Removes 'objects' from the floor's contact objects (object map rebuilt around the others), or all of it if none
-    of them remains or 'objects' is empty: object map, and the floor's transparent shadows."""
+    of them remains or 'objects' is empty: object map, contact material blend, and the floor's transparent shadows."""
     material = pom_material(floor)
     keep = [o for o in contacts(floor) if o not in objects] if objects else []
+    if objects:
+        remove_blend(floor, objects, clear_floor_flag=False)
     if keep:
         return build_map(floor, keep)
-    for key in ('spom_objects', 'spom_contacts'):
+    remove_blend(floor, (), clear_floor_flag=False)
+    for key in ('spom_objects', 'spom_contacts', 'spom_manual_contacts'):
         if key in floor:
             del floor[key]
     if material is not None:

@@ -50,7 +50,7 @@ whose outline is never seen.
 
 ## 1. Install
 
-1. Download `Hewn-v0.4.0.zip` from the
+1. Download `Hewn-v0.4.1.zip` from the
    [Releases page](https://github.com/alanmsyarif/blender-hewn/releases) (do not unzip it).
 2. **Edit > Preferences > Add-ons**, the drop-down arrow at the top right of the list, **Install from Disk...**, pick the zip.
 3. Tick **Hewn** in the list. Nothing else to install: no Python packages, no model download.
@@ -160,7 +160,7 @@ immediately, no re-run needed.
 | Input | Use |
 |---|---|
 | **Depth** | Relief depth. Rescales the relief live, but AO and the wall decision were baked for the Depth at Generate: re-run for large changes. |
-| UV Scale, Tile | Set from the Mapping node and the Seamless option. Re-run rather than editing them. |
+| UV Scale, Tile | Set from the Mapping node (including linked `Value` / `Combine XYZ` Scale) and the Seamless option. Re-run rather than editing them. |
 | **Clip Margin** | Insets the UV square used for clipping on open meshes. |
 | **Step Texels** | EEVEE: one march step per this many texels of the height map crossed by the ray (Quality preset: 32 / 16 / 8), never fewer than **Steps**. Lower = cleaner grazing views, slower. 0 = off: EEVEE then marches the fixed **Steps** like Cycles. |
 | **Max Steps** | EEVEE, Step Texels on: most steps one ray may take (default 128; at least **Steps** are always taken). Caps the cost of rays that skim the surface. |
@@ -171,6 +171,8 @@ immediately, no re-run needed.
 | **Floor Cut** | 0 = off, range 0 to 1. Every part of the relief lower than this height becomes transparent, so what lies under the mesh shows through (sand between pebbles). The cut lies (1 - Floor Cut) x Depth below the mesh surface. |
 | **Shadow Steps**, **Shadow Strength**, **Shadow Softness** | Self-shadows toward the picked Light. |
 | Light Direction | Driven by the Light (purple = driver). Do not edit. |
+
+The **Hewn** node also outputs **Hit Position** (world position on the carved relief surface), which Contact Blend wires automatically on Hewn contact objects so loose grains register to the carved stones instead of the flat outer mesh.
 
 **Re-running** Generate on the same material replaces the maps, the node group and the drivers and keeps the inputs you
 tweaked, except Depth, Tile, UV Scale and the step counts, which come from the panel and the Mapping node. Re-run after
@@ -198,11 +200,11 @@ and the object's own sunk surface shows. Light reaches the sunk part between the
 |---|---|
 | **Settle objects** | First moves each object down along the floor normal until it rests on the highest stones under it. Moves your objects. |
 | **Auto update** | On by default. Any mesh that renders and reaches into the floor's relief gets contact, and one that leaves it is taken out; no selection needed. The map rebuilds once you stop moving, rotating, scaling or editing an object, or changing Depth, and follows animation in the viewport, in F12 renders and in Render Animation (re-baked every frame the objects moved). It does not settle again. Off: nothing changes by itself. |
+| **Blend (loose floor)** | Off by default (hard paving, cobbles and set stone stay crisp). Turn on for loose floors (gravel, pebbles, soil, sand) to scatter discrete grain-scale floor colour, roughness, specular and pebble normal onto upward-facing slopes of touching objects right above the floor's carved relief. |
+| **Height**, **Coverage**, **Slope** | Shown when **Blend (loose floor)** is ticked. **Height** (default 3 mm, 0–50 mm): how high above the carved floor relief grains can sit. **Coverage** (default 0.25): fraction of the lowest band covered by discrete grains. **Slope** (default 0.35): minimum upward `dot(Normal, floor normal)` to hold grains — vertical walls (`0`) and overhangs (`< 0`) shed them cleanly. |
 
-- **Remove**: with objects selected, takes them out of the contact; with only the floor selected, removes it all (the
-  object map). The floor renders exactly as before. Removed objects stay out: Auto update does not bring them
-  back. Select them and click **Contact** to bring them back; the objects already in are kept. Deleting a contact
-  object clears it from the map by itself.
+- **Contact Blend, in detail**: splices a `Hewn Contact Blend` group node directly before each touching object's `Principled BSDF`, keeping all existing texture links intact across rebuilds and F12 renders. On a Hewn contact object (SPOM-on-SPOM), `Position` is wired from `Hewn.Hit Position` so grains follow the carved relief rather than the flat mesh. Blending is gated by a per-instance object attribute (`spom_contact_blend`), so another object sharing the same material elsewhere stays completely untouched even at floor level. Files save and reopen without the add-on installed, and **Remove** unsplices the node and restores every material identically.
+- **Remove**: with objects selected, takes them out of the contact (and removes contact blending on them); with only the floor selected, removes it all (the object map and contact blend). The floor and objects render exactly as before. Removed objects stay out: Auto update does not bring them back. Select them and click **Contact** to bring them back; the objects already in are kept. Deleting a contact object clears it from the map by itself.
 - **Upgrading from 0.2.1 or older** changes existing scenes: with Auto update on, objects already resting in the
   relief of a Hewn floor start sinking in when the file is opened and rendered. Click **Remove** (or turn
   Auto update off) to keep the old look.
@@ -211,16 +213,19 @@ and the object's own sunk surface shows. Light reaches the sunk part between the
   patch object, its mask and its Geometry Nodes group are deleted and the floor gets an Object Map of the same objects
   (not settled again). Run Generate once on the material to drop the old patch nodes from its node group (they do
   nothing any more).
-- Object Map, in detail: per texel of the floor's UV space it stores the top and bottom of the objects inside the
-  relief layer and the distance to their outline (16-bit), read with smooth (Cubic) filtering so the contact line
-  stays smooth in close-ups; maps made by 0.2.1 keep a texel-stepped outline until the next Contact or auto
-  update. Shadow rays crossing the floor meet the stones, so light reaches the
+- Object Map, in detail: per texel of the floor's UV space (square in world units even on rectangular floors) it stores
+  the top and bottom of the objects inside the relief layer and the distance to their outline (16-bit), read with smooth
+  (Cubic) filtering so the contact line stays smooth in close-ups; maps made by 0.2.1 keep a texel-stepped outline until
+  the next Contact or auto update. Mirrored (negative-scale) objects, inverted-normal closed meshes, open vertical
+  sheets, flattened cube/slab floors and contacts straddling a floor UV seam are handled automatically (UV seams fall
+  back to exact 3D raycast baking). Shadow rays crossing the floor meet the stones, so light reaches the
   object's sunk part only between them. The floor's own self-shadow (toward the panel Light) ignores the objects:
   their real cast shadow already darkens the floor.
 - A contact object with its own Hewn material (a POM rock on a POM floor) is baked from its relief, not its
   flat mesh, so the floor does not open a dark gap where the rock's surface is carved in. Changing the rock's Depth or
   Mapping rebuilds the map. The bake then takes longer (about 0.5 s instead of 0.2-0.4 s for a 0.3 m rock).
-  When two Hewn objects touch, only the larger one (the ground) takes the other as a contact.
+  When two Hewn objects touch, the larger footprint (comparing 3D bounding extents) takes the other as a contact, so a
+  floor and an equal-length wall still pair cleanly.
 - After editing the **floor** mesh, click Contact again: Auto update watches the contact objects and Depth, not the
   floor.
 - The floor's material gets **transparent shadows** while a contact exists, also an automatic one (light must reach
@@ -248,11 +253,12 @@ and the object's own sunk surface shows. Light reaches the sunk part between the
   objects touch the floor). So does the cast shadow, unless Relief Shadows is on.
 - Contact: one contact floor per material. For a second floor with objects on it, give it its own copy
   of the material (Material tab: click the number next to the material name), select that floor, then run **Generate**
-  on the copy's colour image: the copy gets its own maps. Keep the contacts away from UV seams and island borders.
+  on the copy's colour image: the copy gets its own maps.
 - Contact: the part of an object **above** the floor still casts its shadow on the flat floor surface, not on the
-  stones (the shadow lands up to Depth x tan(sun angle) off where the relief is deep). Objects thinner than one march
-  step (a thin pole seen at a grazing angle) can slip between two samples: raise Steps (the object map is sampled at
-  the fixed Steps, also in EEVEE).
+  stones (the shadow lands up to Depth x tan(sun angle) off where the relief is deep). In EEVEE (`Step Texels > 0`),
+  solid contact objects are marched per-pixel (box-culled outside the object box, at least 0.5 step per object-map
+  texel) so thin planks and poles stay intact at grazing angles; in Cycles (and for carved SPOM-on-SPOM contacts) the
+  object map is sampled at `Steps`, so very thin objects seen edge-on in Cycles may need higher `Steps`.
 - Contact in Cycles: with nothing below the floor, the sunk band of an object can read lighter than real geometry
   (its bounce rays going down meet nothing). A ground or a dark world below the floor hides it.
 - Blender 5.0, EEVEE: the thin sunk band of a contact object can shade differently from one render to the next (5.3 is

@@ -32,6 +32,8 @@ OLD_NAME = 'Silhouette POM'  # NODE_NAME before 0.4.0 (rename_old)
 OBJECTS = 'SPOM Objects'
 OBJECT_REFINES = 6
 STEPS = 'SPOM Steps'
+STEPS_PX = 'SPOM Steps Per Pixel'
+OBJECTS_TEXELS = 'SPOM Objects Texels'
 
 
 # ------------------------------------------------------------------------
@@ -73,7 +75,16 @@ def texture_size(obj, color_node):
     size = np.sqrt(area / max(uv_area, 1e-12))
     source = upstream(color_node.inputs['Vector'])
     if source is not None and source.node.bl_idname == 'ShaderNodeMapping':
-        size /= max(np.mean(np.abs(source.node.inputs['Scale'].default_value[:2])), 1e-6)
+        scale_in = source.node.inputs['Scale']
+        src_s = upstream(scale_in)
+        if src_s is not None and src_s.node.bl_idname == 'ShaderNodeValue':
+            sx = sy = float(src_s.default_value)
+        elif src_s is not None and src_s.node.bl_idname == 'ShaderNodeCombineXYZ':
+            sx = float(upstream(src_s.node.inputs['X']).default_value) if src_s.node.inputs['X'].is_linked and upstream(src_s.node.inputs['X']).node.bl_idname == 'ShaderNodeValue' else float(src_s.node.inputs['X'].default_value)
+            sy = float(upstream(src_s.node.inputs['Y']).default_value) if src_s.node.inputs['Y'].is_linked and upstream(src_s.node.inputs['Y']).node.bl_idname == 'ShaderNodeValue' else float(src_s.node.inputs['Y'].default_value)
+        else:
+            sx, sy = scale_in.default_value[0], scale_in.default_value[1]
+        size /= max(0.5 * (abs(sx) + abs(sy)), 1e-6)
     return size
 
 
@@ -336,21 +347,17 @@ def _march(t, ray, steps, refines, jitter, per_pixel=None):
     return zone.outputs
 
 
-def _object_march(t, ray, steps, jitter):
-    """First object of the object map along the ray (same samples as the relief march). Two candidates, each refined by
-    bisection: A, the first step that went through an object (thin slabs, walls between two samples), bisected on
-    'inside an outline and below its top' then kept if the ray is inside the object there (a ray that entered the
-    outline below the object passes under it); B, the first sample inside an object, bisected on 'inside' (undercut
-    faces: the ray entered the outline below the object, then the object's underside came down to it). A first, else B.
-    Iterations are set by set_objects (0 without a map). Returns (hit 0/1, ray fraction, ray fraction where it first
-    is inside an outline (2: never))."""
-    state, zone = t.repeat(0, Found=0.0, SLo=0.0, SHi=0.0, PFound=0.0, PLo=0.0, PHi=0.0, In=0.0, SIn=2.0)
-    state['Iteration'].node.label = OBJECTS + ' March'
+def _obj_linear(t, ray, steps, jitter, init, label, per_pixel=False):
+    """One linear march pass of the object map (Iterations set by set_objects: 0 without a map)."""
+    state, zone = t.repeat(0, **init)
+    state['Iteration'].node.label = label
     # min(jitter, SIn) = jitter (<= 0; SIn >= 0), but tied to the loop state: Cycles unrolls the steps and compiles them
     # in sweeps over ready nodes, so values that depend only on the step index are computed for every step up front and
     # held on the SVM stack (Blender 5.3, object map: overflow from Steps 32 without the tie, from 64 with it)
     tied = t.math('MINIMUM', jitter, state['SIn'])
     s = t.math('ADD', t.math('DIVIDE', t.math('ADD', state['Iteration'], 1.0), steps), tied)
+    if per_pixel:
+        s = t.math('MINIMUM', s, 1.0)
     prev = t.math('SUBTRACT', s, t.math('DIVIDE', 1.0, steps))
     obj = _objects(t, ray, _obj_uv(t, ray, s), _below(t, ray, s), _below(t, ray, prev))
     for found, lo, hi, test in (('Found', 'SLo', 'SHi', obj['swept']), ('PFound', 'PLo', 'PHi', obj['point'])):
@@ -360,14 +367,31 @@ def _object_march(t, ray, steps, jitter):
     # First sample inside an outline (at any depth): shadow rays (see build_group)
     t.set(zone.inputs['In'], t.math('MAXIMUM', state['In'], obj['present']))
     t.set(zone.inputs['SIn'], t.lerp(state['SIn'], s, t.math('MULTIPLY', obj['present'], t.math('SUBTRACT', 1.0, state['In']))))
-    s_in = zone.outputs['SIn']
+    return {k: zone.outputs[k] for k in init}
+
+
+def _object_march(t, ray, steps, jitter, per_pixel=None):
+    """First object of the object map along the ray (fixed count in Cycles; adaptive per-pixel & box-culled in EEVEE
+    when Step Texels > 0 so thin planks / walls at grazing angles are not stepped over). Two candidates, each refined by
+    bisection: A, the first step that went through an object, bisected on 'inside an outline and below its top' then
+    kept if the ray is inside the object there; B, the first sample inside an object, bisected on 'inside'. A first,
+    else B. Iterations are set by set_objects (0 without a map). Returns (hit 0/1, ray fraction, ray fraction where it
+    first is inside an outline (2: never))."""
+    init = dict(Found=0.0, SLo=0.0, SHi=0.0, PFound=0.0, PLo=0.0, PHi=0.0, In=0.0, SIn=2.0)
+    state = _obj_linear(t, ray, steps, jitter, init, OBJECTS + ' March', per_pixel=False)
+    step_inv = t.math('DIVIDE', 1.0, steps)
+    if per_pixel is not None:
+        n_px, jitter_px, use_px = per_pixel
+        state = _obj_linear(t, ray, n_px, jitter_px, state, OBJECTS + ' Per Pixel March', per_pixel=True)
+        step_inv = t.lerp(step_inv, t.math('DIVIDE', 1.0, n_px), use_px)
+    s_in = state['SIn']
 
     keys = ('Found', 'SLo', 'SHi', 'PFound', 'PLo', 'PHi')
     # The outline entry is bisected too (ILo .. IHi): the first sample inside is up to a step late, and a light ray that
     # skims a stone top and enters the outline right behind it then counts the stone as first: the floor shadowed the
     # objects' sunk part in a jittered band along the stones (dark spiky fringe on a box face, 2026-12-03)
-    state, zone = t.repeat(0, **{k: zone.outputs[k] for k in keys}, IHi=s_in,
-                           ILo=t.math('SUBTRACT', s_in, t.math('DIVIDE', 1.0, steps)))
+    state, zone = t.repeat(0, **{k: state[k] for k in keys}, IHi=s_in,
+                           ILo=t.math('SUBTRACT', s_in, step_inv))
     state['Iteration'].node.label = OBJECTS + ' Refine'
     for k in ('Found', 'PFound'):
         t.set(zone.inputs[k], state[k])
@@ -407,7 +431,7 @@ def build_group(name, color_img, images, shadow, relief_shadows=False):
         inputs += [('Shadow Steps', 'Int', shadow_steps), ('Shadow Strength', 'Float', 1.0),
                    ('Shadow Softness', 'Float', 0.2), ('Light Direction', 'Vector', (0.0, 0.0, 1.0))]
     outputs = [('Base Color', 'Color'), ('Roughness', 'Float'), ('Specular', 'Float'),
-               ('Normal', 'Vector'), ('Alpha', 'Float')]
+               ('Normal', 'Vector'), ('Alpha', 'Float'), ('Hit Position', 'Vector')]
     t, i, o = _new_group(name, inputs, outputs)
     floor_cut = t.nt.interface.items_tree['Floor Cut']
     floor_cut.min_value, floor_cut.max_value = 0.0, 1.0
@@ -493,7 +517,6 @@ def build_group(name, color_img, images, shadow, relief_shadows=False):
     steps = cycles_max(CYCLES_MAX_STEPS)
     jitter = t.math('DIVIDE', dither, t.math('MULTIPLY', steps, -1.0))
     obj_steps = cycles_max(CYCLES_MAX_OBJECT_STEPS)
-    obj_steps.node.name = STEPS  # the object march's count (set_objects)
     # Step Texels > 0, EEVEE: as many steps as the ray crosses texels of the height map / Step Texels (grazing rays
     # cross hundreds, near normal ones a few), between Steps and Max Steps. Cycles keeps Steps (constant count).
     # At least Steps, not 4: at 45 deg rays cross only 9-12 steps' worth of texels at Step Texels 16, too few on stone
@@ -501,6 +524,23 @@ def build_group(name, color_img, images, shadow, relief_shadows=False):
     per_pixel = t.math('MULTIPLY', eevee, t.math('GREATER_THAN', i['Step Texels'], 0.0))
     texels = t.vmath('LENGTH', t.vmath('MULTIPLY', vel_tex, (*images['height'].size, 0.0)))
     n_px = t.math('MINIMUM', t.math('MAXIMUM', t.math('DIVIDE', texels, i['Step Texels']), i['Steps']), i['Max Steps'])
+    # Object march counts: Cycles runs constant min(Steps, CYCLES_MAX_OBJECT_STEPS) in Zone 1 and skips Zone 2;
+    # EEVEE (Step Texels > 0) skips Zone 1 and runs Zone 2 only on rays crossing the object box [0,1]^2, at >= 0.5
+    # step per object-map texel (so thin planks / walls at grazing angles are not stepped over)
+    obj_count_fixed = t.math('MULTIPLY', obj_steps, t.math('SUBTRACT', 1.0, per_pixel))
+    obj_count_fixed.node.name = STEPS
+    obj_texel_node = t.node('ShaderNodeVectorMath', ray['ObjVel'], (1.0, 1.0, 0.0), operation='MULTIPLY')
+    obj_texel_node.name = OBJECTS_TEXELS
+    obj_len = t.vmath('LENGTH', obj_texel_node.outputs['Vector'])
+    obj_n_px = t.math('MINIMUM', t.math('MAXIMUM', t.math('MULTIPLY', obj_len, 0.5), i['Steps']), i['Max Steps'])
+    uv0, uv1 = ray['ObjUV'], t.vmath('ADD', ray['ObjUV'], ray['ObjVel'])
+    bmin = t.node('ShaderNodeSeparateXYZ', t.vmath('MINIMUM', uv0, uv1)).outputs
+    bmax = t.node('ShaderNodeSeparateXYZ', t.vmath('MAXIMUM', uv0, uv1)).outputs
+    ray_in_box = t.math('MULTIPLY',
+                        t.math('MULTIPLY', t.math('GREATER_THAN', bmax[0], 0.0), t.math('LESS_THAN', bmin[0], 1.0)),
+                        t.math('MULTIPLY', t.math('GREATER_THAN', bmax[1], 0.0), t.math('LESS_THAN', bmin[1], 1.0)))
+    obj_count_px = t.math('MULTIPLY', t.math('MULTIPLY', t.math('CEIL', obj_n_px), per_pixel), ray_in_box)
+    obj_count_px.node.name = STEPS_PX
     state = _march(t, ray, steps, i['Refine Steps'], jitter,
                    (n_px, t.math('MULTIPLY', t.math('CEIL', n_px), per_pixel),
                     t.math('DIVIDE', dither, t.math('MULTIPLY', n_px, -1.0)),
@@ -509,6 +549,10 @@ def build_group(name, color_img, images, shadow, relief_shadows=False):
     s = t.lerp(1.0, _secant(t, state), found)
     uv = t.vmath('MULTIPLY_ADD', vel_tex, s, i['Vector'])
     uv_mesh = t.vmath('MULTIPLY_ADD', vel_mesh, s, t.node('ShaderNodeTexCoord').outputs['UV'])
+    # Marched world hit point on the carved relief surface (Position - view * s * t_max) for SPOM-on-SPOM contact blend
+    t_hit = t.math('MULTIPLY', s, t_max)
+    hit_pos = t.vmath('MULTIPLY_ADD', view, t.math('MULTIPLY', t_hit, -1.0), geo['Position'])
+    t.set(o['Hit Position'], hit_pos)
 
     # Alpha : ray hit (or reached bottom), inside UV square (minus margin) unless tiling, front faces only.
     # Floor Cut : hits below that height are transparent (the geometry under the relief shows)
@@ -522,7 +566,9 @@ def build_group(name, color_img, images, shadow, relief_shadows=False):
     alpha = t.math('MULTIPLY', t.math('MULTIPLY', alpha, keep), t.math('SUBTRACT', 1.0, back))
     # Object map: the ray met an object (high end of the final bracket inside one) -> transparent, the object's own
     # sunk surface behind the floor shows; to shadow rays too (light reaches it between the stones)
-    obj_hit, s_obj, s_in = _object_march(t, ray, obj_steps, t.math('DIVIDE', dither, t.math('MULTIPLY', obj_steps, -1.0)))
+    obj_hit, s_obj, s_in = _object_march(
+        t, ray, obj_steps, t.math('DIVIDE', dither, t.math('MULTIPLY', obj_steps, -1.0)),
+        (obj_n_px, t.math('DIVIDE', dither, t.math('MULTIPLY', obj_n_px, -1.0)), per_pixel))
     obj_first = t.math('MULTIPLY', obj_hit, t.math('LESS_THAN', s_obj, s))
     alpha = t.math('MULTIPLY', alpha, t.math('SUBTRACT', 1.0, obj_first))
     # Shadow rays: only the objects' sunk parts receive light through the floor (the floor shades itself at its surface
@@ -607,6 +653,12 @@ def build_group(name, color_img, images, shadow, relief_shadows=False):
 def set_objects(group, image):
     """Object map of the group (module_contact), None: none. The image holds its UV box (origin, size)."""
     box = tuple(image['spom_box']) if image is not None else (0.0, 0.0, 1.0, 1.0)
+    # Solid objects step at >= 0.5 step/texel (catches thin planks & poles at grazing views); carved SPOM-on-SPOM
+    # objects step at Steps so the floor does not over-detect 1 mm grazing overhangs that the object's own POM carves
+    if image is not None and not image.get('spom_relief'):
+        size = (float(image.size[0]), float(image.size[1]), 0.0)
+    else:
+        size = (0.0, 0.0, 0.0)
     for node in group.nodes:
         if node.label == OBJECTS:
             node.image = image
@@ -614,20 +666,31 @@ def set_objects(group, image):
             node.interpolation = 'Cubic' if image is None or image.get('spom_sdf') else 'Closest'
         elif node.label == OBJECTS + ' Refine':
             node.inputs['Iterations'].default_value = OBJECT_REFINES if image is not None else 0
-        elif node.label == OBJECTS + ' March':  # as many steps as the relief march (Cycles: at most CYCLES_MAX_OBJECT_STEPS)
+        elif node.label == OBJECTS + ' March':  # fixed count (Cycles: at most CYCLES_MAX_OBJECT_STEPS; EEVEE: 0 when per-pixel)
             clamped = group.nodes.get(STEPS)  # (groups before Step Texels: none)
-            steps = clamped.outputs[0] if clamped else                 next(n for n in group.nodes if n.bl_idname == 'NodeGroupInput').outputs['Steps']
+            steps = clamped.outputs[0] if clamped else next(n for n in group.nodes if n.bl_idname == 'NodeGroupInput').outputs['Steps']
             if image is None:
-                for link in node.inputs['Iterations'].links:
+                for link in list(node.inputs['Iterations'].links):
                     group.links.remove(link)
                 node.inputs['Iterations'].default_value = 0
             elif not node.inputs['Iterations'].is_linked:
                 group.links.new(steps, node.inputs['Iterations'])
+        elif node.label == OBJECTS + ' Per Pixel March':  # adaptive & box-culled EEVEE object march (0 in Cycles)
+            px = group.nodes.get(STEPS_PX)
+            if image is None or px is None:
+                for link in list(node.inputs['Iterations'].links):
+                    group.links.remove(link)
+                node.inputs['Iterations'].default_value = 0
+            elif not node.inputs['Iterations'].is_linked:
+                group.links.new(px.outputs[0], node.inputs['Iterations'])
+        elif node.name == OBJECTS_TEXELS:
+            node.inputs[1].default_value = size
         elif node.name.startswith(OBJECTS + ' Scale'):
             node.inputs[1].default_value = (1 / box[2], 1 / box[3], 0.0)
         elif node.name == OBJECTS + ' Map':
             node.inputs[1].default_value = (1 / box[2], 1 / box[3], 0.0)
             node.inputs[2].default_value = (-box[0] / box[2], -box[1] / box[3], 0.0)
+    group.update_tag()
 
 
 # ------------------------------------------------------------------------
@@ -877,12 +940,18 @@ def generate(obj, material, color_node, maps, depth=0.03, quality='MEDIUM', tile
             pom.inputs[name].default_value = value
     pom.inputs['Tile'].default_value = float(tile)
 
-    # Same texture coordinates as the color image (e.g. from a Mapping node, whose scale is used)
+    # Same texture coordinates as the color image (e.g. from a Mapping node, whose scale is used, including linked Scale)
+    for lk in list(pom.inputs['UV Scale'].links):
+        links.remove(lk)
     pom.inputs['UV Scale'].default_value = (1.0, 1.0, 1.0)
     source = upstream(color_node.inputs['Vector'])
     if source is not None:
-        if source.node.bl_idname == 'ShaderNodeMapping' and not source.node.inputs['Scale'].is_linked:
-            pom.inputs['UV Scale'].default_value = source.node.inputs['Scale'].default_value
+        if source.node.bl_idname == 'ShaderNodeMapping':
+            scale_in = source.node.inputs['Scale']
+            if scale_in.is_linked:
+                links.new(upstream(scale_in), pom.inputs['UV Scale'])
+            else:
+                pom.inputs['UV Scale'].default_value = scale_in.default_value
     else:
         uv_node = nodes.get(NODE_NAME + ' UV') or nodes.new('ShaderNodeTexCoord')
         uv_node.name = uv_node.label = NODE_NAME + ' UV'
@@ -918,4 +987,6 @@ def generate(obj, material, color_node, maps, depth=0.03, quality='MEDIUM', tile
     material.use_backface_culling = True
     material.use_transparent_shadow = relief_shadows or objects is not None
     pom['spom_relief_shadows'] = relief_shadows
+    if color_node.image is not None:
+        pom['spom_color'] = color_node.image.name
     return pom
