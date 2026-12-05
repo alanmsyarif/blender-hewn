@@ -50,7 +50,7 @@ whose outline is never seen.
 
 ## 1. Install
 
-1. Download `Hewn-v0.4.1.zip` from the
+1. Download `Hewn-v0.4.2.zip` from the
    [Releases page](https://github.com/alanmsyarif/blender-hewn/releases) (do not unzip it).
 2. **Edit > Preferences > Add-ons**, the drop-down arrow at the top right of the list, **Install from Disk...**, pick the zip.
 3. Tick **Hewn** in the list. Nothing else to install: no Python packages, no model download.
@@ -200,10 +200,10 @@ and the object's own sunk surface shows. Light reaches the sunk part between the
 |---|---|
 | **Settle objects** | First moves each object down along the floor normal until it rests on the highest stones under it. Moves your objects. |
 | **Auto update** | On by default. Any mesh that renders and reaches into the floor's relief gets contact, and one that leaves it is taken out; no selection needed. The map rebuilds once you stop moving, rotating, scaling or editing an object, or changing Depth, and follows animation in the viewport, in F12 renders and in Render Animation (re-baked every frame the objects moved). It does not settle again. Off: nothing changes by itself. |
-| **Blend (loose floor)** | Off by default (hard paving, cobbles and set stone stay crisp). Turn on for loose floors (gravel, pebbles, soil, sand) to scatter discrete grain-scale floor colour, roughness, specular and pebble normal onto upward-facing slopes of touching objects right above the floor's carved relief. |
-| **Height**, **Coverage**, **Slope** | Shown when **Blend (loose floor)** is ticked. **Height** (default 3 mm, 0–50 mm): how high above the carved floor relief grains can sit. **Coverage** (default 0.25): fraction of the lowest band covered by discrete grains. **Slope** (default 0.35): minimum upward `dot(Normal, floor normal)` to hold grains — vertical walls (`0`) and overhangs (`< 0`) shed them cleanly. |
+| **Loose floor (blend)** | Off by default (hard paving, cobbles and set stone stay crisp). Stored per floor (selecting a floor shows its own state). Turn on for loose floors (gravel, pebbles, soil, sand) to scatter discrete grain-scale floor colour, roughness, specular and pebble normal onto upward-facing slopes of touching objects right above the floor's carved relief. |
+| **Blend Height**, **Coverage**, **Slope Min** | Shown when **Loose floor (blend)** is ticked. **Blend Height** (default 3 mm, 0–100 mm; soft max 30 mm for deep sand drift): how high above the carved floor relief grains can sit. **Coverage** (default 0.25): fraction of the lowest band covered by discrete grains (grain diameter auto-estimated from fine ~3 mm sand up to ~14 mm gravel/pebbles). **Slope Min** (default 0.35): minimum upward `dot(Normal, floor normal)` to hold grains — vertical walls (`0`) and overhangs (`< 0`) shed them cleanly. |
 
-- **Contact Blend, in detail**: splices a `Hewn Contact Blend` group node directly before each touching object's `Principled BSDF`, keeping all existing texture links intact across rebuilds and F12 renders. On a Hewn contact object (SPOM-on-SPOM), `Position` is wired from `Hewn.Hit Position` so grains follow the carved relief rather than the flat mesh. Blending is gated by a per-instance object attribute (`spom_contact_blend`), so another object sharing the same material elsewhere stays completely untouched even at floor level. Files save and reopen without the add-on installed, and **Remove** unsplices the node and restores every material identically.
+- **Contact Blend, in detail**: splices a per-floor `Hewn Contact Blend (<floor>)` group node before each touching object's `Principled BSDF`, keeping all existing texture links intact across rebuilds and F12 renders (including `Subdivision` and Geometry Nodes modifiers). When an object touches two or more loose floors (3+ overlapping Hewn meshes), their blend nodes chain cleanly and can be removed in any order. On a Hewn contact object (SPOM-on-SPOM), `Position` is wired from `Hewn.Hit Position` (0.3.x and 0.4.0 Hewn groups are upgraded in-place automatically) so grains follow the carved relief rather than the flat mesh. Each floor is gated by its own per-instance object attribute (`spom_cb_*`, summarized by `spom_contact_blend`), so another object sharing the same material elsewhere stays completely untouched even at floor level. Files save and reopen without the add-on installed, and **Remove** unsplices only that floor's node and restores the original material identically when the last floor leaves.
 - **Remove**: with objects selected, takes them out of the contact (and removes contact blending on them); with only the floor selected, removes it all (the object map and contact blend). The floor and objects render exactly as before. Removed objects stay out: Auto update does not bring them back. Select them and click **Contact** to bring them back; the objects already in are kept. Deleting a contact object clears it from the map by itself.
 - **Upgrading from 0.2.1 or older** changes existing scenes: with Auto update on, objects already resting in the
   relief of a Hewn floor start sinking in when the file is opened and rendered. Click **Remove** (or turn
@@ -221,11 +221,7 @@ and the object's own sunk surface shows. Light reaches the sunk part between the
   back to exact 3D raycast baking). Shadow rays crossing the floor meet the stones, so light reaches the
   object's sunk part only between them. The floor's own self-shadow (toward the panel Light) ignores the objects:
   their real cast shadow already darkens the floor.
-- A contact object with its own Hewn material (a POM rock on a POM floor) is baked from its relief, not its
-  flat mesh, so the floor does not open a dark gap where the rock's surface is carved in. Changing the rock's Depth or
-  Mapping rebuilds the map. The bake then takes longer (about 0.5 s instead of 0.2-0.4 s for a 0.3 m rock).
-  When two Hewn objects touch, the larger footprint (comparing 3D bounding extents) takes the other as a contact, so a
-  floor and an equal-length wall still pair cleanly.
+- A contact object with its own Hewn material (a POM rock or a coplanar cobblestone patch on a POM sand floor) is baked from its relief, not its flat mesh, so the floor does not open a dark gap where the surface is carved in. Upward-facing planar SPOM patches on flat floors evaluate their height map directly per object-map texel (stone-by-stone height blending with zero triangle-budget starvation and an alpha edge guard that prevents border sky holes when 3+ Hewn meshes overlap). Changing a contact object's Depth or Mapping rebuilds the map. When multiple Hewn objects touch, floor-vs-prop ranking compares rotation-invariant intrinsic dimensions (wide flat sheets outrank bulky rotated 3D props, then larger principal 2D footprint area), so a rotated 3D prop cannot outrank a flat floor patch underneath it.
 - After editing the **floor** mesh, click Contact again: Auto update watches the contact objects and Depth, not the
   floor.
 - The floor's material gets **transparent shadows** while a contact exists, also an automatic one (light must reach

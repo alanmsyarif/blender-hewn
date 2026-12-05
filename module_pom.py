@@ -139,14 +139,14 @@ def bake_surface_attributes(mesh):
 
 
 def _png(img):
-    """PNG file bytes of a H,W,C (C = 1 or 3, top row first) uint8 or uint16 array."""
+    """PNG file bytes of a H,W,C (C = 1, 3 or 4, top row first) uint8 or uint16 array."""
     rows = np.ascontiguousarray(img, img.dtype.newbyteorder('>')).view(np.uint8).reshape(img.shape[0], -1)
     up = rows.copy()
     up[1:] -= rows[:-1]  # 'Up' filter : smooth maps compress better
 
     def chunk(tag, data):
         return struct.pack('>I', len(data)) + tag + data + struct.pack('>I', zlib.crc32(tag + data))
-    header = struct.pack('>IIBBBBB', img.shape[1], img.shape[0], 8 * img.itemsize, {1: 0, 3: 2}[img.shape[2]], 0, 0, 0)
+    header = struct.pack('>IIBBBBB', img.shape[1], img.shape[0], 8 * img.itemsize, {1: 0, 3: 2, 4: 6}[img.shape[2]], 0, 0, 0)
     return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', header) +
             chunk(b'IDAT', zlib.compress(np.insert(up, 0, 2, axis=1).tobytes(), 1)) + chunk(b'IEND', b''))
 
@@ -154,7 +154,7 @@ def _png(img):
 def new_image(name, np_img, is_float):
     """Creates (or updates) a Non-Color image from a C,H,W or H,W array in [0,1], packed in the
     .blend as a PNG (16 bit if 'is_float' : 6x smaller than the float EXR Blender would pack)."""
-    img = np.moveaxis(np_img[None] if np_img.ndim == 2 else np_img[:3], 0, -1)
+    img = np.moveaxis(np_img[None] if np_img.ndim == 2 else np_img[:4], 0, -1)
     dtype = np.uint16 if is_float else np.uint8
     data = _png((np.clip(img, 0, 1) * np.iinfo(dtype).max + 0.5).astype(dtype))
     bl_img = bpy.data.images.new(name, 1, 1)
@@ -569,7 +569,15 @@ def build_group(name, color_img, images, shadow, relief_shadows=False):
     obj_hit, s_obj, s_in = _object_march(
         t, ray, obj_steps, t.math('DIVIDE', dither, t.math('MULTIPLY', obj_steps, -1.0)),
         (obj_n_px, t.math('DIVIDE', dither, t.math('MULTIPLY', obj_n_px, -1.0)), per_pixel))
-    obj_first = t.math('MULTIPLY', obj_hit, t.math('LESS_THAN', s_obj, s))
+    # Planar open-sheet edge guard: prevents oblique rays entering outside a coplanar sheet's mesh from turning the
+    # host floor transparent into empty sky (A = 1.0 on 3D hits & 3-ch maps, 0.5 inside planar sheet, 0.0 outside)
+    obj_a0 = t.named('ShaderNodeTexImage', {'Vector': ray['ObjUV']}, extension='CLIP', interpolation='Closest')
+    obj_a0.label = OBJECTS + ' Mask'
+    obj_ah = t.named('ShaderNodeTexImage', {'Vector': _obj_uv(t, ray, s_obj)}, extension='CLIP', interpolation='Closest')
+    obj_ah.label = OBJECTS + ' Mask'
+    planar_ok = t.math('MAXIMUM', t.math('GREATER_THAN', obj_a0.outputs['Alpha'], 0.25),
+                       t.math('GREATER_THAN', obj_ah.outputs['Alpha'], 0.75))
+    obj_first = t.math('MULTIPLY', t.math('MULTIPLY', obj_hit, t.math('LESS_THAN', s_obj, s)), planar_ok)
     alpha = t.math('MULTIPLY', alpha, t.math('SUBTRACT', 1.0, obj_first))
     # Shadow rays: only the objects' sunk parts receive light through the floor (the floor shades itself at its surface
     # with its own march), so the floor lets a light ray through once it reaches an object's outline before the stones,
@@ -650,8 +658,75 @@ def build_group(name, color_img, images, shadow, relief_shadows=False):
     return t.nt
 
 
+def ensure_planar_guard(group):
+    """Upgrades a 0.3.x / 0.4.0 Hewn node group in-place with the planar open-sheet edge mask (reads Alpha of
+    SPOM Objects at s=0 and s=s_obj with Closest filtering so oblique rays entering outside a coplanar sheet never
+    punch sky holes through the host floor)."""
+    if group is None or group.library is not None:
+        return False
+    if any(n.label == OBJECTS + ' Mask' for n in group.nodes):
+        return True
+    obj_map = group.nodes.get(OBJECTS + ' Map')
+    obj_scale = group.nodes.get(OBJECTS + ' Scale')
+    ref_in = next((n for n in group.nodes if n.label == OBJECTS + ' Refine'), None)
+    if obj_map is None or obj_scale is None or ref_in is None or not getattr(ref_in, 'paired_output', None):
+        return False
+    ref_out = ref_in.paired_output
+    if 'PHi' not in ref_out.outputs:
+        return False
+
+    def _downstream(sock):
+        out, todo, seen = [], list(sock.links), set()
+        while todo:
+            lk = todo.pop()
+            n = lk.to_node
+            if n.bl_idname == 'NodeReroute':
+                if n.name not in seen:
+                    seen.add(n.name)
+                    todo.extend(n.outputs[0].links)
+            else:
+                out.append((n, lk.to_socket))
+        return out
+
+    s_obj_node = next((n for n, _ in _downstream(ref_out.outputs['PHi'])
+                       if n.bl_idname == 'ShaderNodeMath' and n.operation == 'MULTIPLY_ADD'), None)
+    if s_obj_node is None:
+        return False
+    lt_node = next((n for n, _ in _downstream(s_obj_node.outputs[0])
+                    if n.bl_idname == 'ShaderNodeMath' and n.operation == 'LESS_THAN'), None)
+    if lt_node is None:
+        return False
+    obj_first_node = next((n for n, _ in _downstream(lt_node.outputs[0])
+                           if n.bl_idname == 'ShaderNodeMath' and n.operation == 'MULTIPLY'), None)
+    if obj_first_node is None:
+        return False
+    out_links = list(obj_first_node.outputs[0].links)
+    if not out_links:
+        return False
+    dst_sockets = [lk.to_socket for lk in out_links]
+    for lk in out_links:
+        group.links.remove(lk)
+
+    t = _Tree(group)
+    uv0 = obj_map.outputs['Vector']
+    uv_hit = t.vmath('MULTIPLY_ADD', obj_scale.outputs['Vector'], s_obj_node.outputs[0], uv0)
+    a0 = t.named('ShaderNodeTexImage', {'Vector': uv0}, extension='CLIP', interpolation='Closest')
+    a0.label = OBJECTS + ' Mask'
+    ah = t.named('ShaderNodeTexImage', {'Vector': uv_hit}, extension='CLIP', interpolation='Closest')
+    ah.label = OBJECTS + ' Mask'
+    planar_ok = t.math('MAXIMUM', t.math('GREATER_THAN', a0.outputs['Alpha'], 0.25),
+                       t.math('GREATER_THAN', ah.outputs['Alpha'], 0.75))
+    gated = t.math('MULTIPLY', obj_first_node.outputs[0], planar_ok)
+    for dst in dst_sockets:
+        group.links.new(gated, dst)
+    group.update_tag()
+    return True
+
+
 def set_objects(group, image):
     """Object map of the group (module_contact), None: none. The image holds its UV box (origin, size)."""
+    if image is not None and image.get('spom_planar'):
+        ensure_planar_guard(group)
     box = tuple(image['spom_box']) if image is not None else (0.0, 0.0, 1.0, 1.0)
     # Solid objects step at >= 0.5 step/texel (catches thin planks & poles at grazing views); carved SPOM-on-SPOM
     # objects step at Steps so the floor does not over-detect 1 mm grazing overhangs that the object's own POM carves
@@ -664,6 +739,9 @@ def set_objects(group, image):
             node.image = image
             # Cubic for maps with a distance field (see _objects), Closest for 0.2.x binary maps
             node.interpolation = 'Cubic' if image is None or image.get('spom_sdf') else 'Closest'
+        elif node.label == OBJECTS + ' Mask':
+            node.image = image
+            node.interpolation = 'Closest'
         elif node.label == OBJECTS + ' Refine':
             node.inputs['Iterations'].default_value = OBJECT_REFINES if image is not None else 0
         elif node.label == OBJECTS + ' March':  # fixed count (Cycles: at most CYCLES_MAX_OBJECT_STEPS; EEVEE: 0 when per-pixel)
@@ -763,6 +841,78 @@ def rename_old(material):
     for fcurve in nt.animation_data.drivers if nt.animation_data else ():
         fcurve.data_path = fcurve.data_path.replace(f'nodes["{OLD_NAME}"]', f'nodes["{NODE_NAME}"]')
     return True
+
+
+def ensure_hit_position(pom):
+    """Ensures a Hewn group node exposes the 'Hit Position' output socket (upgrades 0.3.x / 0.4.0 groups in-place
+    without rebuilding or dropping any existing external links). Returns True if 'Hit Position' is available."""
+    if pom is None or pom.node_tree is None:
+        return False
+    if 'Hit Position' in pom.outputs:
+        return True
+    ng = pom.node_tree
+    if ng.library is not None:
+        return False
+    gi = next((n for n in ng.nodes if n.bl_idname == 'NodeGroupInput'), None)
+    go = next((n for n in ng.nodes if n.bl_idname == 'NodeGroupOutput'), None)
+    geo = next((n for n in ng.nodes if n.bl_idname == 'ShaderNodeNewGeometry'), None)
+    if gi is None or go is None or geo is None or 'Vector' not in gi.outputs:
+        return False
+
+    def _downstream(sock):
+        out, todo, seen = [], list(sock.links), set()
+        while todo:
+            lk = todo.pop()
+            n = lk.to_node
+            if n.bl_idname == 'NodeReroute':
+                if n.name not in seen:
+                    seen.add(n.name)
+                    todo.extend(n.outputs[0].links)
+            else:
+                out.append((n, lk.to_socket))
+        return out
+
+    # Flipped view vector = SCALE(geo.Incoming, sign), else geo.Incoming
+    view_sock = geo.outputs['Incoming']
+    for n, _ in _downstream(geo.outputs['Incoming']):
+        if n.bl_idname == 'ShaderNodeVectorMath' and n.operation == 'SCALE':
+            view_sock = n.outputs['Vector']
+            break
+
+    # Final shading hit uv = MULTIPLY_ADD(vel_tex, s, GroupInput.Vector) feeding shading maps (not march loop)
+    cands = []
+    for n, _ in _downstream(gi.outputs['Vector']):
+        if n.bl_idname == 'ShaderNodeVectorMath' and n.operation == 'MULTIPLY_ADD':
+            ds = _downstream(n.outputs['Vector'])
+            if any(dn.label in ('SPOM March', 'SPOM Per Pixel March') for dn, _ in ds):
+                continue
+            cands.append((len(ds), n))
+    if not cands:
+        return False
+    cands.sort(key=lambda x: x[0], reverse=True)
+    uv_node = cands[0][1]
+    s_sock = upstream(uv_node.inputs[1])
+    vel_tex_sock = upstream(uv_node.inputs[0])
+    if s_sock is None or vel_tex_sock is None:
+        return False
+    vel_tex = vel_tex_sock.node
+    if vel_tex.bl_idname != 'ShaderNodeVectorMath' or vel_tex.operation != 'MULTIPLY':
+        return False
+    a0, a1 = upstream(vel_tex.inputs[0]), upstream(vel_tex.inputs[1])
+    vel_mesh_sock = a0 if (a0 is not None and a0.node != gi) else a1
+    if vel_mesh_sock is None or vel_mesh_sock.node.bl_idname != 'ShaderNodeVectorMath' or vel_mesh_sock.node.operation != 'SCALE':
+        return False
+    t_max_sock = upstream(vel_mesh_sock.node.inputs['Scale'])
+    if t_max_sock is None:
+        return False
+
+    ng.interface.new_socket('Hit Position', in_out='OUTPUT', socket_type='NodeSocketVector')
+    t = _Tree(ng)
+    t_hit = t.math('MULTIPLY', s_sock, t_max_sock)
+    hit_pos = t.vmath('MULTIPLY_ADD', view_sock, t.math('MULTIPLY', t_hit, -1.0), geo.outputs['Position'])
+    t.set(go.inputs['Hit Position'], hit_pos)
+    ng.update_tag()
+    return 'Hit Position' in pom.outputs
 
 
 def find_maps(material, color_node):

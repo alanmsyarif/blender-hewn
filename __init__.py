@@ -3,7 +3,7 @@ bl_info = {
     'description': 'Parallax relief with real outlines: a parallax occlusion material whose relief breaks the '
                    'silhouette, from a PBR texture set',
     'author': 'Amsy3D',
-    'version': (0, 4, 1),
+    'version': (0, 4, 2),
     'blender': (5, 0, 0),
     'location': 'Shader Editor > Sidebar > Hewn',
     'category': 'Material',
@@ -20,25 +20,57 @@ WALL_MAX_SIZE = 2048
 # Scene properties
 
 
-def _on_blend_change(self, context):
-    """Live-syncs loose-floor contact material blending on the active Hewn floor when panel settings change."""
+def _active_floor():
+    """Active scene object if it carries a Hewn material, else None."""
+    from . import module_contact
+    obj = getattr(bpy.context, 'object', None)
+    return obj if obj is not None and module_contact.pom_material(obj) is not None else None
+
+
+def _get_blend_prop(self, key, default):
+    floor = _active_floor()
+    if floor is not None:
+        return floor.get(key, default)
+    return self.get(key, default)
+
+
+def _set_blend_prop(self, key, value):
+    floor = _active_floor()
+    if floor is not None:
+        floor[key] = value
+    else:
+        self[key] = value
+
+
+def _on_blend_bool_change(self, context):
+    """Live-syncs loose-floor contact material blending toggle on the active Hewn floor."""
     from . import module_contact
     floor = context.object
     if floor is None or module_contact.pom_material(floor) is None:
         return
-    if self.contact_blend_bool:
+    if floor.get('spom_blend', False):
         objs = module_contact.contacts(floor)
-        floor['spom_blend'] = True
-        floor['spom_blend_height'] = self.contact_blend_height
-        floor['spom_blend_coverage'] = self.contact_blend_coverage
-        floor['spom_blend_slope'] = self.contact_blend_slope
         if objs:
-            module_contact.apply_blend(floor, objs, height=self.contact_blend_height,
-                                       coverage=self.contact_blend_coverage, slope_min=self.contact_blend_slope)
+            s = module_contact.blend_settings(floor)
+            module_contact.apply_blend(floor, objs, height=s['height'], coverage=s['coverage'], slope_min=s['slope_min'])
             _contact_seen[floor.name] = _contact_state(floor)[1]
             _refresh_viewport(floor)
     else:
         module_contact.remove_blend(floor, clear_floor_flag=True)
+        _contact_seen[floor.name] = _contact_state(floor)[1]
+        _refresh_viewport(floor)
+
+
+def _on_blend_param_change(self, context):
+    """Live-syncs loose-floor contact blend parameters on the active Hewn floor when blending is enabled."""
+    from . import module_contact
+    floor = context.object
+    if floor is None or module_contact.pom_material(floor) is None or not floor.get('spom_blend', False):
+        return
+    objs = module_contact.contacts(floor)
+    if objs:
+        s = module_contact.blend_settings(floor)
+        module_contact.apply_blend(floor, objs, height=s['height'], coverage=s['coverage'], slope_min=s['slope_min'])
         _contact_seen[floor.name] = _contact_state(floor)[1]
         _refresh_viewport(floor)
 
@@ -102,23 +134,35 @@ class SPOMProperties(PropertyGroup):
         name='Loose floor blend',
         description='Deposit scattered floor grains on objects where they meet a loose floor (gravel, soil, sand). '
                     'Leave off for paving, cobbles and set stone',
-        default=False, update=_on_blend_change
+        default=False,
+        get=lambda self: bool(_get_blend_prop(self, 'spom_blend', False)),
+        set=lambda self, v: _set_blend_prop(self, 'spom_blend', bool(v)),
+        update=_on_blend_bool_change
     )
     contact_blend_height: FloatProperty(
         name='Blend Height',
-        description='Height above the floor relief reached by loose grains (default 3 mm; 0 to 8 mm typical)',
-        default=0.003, min=0.0, soft_max=0.008, max=0.05, precision=4, unit='LENGTH', update=_on_blend_change
+        description='Height above the floor relief reached by loose grains (default 3 mm; raise for deep sand/drift)',
+        default=0.003, min=0.0, soft_max=0.03, max=0.10, precision=4, unit='LENGTH',
+        get=lambda self: float(_get_blend_prop(self, 'spom_blend_height', 0.003)),
+        set=lambda self, v: _set_blend_prop(self, 'spom_blend_height', float(v)),
+        update=_on_blend_param_change
     )
     contact_blend_coverage: FloatProperty(
         name='Coverage',
         description='Fraction of the low base covered by loose grains on upward-facing slopes (~0.20-0.27 in scans)',
-        default=0.25, min=0.0, max=1.0, precision=2, update=_on_blend_change
+        default=0.25, min=0.0, max=1.0, precision=2,
+        get=lambda self: float(_get_blend_prop(self, 'spom_blend_coverage', 0.25)),
+        set=lambda self, v: _set_blend_prop(self, 'spom_blend_coverage', float(v)),
+        update=_on_blend_param_change
     )
     contact_blend_slope: FloatProperty(
         name='Slope Min',
         description='Minimum upward normal dot product (angle of repose): vertical walls (0) and overhangs (<0) shed '
                     'loose grains',
-        default=0.35, min=-1.0, max=1.0, precision=2, update=_on_blend_change
+        default=0.35, min=-1.0, max=1.0, precision=2,
+        get=lambda self: float(_get_blend_prop(self, 'spom_blend_slope', 0.35)),
+        set=lambda self, v: _set_blend_prop(self, 'spom_blend_slope', float(v)),
+        update=_on_blend_param_change
     )
 
 
@@ -481,26 +525,35 @@ def _rendering(view_layer):
 
 
 def _boxes(view_layer, original=None):
-    """Objects of the view layer that render (originals) and their world bounding boxes (lo, hi: N,3), read in one
-    pass. 'view_layer': an evaluated one (render depsgraph, with its 'original') gives the evaluated poses."""
+    """Objects of the view layer that render (originals), their world bounding boxes (lo, hi: N,3) and rotation-
+    invariant intrinsic world dimensions (dims: N,3), read in one pass. 'view_layer': an evaluated one (render
+    depsgraph, with its 'original') gives the evaluated poses."""
     import numpy as np
     layer_objects = view_layer.objects
     objects = list(layer_objects)
     n = len(objects)
+    if not n:
+        empty = np.empty((0, 3), np.float32)
+        return [], empty, empty, empty
     m, b = np.empty(n * 16, np.float32), np.empty(n * 24, np.float32)
     if None in objects:  # the base of an object just deleted, until the view layer syncs: one by one
         objects = [o for o in objects if o is not None]
         n = len(objects)
+        if not n:
+            empty = np.empty((0, 3), np.float32)
+            return [], empty, empty, empty
         m = np.array([np.array(o.matrix_world).T for o in objects], np.float32)
         b = np.array([[tuple(c) for c in o.bound_box] for o in objects], np.float32)
-    elif n:
+    else:
         layer_objects.foreach_get('matrix_world', m)  # column-major
         layer_objects.foreach_get('bound_box', b)
     m = m.reshape(n, 4, 4)
-    corners = np.einsum('nkj,nji->nki', b.reshape(n, 8, 3), m[:, :3, :3]) + m[:, None, 3, :3]
+    b3 = b.reshape(n, 8, 3)
+    corners = np.einsum('nkj,nji->nki', b3, m[:, :3, :3]) + m[:, None, 3, :3]
+    dims = (b3.max(1) - b3.min(1)) * np.linalg.norm(m[:, :3, :3], axis=2)
     rendering = _rendering(original or view_layer)
     keep = np.array([o.original in rendering for o in objects], bool)
-    return [o.original for o, k in zip(objects, keep) if k], corners.min(1)[keep], corners.max(1)[keep]
+    return [o.original for o, k in zip(objects, keep) if k], corners.min(1)[keep], corners.max(1)[keep], dims[keep]
 
 
 def _floors(boxes):
@@ -514,16 +567,28 @@ def _candidates(k, floor, boxes):
     """Meshes whose bounding box reaches the floor's grown by Depth (a conservative box for curved floors)."""
     import numpy as np
     from . import module_contact, module_pom
-    objects, lo, hi = boxes
+    objects, lo, hi, *rest = boxes
+    dims = rest[0] if rest else (hi - lo)
     depth = module_pom.find_node(module_contact.pom_material(floor).node_tree).inputs['Depth'].default_value
     if depth <= 0:  # no relief layer (ground-truth copies of the material)
         return []
     hit = np.all((lo <= hi[k] + depth) & (hi >= lo[k] - depth), 1)
     hit[k] = False
-    # Two Hewn objects touching: only the larger one (the ground) takes the other as a contact; compare sorted
-    # extents (longest, then second-longest, then third) so a 2x2 floor beats a 2x0.2 wall, tie-broken by name.
-    ext = np.sort(hi - lo, axis=1)[:, ::-1]
+    # Two Hewn objects touching: only the larger / floor-like one takes the other as a contact. Compare rotation-
+    # invariant intrinsic dimensions so a rotated 3D prop (e.g. Suzanne) cannot outrank a flat floor sheet via AABB
+    # bloat; a wide flat sheet beats a bulky 3D prop unless the prop's principal area is > 4x larger, else compare
+    # principal 2D footprint area ext[0]*ext[1], then sorted extents, tie-broken by name.
+    ext = np.sort(dims, axis=1)[:, ::-1]
+    area = ext[:, 0] * ext[:, 1]
+    wide_sheet = (ext[:, 0] > 1e-6) & (ext[:, 2] < 0.05 * ext[:, 0]) & (ext[:, 1] >= 0.35 * ext[:, 0])
+    bulky_prop = (ext[:, 0] > 1e-6) & (ext[:, 2] >= 0.25 * ext[:, 0])
     def _larger(i, j):
+        if wide_sheet[i] and bulky_prop[j] and area[j] < 4.0 * area[i]:
+            return True
+        if wide_sheet[j] and bulky_prop[i] and area[i] < 4.0 * area[j]:
+            return False
+        if abs(area[i] - area[j]) > 1e-5 * max(area[i], area[j], 1.0):
+            return area[i] > area[j]
         for a, b in zip(ext[i], ext[j]):
             if abs(a - b) > 1e-5:
                 return a > b
