@@ -6,7 +6,7 @@
 
 <sub>Cycles, Blender 5.3, 768 samples, lit by the CC0 HDRI Spiaggia di Mondello. Top: Poly Haven `rustic_stone_wall_02` at 8K on a post 0.48 m across, 54 mm relief, 64 steps; true displacement takes 20,979,708 triangles, Hewn 8,316. Bottom: Poly Haven `wine_barrel_01` on `cobblestone_floor_08`, 60 mm relief. Right column: the same height map as real geometry. A plane hidden from the camera sits under the floor: in Cycles, Contact needs something below the floor (see Limits).</sub>
 
-**[Download v0.4.3](https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.3)** · [User guide](docs/user-guide.md) · [How it works and how it is measured](docs/development.md)
+**[Download v0.4.4](https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.4)** · [User guide](docs/user-guide.md) · [How it works and how it is measured](docs/development.md)
 
 Blender 5.0 or newer, EEVEE and Cycles. Tested on Blender 5.0 and 5.3, Windows.
 
@@ -14,9 +14,9 @@ Blender 5.0 or newer, EEVEE and Cycles. Tested on Blender 5.0 and 5.3, Windows.
 
 **Install**
 
-1. Download `Hewn-v0.4.3.zip` from [Releases](https://github.com/alanmsyarif/blender-hewn/releases). Do not unzip it.
+1. Download `Hewn-v0.4.4.zip` from [Releases](https://github.com/alanmsyarif/blender-hewn/releases). Do not unzip it.
 2. **Edit > Preferences > Add-ons**, drop-down arrow at the top right, **Install from Disk...**, pick the zip, tick **Hewn**. No Python packages to install.
-3. If an older copy was installed, restart Blender once. Hewn was called Silhouette POM up to 0.3.1: install 0.4.3 over it (same add-on); files made with 0.3.x / 0.4.0 keep working, their node groups are upgraded in-place when opened or blended.
+3. If an older copy was installed, restart Blender once. Hewn was called Silhouette POM up to 0.3.1: install 0.4.4 over it (same add-on); files made with 0.3.x / 0.4.0 keep working, their node groups are upgraded in-place when opened or blended.
 
 **Generate**
 
@@ -33,7 +33,7 @@ A 4K set takes about 17 s on the test machine (RTX 5050), then the shader compil
 1. Generate the floor's material first (above). Then select the objects touching the floor, and the floor last (active).
 2. In the Hewn tab, under **Contact (auto: objects in the relief)**: Contact bakes the objects' part inside the relief into a small Object Map (no geometry, follows animation). Optional: **Settle objects** drops each object until it rests on the relief.
 3. Click **Contact**. With **Auto update** on (default) you can skip the clicks: any mesh that renders and reaches into the relief of a Hewn floor gets contact (Object Map) by itself, and the contact follows when you move, scale or animate the objects. **Remove** takes the selected objects out, or everything if only the floor is selected; removed objects stay out until you select them and click **Contact**. While a contact exists the floor's material has transparent shadows on. Upgrading changes existing scenes: objects already resting in the relief start sinking in.
-4. Optional for loose floors (gravel, pebbles, soil, sand): tick **Loose floor (blend)** on the active floor to scatter discrete grain-scale floor material onto upward-facing contact slopes (**Blend Height**, **Coverage**, **Slope Min**). Off by default so paving and cobbles keep a crisp seam; settings follow each active floor independently, multiple loose floors chain cleanly onto overlapping objects (3+ Hewn meshes), Hewn contact objects evaluate on the carved relief (`Hit Position`, auto-upgraded on 0.3.x/0.4.0 files), shared materials stay isolated per instance, and **Remove** restores the original material identically.
+4. Optional for loose floors (gravel, pebbles, soil, sand): tick **Loose floor (blend)** on the active floor to bank organic sediment collars and discrete grain-scale floor material onto upward-facing contact slopes (**Blend Height** scale-aware default `10–55 mm`, adjustable `0–250 mm`; **Coverage** `0.50`; **Slope Min** `0.35`, lower toward `0` to coat vertical posts/walls). Off by default so paving and cobbles keep a crisp seam; sliders scrub live (`< 1 ms`), non-planar / circular / UV-seamed floors auto-bake a 16-bit Floor Surface Map, `Floor Cut` voids are respected, multiple loose floors chain order-independently onto overlapping objects (3+ Hewn meshes), Hewn contact objects evaluate on the carved relief (`Hit Position` + `Cavity`, auto-upgraded on 0.3.x/0.4.x files), `Metallic` & `Coat` blend cleanly to matte dielectric sediment, shared materials stay isolated per instance, and **Remove** restores the original material identically.
 
 ![Animation, three frames of the same close-up: the foot of a barrel on cobblestones with Contact off (it meets the floor on a straight line), Contact on (it sinks in among the stones), and true displacement for reference.](docs/img/readme_contact.gif)
 
@@ -60,7 +60,7 @@ The Object Map adds no triangles and about 16 % to the EEVEE frame time over Hew
 - **Uses your maps.** Height, normal, roughness and AO are read from the material or from files named like the colour image (Poly Haven, ambientCG, common names). 8-bit, 16-bit and float heights; OpenGL or DirectX normals. A missing AO or normal is derived from the height, a missing height from the normal map. Roughness is never invented.
 - **Outline breaks on curved meshes** (spheres, cylinders, organic shapes): rays that come back out of the relief miss. On open meshes the relief is also cut at the texture's border.
 - **Depth in scene units**, object scale respected. With a Displacement node, Depth = its Scale x the height range.
-- **Contact**: objects sink into the relief and the stones in front cover their base. Object Map: no geometry, follows moved, scaled and animated objects, including Render Animation, and handles mirrored/inverted meshes, thin vertical sheets, slab floors, non-square floors, UV seams, grazing views and **3+ overlapping Hewn meshes** (direct per-texel height blending for coplanar SPOM patches with zero border sky holes, coarse-first 3D relief budget, and rotation-invariant floor-vs-prop ranking). An object with its own Hewn material (a POM rock or cobblestone patch on a POM floor) meets the floor with its relief, not its flat mesh, so no gap opens under it. Optional **Loose floor (blend)** adds discrete grain-scale loose-ground deposition (auto-sized from fine sand to coarse gravel) on upward-facing slopes near the carved floor relief (chaining multiple floors cleanly via `Hit Position`), isolated per instance and cleanly removed by **Remove**. (The dense Contact Patch of 0.2.x is gone; files that use it get an Object Map when opened.)
+- **Contact**: objects sink into the relief and the stones in front cover their base. Object Map: no geometry, follows moved, scaled and animated objects, including Render Animation, and handles mirrored/inverted meshes, thin vertical sheets, slab floors, non-square floors, UV seams, grazing views and **3+ overlapping Hewn meshes** (direct per-texel height blending for coplanar SPOM patches with zero border sky holes, coarse-first 3D relief budget, and rotation-invariant floor-vs-prop ranking). An object with its own Hewn material (a POM rock or cobblestone patch on a POM floor) meets the floor with its relief, not its flat mesh, so no gap opens under it. Optional **Loose floor (blend)** adds organic banked sediment collars, domain-warped clustered angular grains (auto-sized `3–18 mm`), micro contact-AO rims, SPOM `Cavity` crevice trapping, and dielectric `Metallic`/`Coat` suppression right above the carved floor relief — with automatic 16-bit Floor Surface Maps on curved/non-rectangular/UV-seamed floors, `Floor Cut` gating, `< 1 ms` live sliders, order-independent multi-floor chaining via `Hit Position` and `Base Normal`, per-instance isolation, and exact restoration on **Remove**. (The dense Contact Patch of 0.2.x is gone; files that use it get an Object Map when opened.)
 - **Self-shadows** toward a light you pick (moving it updates them), **Floor Cut** (the low parts turn transparent so the ground below shows, as sand between pebbles), optional **Relief Shadows** (the cast shadow follows the relief), **Wall Fix** (steep stone sides take their grain from the top instead of a few stretched texels).
 - **Live node inputs**: Depth, Steps, Dither, shadow and Wall Fix settings change without re-running.
 - Generated maps are packed in the .blend. Mesh edits are re-baked when you leave Edit or Sculpt mode.
@@ -103,7 +103,7 @@ More messages: [user guide, section 9](docs/user-guide.md#9-messages).
 | Path | What |
 |---|---|
 | `__init__.py` | Operators, the Hewn panel, scene properties, map loading, handlers for mesh refresh and contact auto update |
-| `module_pom.py` | Map detection in the material, UV frame and curvature bake (`pom_dPdu`, `pom_dPdv`, `pom_II`), the node group (ray march in a Repeat zone, `Hit Position` output) |
+| `module_pom.py` | Map detection in the material, UV frame and curvature bake (`pom_dPdu`, `pom_dPdv`, `pom_II`), the node group (ray march in a Repeat zone, `Hit Position` and `Cavity` outputs) |
 | `module_pbr_maps.py` | Pure numpy: file-name roles, height conventions, normals, AO, wall maps, normal to height integration |
 | `module_contact.py` | Contact: object map bake, loose-floor contact material blending, settle, 0.2.x patch migration |
 | `utils.py` | Blender image to numpy |

@@ -3,7 +3,7 @@ bl_info = {
     'description': 'Parallax relief with real outlines: a parallax occlusion material whose relief breaks the '
                    'silhouette, from a PBR texture set',
     'author': 'Amsy3D',
-    'version': (0, 4, 3),
+    'version': (0, 4, 4),
     'blender': (5, 0, 0),
     'location': 'Shader Editor > Sidebar > Hewn',
     'category': 'Material',
@@ -21,32 +21,50 @@ WALL_MAX_SIZE = 2048
 
 
 def _active_floor():
-    """Active scene object if it carries a Hewn material, else None."""
+    """Active scene object if it is a Hewn floor (carries a Hewn material and is not strictly a contact prop
+    resting on another Hewn floor), else None."""
     from . import module_contact
     obj = getattr(bpy.context, 'object', None)
-    return obj if obj is not None and module_contact.pom_material(obj) is not None else None
+    if obj is None or module_contact.pom_material(obj) is None:
+        return None
+    if not module_contact.contacts(obj) and module_contact.host_floors(obj):
+        return None
+    return obj
 
 
 def _get_blend_prop(self, key, default):
     floor = _active_floor()
     if floor is not None:
         return floor.get(key, default)
-    return self.get(key, default)
+    return default
+
+
+def _get_blend_height(self):
+    from . import module_contact
+    floor = _active_floor()
+    if floor is not None:
+        return float(floor.get('spom_blend_height', module_contact.default_blend_height(floor)))
+    return module_contact.BLEND_DEFAULTS['height']
 
 
 def _set_blend_prop(self, key, value):
     floor = _active_floor()
     if floor is not None:
         floor[key] = value
-    else:
-        self[key] = value
+
+
+def _redraw_viewports():
+    for window in bpy.context.window_manager.windows:
+        for area in window.screen.areas:
+            if area.type == 'VIEW_3D':
+                area.tag_redraw()
 
 
 def _on_blend_bool_change(self, context):
     """Live-syncs loose-floor contact material blending toggle on the active Hewn floor."""
     from . import module_contact
-    floor = context.object
-    if floor is None or module_contact.pom_material(floor) is None:
+    floor = _active_floor()
+    if floor is None:
         return
     if floor.get('spom_blend', False):
         objs = module_contact.contacts(floor)
@@ -54,25 +72,37 @@ def _on_blend_bool_change(self, context):
             s = module_contact.blend_settings(floor)
             module_contact.apply_blend(floor, objs, height=s['height'], coverage=s['coverage'], slope_min=s['slope_min'])
             _contact_seen[floor.name] = _contact_state(floor)[1]
+            _contact_changed.pop(floor.name, None)
             _refresh_viewport(floor)
+        elif context.scene.spom.contact_auto_bool:
+            cands = _contact_state(floor)[0]
+            if cands:
+                _rebuild_contact(floor, objects=cands)
+                _contact_changed.pop(floor.name, None)
+                _refresh_viewport(floor)
     else:
         module_contact.remove_blend(floor, clear_floor_flag=True)
         _contact_seen[floor.name] = _contact_state(floor)[1]
+        _contact_changed.pop(floor.name, None)
         _refresh_viewport(floor)
 
 
 def _on_blend_param_change(self, context):
-    """Live-syncs loose-floor contact blend parameters on the active Hewn floor when blending is enabled."""
+    """Instant live-sync of loose-floor contact blend sliders without rebuilding node groups or re-reading maps."""
     from . import module_contact
-    floor = context.object
-    if floor is None or module_contact.pom_material(floor) is None or not floor.get('spom_blend', False):
+    floor = _active_floor()
+    if floor is None or not floor.get('spom_blend', False):
         return
-    objs = module_contact.contacts(floor)
-    if objs:
-        s = module_contact.blend_settings(floor)
-        module_contact.apply_blend(floor, objs, height=s['height'], coverage=s['coverage'], slope_min=s['slope_min'])
-        _contact_seen[floor.name] = _contact_state(floor)[1]
-        _refresh_viewport(floor)
+    if not module_contact.update_blend_params(floor):
+        objs = module_contact.contacts(floor)
+        if objs:
+            s = module_contact.blend_settings(floor)
+            module_contact.apply_blend(floor, objs, height=s['height'], coverage=s['coverage'], slope_min=s['slope_min'])
+            _refresh_viewport(floor)
+    else:
+        _redraw_viewports()
+    _contact_seen[floor.name] = _contact_state(floor)[1]
+    _contact_changed.pop(floor.name, None)
 
 
 class SPOMProperties(PropertyGroup):
@@ -132,8 +162,8 @@ class SPOMProperties(PropertyGroup):
     )
     contact_blend_bool: BoolProperty(
         name='Loose floor blend',
-        description='Deposit scattered floor grains on objects where they meet a loose floor (gravel, soil, sand). '
-                    'Leave off for paving, cobbles and set stone',
+        description='Deposit floor sediment and clustered loose grains on objects where they meet a loose floor '
+                    '(gravel, pebbles, soil, sand). Leave off for paving, cobbles and set stone',
         default=False,
         get=lambda self: bool(_get_blend_prop(self, 'spom_blend', False)),
         set=lambda self, v: _set_blend_prop(self, 'spom_blend', bool(v)),
@@ -141,24 +171,25 @@ class SPOMProperties(PropertyGroup):
     )
     contact_blend_height: FloatProperty(
         name='Blend Height',
-        description='Height above the floor relief reached by loose grains (default 3 mm; raise for deep sand/drift)',
-        default=0.003, min=0.0, soft_max=0.03, max=0.10, precision=4, unit='LENGTH',
-        get=lambda self: float(_get_blend_prop(self, 'spom_blend_height', 0.003)),
+        description='Height above the floor relief reached by banked sediment and loose grains '
+                    '(auto-scaled from floor Depth; raise for deep drift/pebbles)',
+        default=0.012, min=0.0, soft_max=0.06, max=0.25, precision=4, unit='LENGTH',
+        get=_get_blend_height,
         set=lambda self, v: _set_blend_prop(self, 'spom_blend_height', float(v)),
         update=_on_blend_param_change
     )
     contact_blend_coverage: FloatProperty(
         name='Coverage',
-        description='Fraction of the low base covered by loose grains on upward-facing slopes (~0.20-0.27 in scans)',
-        default=0.25, min=0.0, max=1.0, precision=2,
-        get=lambda self: float(_get_blend_prop(self, 'spom_blend_coverage', 0.25)),
+        description='Density of the banked contact collar and clustered loose grains along the seam',
+        default=0.50, min=0.0, max=1.0, precision=2,
+        get=lambda self: float(_get_blend_prop(self, 'spom_blend_coverage', 0.50)),
         set=lambda self, v: _set_blend_prop(self, 'spom_blend_coverage', float(v)),
         update=_on_blend_param_change
     )
     contact_blend_slope: FloatProperty(
         name='Slope Min',
-        description='Minimum upward normal dot product (angle of repose): vertical walls (0) and overhangs (<0) shed '
-                    'loose grains',
+        description='Minimum upward normal dot product (angle of repose) for coarse grains; '
+                    'overhangs (<0) always shed, and raising >=0.55 clears vertical flanks completely',
         default=0.35, min=-1.0, max=1.0, precision=2,
         get=lambda self: float(_get_blend_prop(self, 'spom_blend_slope', 0.35)),
         set=lambda self, v: _set_blend_prop(self, 'spom_blend_slope', float(v)),
@@ -229,7 +260,16 @@ class SPOM_OT_Generate(Operator):
                                   depth=depth, quality=props.quality_enum,
                                   tile=props.tile_bool, light=props.light,
                                   relief_shadows=props.relief_shadows_bool)
-        _contact_seen.pop(context.object.name, None)  # its contact is looked at again (a material copy gets its own)
+        from . import module_contact
+        # Force contact & blend refresh on this floor (if it has contacts) AND on any host floor this object rests on.
+        # Use a unique dirty sentinel rather than pop() so _watch_contacts never treats stale maps as first-sight fresh.
+        _contact_seen[context.object.name] = object()
+        if context.object.get('spom_objects') and module_contact.contacts(context.object):
+            _rebuild_contact(context.object)
+            _contact_changed.pop(context.object.name, None)
+            _refresh_viewport(context.object)
+        for hf in module_contact.host_floors(context.object):
+            _contact_seen[hf.name] = object()
         # Sources for a re-run (the BSDF's inputs now come from the group)
         pom['spom_maps'] = {role: {'image': image.name, 'channel': -1 if channel is None else channel}
                             for role, (image, channel) in found.items()}
@@ -444,11 +484,23 @@ class SPOM_PT_Panel(Panel):
                 layout.label(text=line, icon='ERROR' if k == 0 else 'BLANK1')
         layout.prop(props, 'contact_settle_bool', text='Settle objects')
         layout.prop(props, 'contact_auto_bool', text='Auto update')
-        layout.prop(props, 'contact_blend_bool', text='Loose floor (blend)')
-        if props.contact_blend_bool:
-            layout.prop(props, 'contact_blend_height')
-            layout.prop(props, 'contact_blend_coverage')
-            layout.prop(props, 'contact_blend_slope')
+        from . import module_contact
+        floor = _active_floor()
+        hosts = module_contact.host_floors(context.object) if floor is None else []
+        if hosts:
+            names = ', '.join(h.name for h in hosts[:3])
+            layout.label(text=f'Contact on: {names}', icon='INFO')
+            layout.label(text='Select floor to edit blend', icon='BLANK1')
+        else:
+            col = layout.column()
+            col.enabled = floor is not None
+            col.prop(props, 'contact_blend_bool', text='Loose floor (blend)')
+            if floor is not None and props.contact_blend_bool:
+                if not module_contact.contacts(floor):
+                    col.label(text='No contacts yet (click Contact)', icon='INFO')
+                col.prop(props, 'contact_blend_height')
+                col.prop(props, 'contact_blend_coverage')
+                col.prop(props, 'contact_blend_slope')
         row = layout.row()
         row.operator('spom.contact')
         row.operator('spom.contact_remove')
@@ -497,8 +549,12 @@ def _contact_fingerprint(floor, objects, depsgraph=None):
              bool(floor.get('spom_objects')), tuple(module_contact.blend_settings(floor).items())]  # map lost (undo...): rebuilt
     if material is not None:
         pom = module_pom.find_node(material.node_tree)
+        map_node = module_contact._mapping(pom)
         items += [material.name, pom.inputs['Depth'].default_value,
-                  module_contact._mapping_values(module_contact._mapping(pom))]
+                  pom.inputs['Tile'].default_value if 'Tile' in pom.inputs else 0.0,
+                  pom.inputs['Floor Cut'].default_value if 'Floor Cut' in pom.inputs else 0.0,
+                  pom.inputs['Clip Margin'].default_value if 'Clip Margin' in pom.inputs else 0.0,
+                  module_contact._mapping_values(map_node), module_contact._mapping_type(map_node)]
     for obj in objects:
         items += [obj.name, tuple(map(tuple, at(obj).matrix_world)), tuple(at(obj).dimensions),  # dimensions: edits
                   module_contact.relief_key(obj)]  # its own Hewn relief (Depth, Mapping): baked from it
@@ -613,10 +669,9 @@ def _contact_state(floor, depsgraph=None):
 
 
 def _refresh_viewport(floor):
-    """EEVEE's viewport can keep drawing the floor with its material's previous object map / contact state after
-    the node group changes in a running session (seen on 5.3 with 0.1.0 and 0.2.0; final renders and reopened files
-    are right). Explicitly tag the node group, material, object map image and floor object, plus toggle backface
-    culling around a depsgraph update to force GPU resource re-sync."""
+    """EEVEE's viewport can keep drawing the floor or blended contact objects with stale maps/node groups after
+    updates in a running session. Tag the floor's node group, material, packed maps, AND all contact objects'
+    blended materials without mutating floor.location (which would pollute Auto-Keying)."""
     from . import module_contact, module_pom
     material = module_contact.pom_material(floor)
     if material is None:
@@ -624,21 +679,28 @@ def _refresh_viewport(floor):
     pom = module_pom.find_node(material.node_tree)
     if pom is not None and pom.node_tree is not None:
         pom.node_tree.update_tag()
-    img = bpy.data.images.get(f'{material.name}_pom_objects')
-    if img is not None:
-        img.update_tag()
+    for suffix in ('_pom_objects', '_pom_blend_surf'):
+        img = bpy.data.images.get(f'{material.name}{suffix}')
+        if img is not None:
+            img.update_tag()
+    blend_grp = bpy.data.node_groups.get(module_contact.BLEND_GROUP_PREFIX + material.name)
+    if blend_grp is not None:
+        blend_grp.update_tag()
     material.node_tree.update_tag()
     material.update_tag()
     material.use_backface_culling = not material.use_backface_culling
     bpy.context.view_layer.update()
     material.use_backface_culling = not material.use_backface_culling
-    # Force object-attribute (spom_objects) & transform re-upload in EEVEE viewport and redraw all 3D views
     floor.update_tag(refresh={'OBJECT', 'DATA'})
-    floor.location = floor.location.copy()
-    for window in bpy.context.window_manager.windows:
-        for area in window.screen.areas:
-            if area.type == 'VIEW_3D':
-                area.tag_redraw()
+    # Also tag every contact object and its blended materials so live EEVEE viewport reflects blend changes immediately
+    for obj in module_contact.contacts(floor):
+        obj.update_tag(refresh={'OBJECT', 'DATA'})
+        for slot in obj.material_slots:
+            if slot.material is not None and slot.material != material:
+                if slot.material.node_tree is not None:
+                    slot.material.node_tree.update_tag()
+                slot.material.update_tag()
+    _redraw_viewports()
 
 
 def _contact_timer():
@@ -745,6 +807,10 @@ def _migrate(*args):
     """0.3.x files: the 'Silhouette POM' nodes and groups take the name Hewn (module_pom.rename_old). 0.2.x files: a
     Contact Patch becomes an object map of the same objects (module_contact.migrate)."""
     from . import module_contact, module_pom
+    _baked.clear()
+    _contact_seen.clear()
+    _contact_changed.clear()
+    _contact_warning.clear()
     for material in bpy.data.materials:
         module_pom.rename_old(material)
     for floor in module_contact.migrate():

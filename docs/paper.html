@@ -141,7 +141,7 @@
 <header>
   <div class="runhead">
     <span><a href="index.html">Hewn project page</a></span>
-    <span>Preview 0.4.3, free: <a href="https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.3">download from GitHub</a></span>
+    <span>Preview 0.4.4, free: <a href="https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.4">download from GitHub</a></span>
   </div>
   <h1>Hewn: Parallax Relief with Real Outlines</h1>
   <p class="authors"><b>Alan Syarif</b> (Amsy3D), independent</p>
@@ -172,7 +172,7 @@
 </div>
 <div class="meta">
   <p><b>Additional key words:</b> parallax occlusion mapping, relief mapping, silhouettes, contact, Blender, EEVEE, Cycles.</p>
-  <p><b>Availability:</b> version 0.4.3, free, GPL: <a href="https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.3">GitHub release</a>. Step by step with screenshots: <a href="https://github.com/alanmsyarif/blender-hewn/blob/main/docs/user-guide.md">user guide</a>. How it works and how it is measured: <a href="https://github.com/alanmsyarif/blender-hewn/blob/main/docs/development.md">development notes</a>.</p>
+  <p><b>Availability:</b> version 0.4.4, free, GPL: <a href="https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.4">GitHub release</a>. Step by step with screenshots: <a href="https://github.com/alanmsyarif/blender-hewn/blob/main/docs/user-guide.md">user guide</a>. How it works and how it is measured: <a href="https://github.com/alanmsyarif/blender-hewn/blob/main/docs/development.md">development notes</a>.</p>
 </div>
 
 <section id="intro">
@@ -283,16 +283,36 @@
       <tr><th scope="row">EEVEE frame time over parallax only</th><td class="ours">+16%</td><td>&ndash;</td></tr>
     </tbody>
   </table>
-  <div class="col">
+  <div class="col" id="contact-blend">
     <p>When three or more Hewn surfaces overlap — for example a coplanar cobblestone patch embedded in sand with a 3D Hewn mesh resting across both — planar relief patches evaluate directly per object-map texel with an alpha border guard (avoiding triangle-budget starvation and open-edge sky holes), while rotation-invariant intrinsic dimensions keep flat floor patches above rotated 3D props.</p>
-    <p>Optional for loose floors (gravel, pebbles, soil, sand): Contact Blend scatters discrete grain-scale floor material onto upward-facing contact slopes right above the carved relief, chaining multiple floors cleanly on overlapping objects, using Hewn's marched <i>Hit Position</i> on SPOM-on-SPOM objects (auto-upgraded on 0.3.x / 0.4.0 files), per-instance isolation on shared materials and exact removal. Off by default for paving and cobbles, following the measurements in <a class="ref" href="#research">Section 5</a>.</p>
+    <p>Optional for loose floors (gravel, pebbles, soil, sand): Contact Material Blending banks an organic fine-sediment collar and discrete domain-warped grain scatter (auto-sized 3 to 18 mm) onto upward-facing slopes right above the carved relief, with scale-aware default height (10 to 55 mm from floor depth), micro contact-AO rims, interstitial matrix colour blending over high stone peaks, floor AO, and matte dielectric suppression of <i>Metallic</i> and <i>Coat Weight</i> (Figs. 7 and 8, Table 5). Flat affine rectangular floors evaluate analytically with zero extra images; curved terrain, non-rectangular silhouettes and UV-seamed floors automatically bake a packed 16-bit RGBA Floor Surface Map (<code>_pom_blend_surf</code>) so height error stays below 0.8 mm and exterior or <i>Floor Cut</i> voids show 0% ghosting. On Hewn contact objects, marched <i>Hit Position</i> and <i>Cavity</i> register grains onto the carved stones and trap sediment in mortar joints (0.3.x / 0.4.x groups upgrade in-place). Multiple loose floors chain order-independently via unmodified <i>Base Normal</i>, sliders update live in under 1 ms, shared materials stay isolated per instance, and <i>Remove</i> restores the original shader identically. Off by default for paving and cobbles, following the measurements in <a class="ref" href="#research">Section 5</a>.</p>
   </div>
+  <figure>
+    <img src="img/fig_contact_blend.jpg" srcset="img/fig_contact_blend.jpg 1x, img/fig_contact_blend@2x.jpg 2x" width="1592" height="400" loading="lazy" alt="A pale weathered granite outcrop resting in Hewn loose gravel and soil, three times. Left: Contact only with Blend off shows a hard cut-off at the gravel edge. Middle: Contact Blend at default height (13.2 mm) banks an organic soil collar and discrete angular gravel grains with micro-shadows onto the rock apron. Right: higher Blend Height (26 mm) deepens the gravel creep while keeping sharp grain edges.">
+    <figcaption>Loose-floor Contact Material Blending on a pale granite outcrop resting in Hewn gravel (Poly Haven Rocks Ground 05, 55 mm relief). Left: Contact only (Blend off). Middle: Contact Blend default (13.2 mm, Coverage 0.50, Slope Min 0.35). Right: deeper drift (26 mm, Coverage 0.64). Cycles, 96 samples, Nishita daylight, AgX.</figcaption>
+  </figure>
+  <figure>
+    <img src="img/fig_contact_blend_materials.jpg" width="1576" height="788" loading="lazy" alt="Two rows of three Cycles renders showing Contact Blend across materials and slopes. Top row: a Hewn carved stone boulder resting in Hewn river pebbles with Blend off, default 14.4 mm and deep 32 mm, showing sand and grains settling into carved mortar joints. Bottom row: a vertical brushed-chrome clearcoated post in gravel with Blend off, default Slope Min 0.35 shedding the vertical shaft cleanly, and Slope Min 0.0 coating the lower shaft in matte dielectric soil.">
+    <figcaption>SPOM-on-SPOM crevices, slope shedding and dielectric PBR blending. Top: Hewn carved stone boulder (Rustic Stone Wall 02, 28 mm relief) on Hewn river pebbles (Ganges River Pebbles, 60 mm relief) — Blend off, default 14.4 mm (Slope Min 0.35) and deep 32 mm (Slope Min 0.22); marched <i>Hit Position</i> and <i>Cavity</i> settle grains into the carved joints. Bottom: vertical brushed-chrome clearcoated post (Metallic 1.0, Coat 1.0) on Rocks Ground 05 — Blend off, default Slope Min 0.35 (vertical wall sheds dry gravel cleanly), and Slope Min 0.0 (wet soil collar adheres to the vertical base while driving Metallic and Coat toward 0). Cycles, 96 samples, Nishita daylight.</figcaption>
+  </figure>
+  <table>
+    <caption>Contact Material Blending verification (0.4.3 to 0.4.4, Blender 5.3 &amp; 5.0.1, Cycles and EEVEE raw 32-bit EXR oracles). Full breakdown and diagnostic AOVs in the development notes.</caption>
+    <thead><tr><th scope="col">Check</th><th scope="col">0.4.3</th><th scope="col">0.4.4</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Curved 4 × 4 m hilly terrain registration, MAE</th><td>24.3–31.4 mm</td><td class="ours">0.44 mm</td></tr>
+      <tr><th scope="row">Circular floor exterior silhouette / <i>Floor Cut</i> ghosting</th><td>21.0% / 95.6%</td><td class="ours">0.000% / 0.000%</td></tr>
+      <tr><th scope="row">Sphere (R = 0.8 m) UV seam lookup error, MAE</th><td>922 px</td><td class="ours">2.26 px (0.39 mm)</td></tr>
+      <tr><th scope="row">Backfacing grain normals (<code>dot(N, N_geom) &lt; 0</code>)</th><td>6–40%</td><td class="ours">0.000% (min +0.52)</td></tr>
+      <tr><th scope="row">Live slider drag latency (4K scene)</th><td>324–332 ms</td><td class="ours">0.43 ms median</td></tr>
+      <tr><th scope="row">Chained 2-floor <i>Slope Min</i> order diff / EEVEE Remove diff</th><td>order-dependent</td><td class="ours">0.00 / 0.00 max diff</td></tr>
+    </tbody>
+  </table>
 
   <h3>Stone sides without stretched pixels</h3>
   <div class="col">
     <p>The side of a stone a few centimetres deep covers one to three pixels of the photo. Parallax and true displacement both smear those pixels down the whole side.</p>
-    <p>Wall Fix gives steep sides the grain of the surface above them and keeps their own tone, so dark joints stay dark (Fig. 7). It costs three more texture reads and has its own strength input, down to off.</p>
-    <p>This part is still being worked on, and Fig. 7 shows where it stands on a scanned texture set. The sides of the stones lose their streaks but carry soft brown smears instead, and at 3 cm Wall Fix off is closer to true displacement than Wall Fix on. True displacement stretches the sides too, as streaks: the scan holds no detail there. On some rough stone walls Wall Fix also leaves pale patches.</p>
+    <p>Wall Fix gives steep sides the grain of the surface above them and keeps their own tone, so dark joints stay dark (Fig. 9). It costs three more texture reads and has its own strength input, down to off.</p>
+    <p>This part is still being worked on, and Fig. 9 shows where it stands on a scanned texture set. The sides of the stones lose their streaks but carry soft brown smears instead, and at 3 cm Wall Fix off is closer to true displacement than Wall Fix on. True displacement stretches the sides too, as streaks: the scan holds no detail there. On some rough stone walls Wall Fix also leaves pale patches.</p>
   </div>
   <figure>
     <img src="img/fig_wallfix.jpg" srcset="img/fig_wallfix.jpg 1x, img/fig_wallfix@2x.jpg 2x" width="1592" height="1364" loading="lazy" alt="Cobblestones seen low, six times. Columns: Wall Fix off, Wall Fix on, true displacement. Rows: relief 3 cm and 6 cm. With Wall Fix off the stone sides show vertical streaks; with it on they carry soft brown smears; true displacement shows streaks too.">
@@ -308,7 +328,7 @@
 
   <h3>Data</h3>
   <div class="col">
-    <p>Two ground scans from Poly Haven, <a href="https://polyhaven.com/a/rocks_ground_05">Rocks Ground 05</a> and <a href="https://polyhaven.com/a/rocks_ground_06">Rocks Ground 06</a> by Rob Tuytel (CC0). Each covers 3 by 3 metres of pale rock slabs lying in dry soil and gravel, photographed and scanned in one piece, so the rock, the gravel and the contact between them are all real (Fig. 8). We read the colour, with the lighting removed, and the height at 4K, 0.73 mm per pixel. Heights use Poly Haven's own displacement scale of 0.2 m.</p>
+    <p>Two ground scans from Poly Haven, <a href="https://polyhaven.com/a/rocks_ground_05">Rocks Ground 05</a> and <a href="https://polyhaven.com/a/rocks_ground_06">Rocks Ground 06</a> by Rob Tuytel (CC0). Each covers 3 by 3 metres of pale rock slabs lying in dry soil and gravel, photographed and scanned in one piece, so the rock, the gravel and the contact between them are all real (Fig. 10). We read the colour, with the lighting removed, and the height at 4K, 0.73 mm per pixel. Heights use Poly Haven's own displacement scale of 0.2 m.</p>
   </div>
   <figure class="half">
     <img src="img/research_contact_outlines.jpg" width="1400" height="1400" loading="lazy" alt="Top view of Rocks Ground 05: pale grey rock slabs in brown gravel and soil, each slab outlined in red.">
@@ -319,7 +339,7 @@
   <ol class="steps">
     <li><p>Find each rock's edge from what you can see, not from the height map: a two-class linear classifier on colour and fine texture, trained on clear rock and clear gravel. It agrees with that training data 92 to 94 % of the time.</p></li>
     <li><p>Every 8 mm along each edge, cast a ray across it, from 40 mm out on the floor to 70 mm onto the rock: 6,274 rays on 72 rocks.</p></li>
-    <li><p>Along each ray, measure how much each point looks like rock and how much like floor, separately for brightness and for colour, and read how high it sits above the floor (Fig. 9).</p></li>
+    <li><p>Along each ray, measure how much each point looks like rock and how much like floor, separately for brightness and for colour, and read how high it sits above the floor (Fig. 11).</p></li>
   </ol>
   <figure>
     <img src="img/research_contact_edge.jpg" width="840" height="585" loading="lazy" alt="Three rocks with a red outline and yellow rays across it; below each, a curve that stays low on the gravel and jumps up at the edge.">
@@ -333,9 +353,9 @@
   </figure>
   <div class="col">
     <p><span class="runin">The floor stops at a step at the visible edge.</span> In Rocks Ground 05 the colour is 90 % of the way to the rock's own at the edge and 97 % at 2 mm. Half to 71 % of the rays make most of the change within 2 to 5 mm.</p>
-    <p><span class="runin">Grains lie on the rock's foot.</span> In the first 2 to 15 mm onto the rock, 18 to 27 % of the pixels look like floor, against about 5 % deep inside. Each pixel is either rock or floor, rarely something in between: scattered grains, not a soft fade (Fig. 10).</p>
+    <p><span class="runin">Grains lie on the rock's foot.</span> In the first 2 to 15 mm onto the rock, 18 to 27 % of the pixels look like floor, against about 5 % deep inside. Each pixel is either rock or floor, rarely something in between: scattered grains, not a soft fade (Fig. 12).</p>
     <p><span class="runin">They do not climb far.</span> Where the rock reaches 90 % brightness, it sits a median 1.3 to 3.3 mm above the floor, against a gravel grain of about 15 to 18 mm.</p>
-    <p><span class="runin">The darker band higher up is the rock's own.</span> Brightness creeps up over another 20 to 30 mm, but the colour is already the rock's: shading, weathering and damp at its base, which a renderer and the rock's own texture already give (Fig. 11).</p>
+    <p><span class="runin">The darker band higher up is the rock's own.</span> Brightness creeps up over another 20 to 30 mm, but the colour is already the rock's: shading, weathering and damp at its base, which a renderer and the rock's own texture already give (Fig. 13).</p>
     <p><span class="runin">The floor next to the rock does not get darker.</span> In Rocks Ground 05 it gets slightly paler, from rock debris lying on it.</p>
   </div>
   <figure>
@@ -358,7 +378,7 @@
 
   <h3>A trap: the height map puts the contact in the wrong place</h3>
   <div class="col">
-    <p>A first pass took the contact from the height map, where the rock comes down to the gravel. Averaged over all rays, that gave a smooth fade over 60 to 80 mm, which looked like a broad blend band (Fig. 13). It was not real. Seen in the colour, the height map's contact sits 10 to 40 mm away from the visible edge, in both directions (median +9.9 mm in 05, −5.9 mm in 06): the scanned relief is too soft to place the edge (Fig. 12). Averaging many sharp edges in slightly wrong places draws a soft fade.</p>
+    <p>A first pass took the contact from the height map, where the rock comes down to the gravel. Averaged over all rays, that gave a smooth fade over 60 to 80 mm, which looked like a broad blend band (Fig. 15). It was not real. Seen in the colour, the height map's contact sits 10 to 40 mm away from the visible edge, in both directions (median +9.9 mm in 05, −5.9 mm in 06): the scanned relief is too soft to place the edge (Fig. 14). Averaging many sharp edges in slightly wrong places draws a soft fade.</p>
   </div>
   <figure>
     <img src="img/research_contact_misreg.jpg" width="1200" height="400" loading="lazy" alt="Three rocks with red marks for the height-map contact; many red marks sit out on the gravel instead of on the rock's edge.">
@@ -371,7 +391,7 @@
 
   <h3>Posts and bollards in paving</h3>
   <div class="col">
-    <p>Wherever a post, bollard or plate meets cobbles or setts, the photos show a hard seam: a joint, grout, a ring of soil or moss, and no paving material on the object (Fig. 14). Old stone posts get a darker, sometimes green base a few centimetres high. That is grime and moss, a different effect, and photos cannot measure its colour without the lighting in it. A clean boulder among washed pebbles also has a crisp edge.</p>
+    <p>Wherever a post, bollard or plate meets cobbles or setts, the photos show a hard seam: a joint, grout, a ring of soil or moss, and no paving material on the object (Fig. 16). Old stone posts get a darker, sometimes green base a few centimetres high. That is grime and moss, a different effect, and photos cannot measure its colour without the lighting in it. A clean boulder among washed pebbles also has a crisp edge.</p>
   </div>
   <figure>
     <img src="img/research_contact_bollards.jpg" width="1580" height="420" loading="lazy" alt="Bases of two painted bollards in granite setts with moss in the joints, and a red cast-iron bollard on a steel plate in cobbles. The paving stops at each object.">
@@ -439,7 +459,7 @@
 
 <footer class="colophon">
   <p>Hewn is a Blender add-on by Alan Syarif (Amsy3D). The technique is older: silhouette parallax occlusion mapping goes back to curved relief mapping (Oliveira and Policarpo, 2005), and CryEngine 3 ships it as Silhouette POM. The add-on needs Blender 5.0 or later and is developed on Blender 5.3, on Windows. macOS and Linux have not been tested yet. Licence: GPL.</p>
-  <p>Download: <a href="https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.3">version 0.4.3 on GitHub</a>. Step by step with screenshots: <a href="https://github.com/alanmsyarif/blender-hewn/blob/main/docs/user-guide.md">user guide</a>. How it works, how it is measured and what is still open: <a href="https://github.com/alanmsyarif/blender-hewn/blob/main/docs/development.md">development notes</a>.</p>
+  <p>Download: <a href="https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.4">version 0.4.4 on GitHub</a>. Step by step with screenshots: <a href="https://github.com/alanmsyarif/blender-hewn/blob/main/docs/user-guide.md">user guide</a>. How it works, how it is measured and what is still open: <a href="https://github.com/alanmsyarif/blender-hewn/blob/main/docs/development.md">development notes</a>.</p>
 </footer>
 
 </div>

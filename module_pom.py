@@ -431,7 +431,8 @@ def build_group(name, color_img, images, shadow, relief_shadows=False):
         inputs += [('Shadow Steps', 'Int', shadow_steps), ('Shadow Strength', 'Float', 1.0),
                    ('Shadow Softness', 'Float', 0.2), ('Light Direction', 'Vector', (0.0, 0.0, 1.0))]
     outputs = [('Base Color', 'Color'), ('Roughness', 'Float'), ('Specular', 'Float'),
-               ('Normal', 'Vector'), ('Alpha', 'Float'), ('Hit Position', 'Vector')]
+               ('Normal', 'Vector'), ('Alpha', 'Float'), ('Hit Position', 'Vector'),
+               ('Cavity', 'Float')]
     t, i, o = _new_group(name, inputs, outputs)
     floor_cut = t.nt.interface.items_tree['Floor Cut']
     floor_cut.min_value, floor_cut.max_value = 0.0, 1.0
@@ -562,6 +563,7 @@ def build_group(name, color_img, images, shadow, relief_shadows=False):
                     t.math('SUBTRACT', 0.5, i['Clip Margin']))
     alpha = t.math('MULTIPLY', t.math('MAXIMUM', found, reaches_bottom), t.lerp(inside, 1.0, i['Tile']))
     hit_height = t.tex(images['height'], uv)
+    t.set(o['Cavity'], t.math('SUBTRACT', 1.0, hit_height, clamp=True))
     keep = t.math('SUBTRACT', 1.0, t.math('LESS_THAN', hit_height, i['Floor Cut']))
     alpha = t.math('MULTIPLY', t.math('MULTIPLY', alpha, keep), t.math('SUBTRACT', 1.0, back))
     # Object map: the ray met an object (high end of the final bracket inside one) -> transparent, the object's own
@@ -844,20 +846,23 @@ def rename_old(material):
 
 
 def ensure_hit_position(pom):
-    """Ensures a Hewn group node exposes the 'Hit Position' output socket (upgrades 0.3.x / 0.4.0 groups in-place
-    without rebuilding or dropping any existing external links). Returns True if 'Hit Position' is available."""
+    """Ensures a Hewn group node exposes both 'Hit Position' and 'Cavity' output sockets (upgrades 0.3.x / 0.4.x
+    groups in-place without rebuilding or dropping any existing external links). Returns True if 'Hit Position' is
+    available."""
     if pom is None or pom.node_tree is None:
         return False
-    if 'Hit Position' in pom.outputs:
+    need_pos = 'Hit Position' not in pom.outputs
+    need_cav = 'Cavity' not in pom.outputs
+    if not need_pos and not need_cav:
         return True
     ng = pom.node_tree
     if ng.library is not None:
-        return False
+        return 'Hit Position' in pom.outputs
     gi = next((n for n in ng.nodes if n.bl_idname == 'NodeGroupInput'), None)
     go = next((n for n in ng.nodes if n.bl_idname == 'NodeGroupOutput'), None)
     geo = next((n for n in ng.nodes if n.bl_idname == 'ShaderNodeNewGeometry'), None)
     if gi is None or go is None or geo is None or 'Vector' not in gi.outputs:
-        return False
+        return 'Hit Position' in pom.outputs
 
     def _downstream(sock):
         out, todo, seen = [], list(sock.links), set()
@@ -872,13 +877,6 @@ def ensure_hit_position(pom):
                 out.append((n, lk.to_socket))
         return out
 
-    # Flipped view vector = SCALE(geo.Incoming, sign), else geo.Incoming
-    view_sock = geo.outputs['Incoming']
-    for n, _ in _downstream(geo.outputs['Incoming']):
-        if n.bl_idname == 'ShaderNodeVectorMath' and n.operation == 'SCALE':
-            view_sock = n.outputs['Vector']
-            break
-
     # Final shading hit uv = MULTIPLY_ADD(vel_tex, s, GroupInput.Vector) feeding shading maps (not march loop)
     cands = []
     for n, _ in _downstream(gi.outputs['Vector']):
@@ -888,31 +886,70 @@ def ensure_hit_position(pom):
                 continue
             cands.append((len(ds), n))
     if not cands:
-        return False
+        return 'Hit Position' in pom.outputs
     cands.sort(key=lambda x: x[0], reverse=True)
     uv_node = cands[0][1]
-    s_sock = upstream(uv_node.inputs[1])
-    vel_tex_sock = upstream(uv_node.inputs[0])
-    if s_sock is None or vel_tex_sock is None:
-        return False
-    vel_tex = vel_tex_sock.node
-    if vel_tex.bl_idname != 'ShaderNodeVectorMath' or vel_tex.operation != 'MULTIPLY':
-        return False
-    a0, a1 = upstream(vel_tex.inputs[0]), upstream(vel_tex.inputs[1])
-    vel_mesh_sock = a0 if (a0 is not None and a0.node != gi) else a1
-    if vel_mesh_sock is None or vel_mesh_sock.node.bl_idname != 'ShaderNodeVectorMath' or vel_mesh_sock.node.operation != 'SCALE':
-        return False
-    t_max_sock = upstream(vel_mesh_sock.node.inputs['Scale'])
-    if t_max_sock is None:
-        return False
-
-    ng.interface.new_socket('Hit Position', in_out='OUTPUT', socket_type='NodeSocketVector')
     t = _Tree(ng)
-    t_hit = t.math('MULTIPLY', s_sock, t_max_sock)
-    hit_pos = t.vmath('MULTIPLY_ADD', view_sock, t.math('MULTIPLY', t_hit, -1.0), geo.outputs['Position'])
-    t.set(go.inputs['Hit Position'], hit_pos)
-    ng.update_tag()
+    changed = False
+
+    if need_pos:
+        # Flipped view vector = SCALE(geo.Incoming, sign) where Scale is linked (not constant -1.0 in decompose)
+        view_sock = geo.outputs['Incoming']
+        for n, _ in _downstream(geo.outputs['Incoming']):
+            if n.bl_idname == 'ShaderNodeVectorMath' and n.operation == 'SCALE' and n.inputs['Scale'].is_linked:
+                view_sock = n.outputs['Vector']
+                break
+        s_sock = upstream(uv_node.inputs[1])
+        vel_tex_sock = upstream(uv_node.inputs[0])
+        if s_sock is not None and vel_tex_sock is not None:
+            vel_tex = vel_tex_sock.node
+            if vel_tex.bl_idname == 'ShaderNodeVectorMath' and vel_tex.operation == 'MULTIPLY':
+                a0, a1 = upstream(vel_tex.inputs[0]), upstream(vel_tex.inputs[1])
+                vel_mesh_sock = a0 if (a0 is not None and a0.node != gi) else a1
+                if (vel_mesh_sock is not None and vel_mesh_sock.node.bl_idname == 'ShaderNodeVectorMath'
+                        and vel_mesh_sock.node.operation == 'SCALE'):
+                    t_max_sock = upstream(vel_mesh_sock.node.inputs['Scale'])
+                    if t_max_sock is not None:
+                        ng.interface.new_socket('Hit Position', in_out='OUTPUT', socket_type='NodeSocketVector')
+                        t_hit = t.math('MULTIPLY', s_sock, t_max_sock)
+                        hit_pos = t.vmath('MULTIPLY_ADD', view_sock, t.math('MULTIPLY', t_hit, -1.0), geo.outputs['Position'])
+                        t.set(go.inputs['Hit Position'], hit_pos)
+                        changed = True
+
+    if need_cav:
+        # Height sample at final shading uv -> Cavity = clamp(1 - hit_height, 0, 1)
+        h_node = next((dn for dn, _ in _downstream(uv_node.outputs['Vector'])
+                       if dn.bl_idname == 'ShaderNodeTexImage' and dn.image is not None
+                       and dn.image.name.endswith('_pom_height')), None)
+        if h_node is not None:
+            ng.interface.new_socket('Cavity', in_out='OUTPUT', socket_type='NodeSocketFloat')
+            t.set(go.inputs['Cavity'], t.math('SUBTRACT', 1.0, h_node.outputs['Color'], clamp=True))
+            changed = True
+
+    if changed:
+        ng.update_tag()
     return 'Hit Position' in pom.outputs
+
+
+def _is_blend_group_node(node):
+    """True if 'node' is a Hewn Contact Blend group node spliced before Principled BSDF."""
+    if node is None or node.bl_idname != 'ShaderNodeGroup':
+        return False
+    if node.name == 'Hewn Contact Blend' or node.name.startswith('Hewn Contact Blend ('):
+        return True
+    return node.node_tree is not None and node.node_tree.name.startswith('Hewn Contact Blend ')
+
+
+def _unwrap_blend(socket, channel):
+    """Steps upstream past any Hewn Contact Blend chain on 'channel' so find_maps inspects the original source."""
+    out = upstream(socket)
+    seen = set()
+    while out is not None and _is_blend_group_node(out.node) and out.node.name not in seen:
+        seen.add(out.node.name)
+        if channel not in out.node.inputs:
+            break
+        out = upstream(out.node.inputs[channel])
+    return out
 
 
 def find_maps(material, color_node):
@@ -939,23 +976,37 @@ def find_maps(material, color_node):
 
     bsdf = find_bsdf(color_node, pom)
     if bsdf is not None:
-        add('roughness', _image(bsdf.inputs['Roughness']), 'linked')
-        source = upstream(bsdf.inputs['Roughness'])
-        if 'roughness' not in found and source is not None and source.node != pom:
-            notes.append(f'roughness : linked through {source.node.name}, left as it is (not parallax shifted)')
-        out = upstream(bsdf.inputs['Normal'])
+        r_src = _unwrap_blend(bsdf.inputs['Roughness'], 'Roughness')
+        if r_src is not None:
+            r_img = _image(bsdf.inputs['Roughness'])
+            if r_img is None:
+                if r_src.node.bl_idname == 'ShaderNodeTexImage' and r_src.node.image is not None:
+                    r_img = (r_src.node.image, None)
+                elif r_src.node.bl_idname == 'ShaderNodeSeparateColor':
+                    img_sock = upstream(r_src.node.inputs['Color'])
+                    if img_sock is not None and img_sock.node.bl_idname == 'ShaderNodeTexImage' and img_sock.node.image is not None:
+                        r_img = (img_sock.node.image, ['Red', 'Green', 'Blue'].index(r_src.name))
+            add('roughness', r_img, 'linked')
+        if 'roughness' not in found and r_src is not None and r_src.node != pom:
+            notes.append(f'roughness : linked through {r_src.node.name}, left as it is (not parallax shifted)')
+        out = _unwrap_blend(bsdf.inputs['Normal'], 'Normal')
         while out is not None and out.node.bl_idname == 'ShaderNodeBump':
             add('height', _image(out.node.inputs['Height']), 'Bump node')
             out = upstream(out.node.inputs['Normal'])
         if out is not None and out.node.bl_idname == 'ShaderNodeNormalMap':
             add('normal', _image(out.node.inputs['Color']), 'linked')
-        # Base colour chain : AO multiplied in is used, other nodes are bypassed (the group feeds the BSDF)
-        todo = [upstream(bsdf.inputs['Base Color'])]
+        # Base colour chain : AO multiplied in is used, other nodes are bypassed (Contact Blend nodes preserved)
+        todo, seen = [_unwrap_blend(bsdf.inputs['Base Color'], 'Base Color')], set()
         while todo:
             out = todo.pop()
-            if out is None or out.node in (color_node, pom):
+            if out is None or out.node in (color_node, pom) or out.node.name in seen:
                 continue
+            seen.add(out.node.name)
             node = out.node
+            if _is_blend_group_node(node):
+                if 'Base Color' in node.inputs and node.inputs['Base Color'].is_linked:
+                    todo.append(upstream(node.inputs['Base Color']))
+                continue
             multiply = node.bl_idname == 'ShaderNodeMix' and node.blend_type == 'MULTIPLY'
             for socket in node.inputs:
                 image = _image(socket) if multiply else None
@@ -1052,8 +1103,18 @@ def generate(obj, material, color_node, maps, depth=0.03, quality='MEDIUM', tile
                for s in pom.inputs if hasattr(s, 'default_value')} if pom else {}
 
     # Principled BSDF the color image was connected to (or the one already wired), else new one.
-    # Looked up first : rebuilding the group below drops the links of its outputs
+    # Looked up first : rebuilding the group below drops the links of its outputs.
+    # Also record any Contact Blend chain currently feeding 'bsdf' so re-running Generate preserves it cleanly.
     bsdf = find_bsdf(color_node, pom)
+    blend_chain = []
+    if bsdf is not None:
+        cur = upstream(bsdf.inputs['Base Color'])
+        seen_b = set()
+        while cur is not None and _is_blend_group_node(cur.node) and cur.node.name not in seen_b:
+            seen_b.add(cur.node.name)
+            blend_chain.append(cur.node)
+            cur = upstream(cur.node.inputs['Base Color']) if 'Base Color' in cur.node.inputs else None
+        blend_chain.reverse()  # head (closest to Hewn) -> tail (closest to BSDF)
 
     # Images per material (as the group) : two materials using the same photo keep their own maps.
     # Blender images in 'maps' (the user's own maps) are used as they are
@@ -1117,12 +1178,29 @@ def generate(obj, material, color_node, maps, depth=0.03, quality='MEDIUM', tile
             output = nodes.new('ShaderNodeOutputMaterial')
             output.location = (bsdf.location[0] + 300, bsdf.location[1])
         links.new(bsdf.outputs['BSDF'], output.inputs['Surface'])
-    wiring = [('Base Color', 'Base Color'), ('Specular', 'Specular IOR Level'), ('Normal', 'Normal'),
-              ('Alpha', 'Alpha')]
-    if 'roughness' in images:
-        wiring.append(('Roughness', 'Roughness'))
-    for from_name, to_name in wiring:
-        links.new(pom.outputs[from_name], bsdf.inputs[to_name])
+    links.new(pom.outputs['Alpha'], bsdf.inputs['Alpha'])
+    if blend_chain:
+        # Preserve spliced Contact Blend chain: feed head of chain and wire Hit Position / Cavity / Base Normal to all
+        head = blend_chain[0]
+        head_wiring = [('Base Color', 'Base Color'), ('Specular', 'Specular'), ('Normal', 'Normal')]
+        if 'roughness' in images:
+            head_wiring.append(('Roughness', 'Roughness'))
+        for from_name, to_name in head_wiring:
+            if to_name in head.inputs:
+                links.new(pom.outputs[from_name], head.inputs[to_name])
+        for bnode in blend_chain:
+            if 'Position' in bnode.inputs and 'Hit Position' in pom.outputs:
+                links.new(pom.outputs['Hit Position'], bnode.inputs['Position'])
+            if 'Cavity' in bnode.inputs and 'Cavity' in pom.outputs:
+                links.new(pom.outputs['Cavity'], bnode.inputs['Cavity'])
+            if 'Base Normal' in bnode.inputs:
+                links.new(pom.outputs['Normal'], bnode.inputs['Base Normal'])
+    else:
+        wiring = [('Base Color', 'Base Color'), ('Specular', 'Specular IOR Level'), ('Normal', 'Normal')]
+        if 'roughness' in images:
+            wiring.append(('Roughness', 'Roughness'))
+        for from_name, to_name in wiring:
+            links.new(pom.outputs[from_name], bsdf.inputs[to_name])
 
     if light is not None:
         _set_light_drivers(pom, light, obj)
