@@ -30,7 +30,7 @@ Three ways to turn a height map into relief:
 | Extra geometry | none | none | dense mesh: 1,046,528 triangles for the cobble sphere (3,968 without) |
 | Relief seen from the front | yes | yes | yes |
 | Outline of curved meshes | smooth, the mesh's | breaks, cut inward only (the object looks slightly smaller) | breaks, inward and outward |
-| Outline at a sharp edge (cube) | straight | straight | breaks |
+| Outline at a sharp edge (cube) | straight | breaks, cut inward (0.4.5) | breaks |
 | Objects resting on the surface | meet the flat mesh on a straight line | sink in with Contact | right |
 | Other intersections, cast shadow on other objects | follow the mesh | follow the mesh (cast shadow follows the relief with Relief Shadows) | right |
 | Self-shadow of the relief | not part of the technique | toward one picked light | every light |
@@ -201,8 +201,8 @@ and the object's own sunk surface shows. Light reaches the sunk part between the
 | **Settle objects** | First moves each object down along the floor normal until it rests on the highest stones under it. Moves your objects. |
 | **Auto update** | On by default. Any mesh that renders and reaches into the floor's relief gets contact, and one that leaves it is taken out; no selection needed. The map rebuilds once you stop moving, rotating, scaling or editing an object, or changing Depth, and follows animation in the viewport, in F12 renders and in Render Animation (re-baked every frame the objects moved). It does not settle again. Off: nothing changes by itself. |
 | **Blend into floor** | Off by default (hard paving, cobbles and set stone stay crisp). Stored per floor (selecting a floor shows its own state; selecting a contact prop resting on a floor shows `Contact on: <floor>` instead of editing the prop). Turn on for loose floors (gravel, pebbles, soil, sand) to bank organic sediment collars and discrete grain-scale floor colour, AO, roughness, specular, dielectric `Metallic`/`Coat` suppression, and front-hemisphere grain normal onto upward-facing slopes of touching objects right above the floor's carved relief. |
-| **Smooth** | Shown when **Blend into floor** is ticked. Experimental (0.4.5). Instead of banked sediment and grains, each object fades into the floor's own material towards the seam and the floor takes part of the object's fill colour next to it, so no hard line is left where the two meet. Works on any floor, also paving. **Blend Height** then sets the width (default 5 cm; **Coverage** and **Slope Min** do not apply) and each change re-bakes a small field, so the slider is not live. Best from mid distance and with two materials of similar brightness: a light floor against a dark rock still reads as a band in close-ups. The floor's half needs a flat floor; on curved floors only the objects change. |
-| **Blend Height**, **Coverage**, **Slope Min** | Shown when **Loose floor (blend)** is ticked; all sliders scrub live (`< 1 ms`, no map or group rebuild). **Blend Height** (scale-aware default `clamp(0.24 × Depth, 10..55 mm)`, range `0–250 mm`, soft max `80 mm`): how high above the carved floor relief banked sediment and grains can climb (crevices boost reach via `Cavity`). **Coverage** (default `0.50`): density of the banked collar and clustered angular grains (grain diameter auto-estimated `3–18 mm`). **Slope Min** (default `0.35`): minimum upward `dot(Base Normal, floor normal)` to hold grains — vertical walls (`0`) and overhangs (`< 0`) shed dry gravel cleanly; lowering **Slope Min** toward `0` coats vertical posts and walls (e.g. wet mud/sediment). |
+| **Smooth** | Shown when **Blend into floor** is ticked. Experimental (0.4.5). Instead of banked sediment and grains, each object is dusted with the floor's colour towards the seam (its own detail kept, lit there as the floor), and the floor takes the object's colour next to it (its own texture kept), so the two meet half way. Works on any floor, also paving. **Blend Height** then sets the width (default 5 cm; **Coverage** and **Slope Min** do not apply) and each change re-bakes a small field (about 0.4 s for one 10 m object), so the slider is not live. It softens the seam from mid distance; it is not a screen-space mesh blend: in close-ups the contact line stays, most of all a light floor against a dark rock. The floor's half needs a flat floor; on curved floors only the objects change. |
+| **Blend Height**, **Coverage**, **Slope Min** | Shown when **Blend into floor** is ticked; all sliders scrub live (`< 1 ms`, no map or group rebuild). **Blend Height** (scale-aware default `clamp(0.24 × Depth, 10..55 mm)`, range `0–250 mm`, soft max `80 mm`): how high above the carved floor relief banked sediment and grains can climb (crevices boost reach via `Cavity`). **Coverage** (default `0.50`): density of the banked collar and clustered angular grains (grain diameter auto-estimated `3–18 mm`). **Slope Min** (default `0.35`): minimum upward `dot(Base Normal, floor normal)` to hold grains — vertical walls (`0`) and overhangs (`< 0`) shed dry gravel cleanly; lowering **Slope Min** toward `0` coats vertical posts and walls (e.g. wet mud/sediment). |
 
 ![Pale granite outcrop resting in Hewn loose gravel (Rocks Ground 05): Contact only (Blend off), Contact Blend default (13.2 mm), and Contact Blend high (26 mm).](img/fig_contact_blend.jpg)
 
@@ -271,8 +271,15 @@ and the object's own sunk surface shows. Light reaches the sunk part between the
 - AO and the wall map's wall / no-wall decision are baked for the panel Depth. The node's Depth input rescales the
   relief and the wall fold, not the AO: re-run Generate after a large Depth change.
 - A Mapping node's scale is used, its rotation is not.
-- Only the UV square is clipped, not UV island borders inside it. Flat faces meeting at sharp edges (a cube) don't break
-  the outline at those edges.
+- Sharp edges (a cube, a wall's corner; 0.4.5): where two faces of one Hewn material meet at more than 30°, each is
+  also cut by the other's relief, as real displacement carved inward would be: the outline breaks there, and between
+  two faces seen together the joints of one notch the other. Stone tops of two faces still meet in a ridge along
+  the edge (they do with real displacement too; bevel the mesh itself for round corners). Costs render time on
+  these meshes only: about +20 % in EEVEE, +85 % in Cycles on a cube. Not through modifiers (apply them), not across
+  two materials, 4 neighbours per face. Re-run Generate after adding the first sharp edge to a mesh or removing a
+  modifier. With a shallow Depth the break is small: 3 cm on a 2 m cube moves the outline by a few pixels, also
+  with real displacement.
+- Only the UV square is clipped, not UV island borders inside it.
 - Wall Fix is not clean on every set: on scanned sets with deep relief it also changes rounded stone tops, and sides can
   come out paler than the tops.
 - Tested on Windows. macOS and Linux are not tested yet.

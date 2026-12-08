@@ -809,9 +809,15 @@ def _refresh_meshes(scene, depsgraph):
             continue
         # ponytail: fingerprint costs ~1 ms per 20k corners on every geometry update of these meshes
         fingerprint = _fingerprint(mesh)
-        if _baked.get(mesh.session_uid) != fingerprint:
+        stale = _baked.get(mesh.session_uid) != fingerprint
+        if stale:
             module_pom.bake_surface_attributes(mesh)  # writes attributes only: the fingerprint stays valid
             _baked[mesh.session_uid] = fingerprint
+        # Sharp edges: the neighbour faces moved with the mesh, or a modifier came (none through modifiers)
+        if 'pom_edge' in mesh.attributes and (stale or obj.modifiers):
+            for material in mesh.materials:
+                if material is not None and f'{material.name}_pom_edges' in bpy.data.images:
+                    module_pom.bake_edges(material)
 
 
 @bpy.app.handlers.persistent
