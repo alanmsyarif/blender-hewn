@@ -1335,7 +1335,7 @@ SMOOTH_HEIGHT = 0.05  # m, default Blend Height of the smooth blend
 SMOOTH_COLOR, SMOOTH_DARKEN = 0.5, 0.25  # share of the other's colour at the seam, and how much darker there
 # ... and the floor meets it half way: within Blend Height of the objects it takes SMOOTH_COLOR of their fill colour
 # (its joints first), from a field of the distance to them baked in its UV (flat floors)
-FLOOR_BLEND = 'Hewn Contact Blend Floor'
+FLOOR_BLEND = 'Hewn Floor Blend'  # (not BLEND_GROUP_PREFIX: that one plus a material's name is an object-side group)
 FLOOR_FIELD_MAX = 512  # texels along the field's longer side
 BLEND_SURF_MAX = 512
 BLEND_SURF_MAX_SEAM = 768
@@ -1514,6 +1514,8 @@ def _floor_maps(material):
     matrix_col = _estimate_matrix_color(height, color)
     return dict(
         height=height, color=color, color_detail=color_detail, matrix_col=matrix_col,
+        mean_col=tuple(height['spom_mean_col']) if matrix_col is not None else None,
+        top_h=height['spom_top_h2'] if matrix_col is not None else 1.0,
         roughness=rough, rough_ch=rough_ch, rough_val=rough_val,
         ao=ao, ao_ch=ao_ch, ao_strength=ao_strength,
         tile=tile, floor_cut=floor_cut, clip_margin=clip_margin,
@@ -1526,7 +1528,7 @@ def _estimate_matrix_color(height_img, color_img):
     if not _image_ok(height_img) or not _image_ok(color_img):
         return None
     cache_key = f'{color_img.name}:{color_img.size[0]}x{color_img.size[1]}:{color_img.colorspace_settings.name}'
-    if height_img.get('spom_matrix_key') == cache_key and 'spom_matrix_col' in height_img:
+    if height_img.get('spom_matrix_key') == cache_key and 'spom_matrix_col' in height_img and 'spom_top_h2' in height_img:
         return tuple(float(v) for v in height_img['spom_matrix_col'])
     try:
         hw, hh, hc = height_img.size[0], height_img.size[1], height_img.channels
@@ -1549,8 +1551,14 @@ def _estimate_matrix_color(height_img, color_img):
         if color_img.colorspace_settings.name == 'sRGB':
             rgb = np.where(rgb <= 0.04045, rgb / 12.92, np.power(np.maximum((rgb + 0.055) / 1.055, 0.0), 2.4))
         val = (float(np.clip(rgb[0], 0.0, 1.0)), float(np.clip(rgb[1], 0.0, 1.0)), float(np.clip(rgb[2], 0.0, 1.0)), 1.0)
+        mean = cs.reshape(-1, 3).astype(np.float64)
+        if color_img.colorspace_settings.name == 'sRGB':
+            mean = np.where(mean <= 0.04045, mean / 12.92, np.power(np.maximum((mean + 0.055) / 1.055, 0.0), 2.4))
+        mean = [float(v) for v in np.clip(mean.mean(0), 0.0, 1.0)]
     except Exception:
         return None
+    height_img['spom_mean_col'] = mean  # the whole surface (smooth blend: what it reads as from afar)
+    height_img['spom_top_h2'] = float(np.percentile(hs, 90.0))  # level of its stone tops
     height_img['spom_matrix_key'] = cache_key
     height_img['spom_matrix_col'] = val
     return val
@@ -1871,7 +1879,7 @@ def _build_blend_group(floor_material, proj, maps):
         ('Grain Size', 'Float', proj['grain_size']),
         ('Slope Min', 'Float', BLEND_DEFAULTS['slope_min']),
         ('Depth', 'Float', proj['depth']),
-        ('Smooth', 'Float', 0.0),
+        ('Smooth', 'Float', 0.0), ('Fill Color', 'Color', (0.18, 0.18, 0.18, 1.0)),
     ]
     outputs = [
         ('Base Color', 'Color'),
@@ -1944,26 +1952,6 @@ def _build_blend_group(floor_material, proj, maps):
         uv_floor = t.node('ShaderNodeCombineXYZ', u_tex, v_tex, 0.0).outputs[0]
     else:
         d_mesh = t.math('ADD', t.vmath('DOT_PRODUCT', P, n_floor), proj['n_off'])
-        # Smooth: the floor is read folded up the object's face, as far out from its foot as the point is above the
-        # floor (read straight down, its texture smears into streaks on a wall). Faces lying along the floor: straight
-        # ponytail: flat floors only; curved floors (surf_map above) read straight down, fold there if walls streak
-        # Height counted from the floor's deepest level (no straight stretch left below its mesh). A carved object's
-        # hits lie at many depths behind its face: side by side they would read the floor far apart (combing), so
-        # above the floor's relief the hit is first brought back onto the face (at the seam it stays: there the
-        # floor next to it is the floor at that very place)
-        geo = t.node('ShaderNodeNewGeometry').outputs
-        face_n = t.vmath('NORMALIZE', geo['Normal'])
-        out_dir = t.vmath('SUBTRACT', face_n, t.scale(n_floor, t.vmath('DOT_PRODUCT', face_n, n_floor)))
-        out_len = t.vmath('LENGTH', out_dir)
-        h_fold = t.math('MULTIPLY', t.math('MAXIMUM', t.math('ADD', d_mesh, i['Depth']), 0.0), i['Smooth'])
-        to_face = t.math('MULTIPLY', t.vmath('DOT_PRODUCT', t.vmath('SUBTRACT', geo['Position'], P), face_n),
-                         t.named('ShaderNodeMapRange', {
-                             'Value': h_fold, 'From Min': i['Depth'], 'From Max': t.math('MULTIPLY', i['Depth'], 2.0),
-                             'To Min': 0.0, 'To Max': 1.0}, interpolation_type='SMOOTHSTEP', clamp=True).outputs['Result'])
-        fold = t.math('MULTIPLY', h_fold,
-                      t.math('DIVIDE', t.math('GREATER_THAN', out_len, 0.2), t.math('MAXIMUM', out_len, 0.2)))
-        P = t.vmath('ADD', t.vmath('ADD', P, t.scale(face_n, t.math('MULTIPLY', to_face, i['Smooth']))),
-                    t.scale(out_dir, fold))
         u_tex = t.math('ADD', t.vmath('DOT_PRODUCT', P, proj['tu_vec']), proj['tu_off'])
         v_tex = t.math('ADD', t.vmath('DOT_PRODUCT', P, proj['tv_vec']), proj['tv_off'])
         uv_floor = t.node('ShaderNodeCombineXYZ', u_tex, v_tex, 0.0).outputs[0]
@@ -2048,12 +2036,11 @@ def _build_blend_group(floor_material, proj, maps):
     in_h = t.math('MULTIPLY', t.math('GREATER_THAN', h_above, neg_lim),
                   t.math('GREATER_THAN', i['Blend Height'], 1e-5))
     h_norm = t.math('DIVIDE', t.math('MAXIMUM', h_above, 0.0), h_eff)
-    # Smooth: the floor's relief counts up to one Depth above its mesh only (higher, its stones and joints would comb
-    # the limit of the band along a carved wall, whose hits lie at many depths)
-    near_floor = t.math('SUBTRACT', 1.0, t.math('DIVIDE', t.math('MAXIMUM', d_mesh, 0.0),
-                                                t.math('MAXIMUM', i['Depth'], 1e-4)), clamp=True)
-    h_smooth = t.math('DIVIDE', t.math('MAXIMUM', t.math('MULTIPLY_ADD', t.math(
-        'MULTIPLY', t.math('SUBTRACT', 1.0, h_floor), i['Depth']), near_floor, d_mesh), 0.0), h_eff)
+    # Smooth: height above the level of the floor's stone tops, not above its relief (the limit of the band would
+    # trace each stone and joint under it up the object: arcs, combing along a carved wall whose hits lie at many
+    # depths)
+    h_smooth = t.math('DIVIDE', t.math('MAXIMUM', t.math(
+        'MULTIPLY_ADD', i['Depth'], 1.0 - maps.get('top_h', 1.0), d_mesh), 0.0), h_eff)
 
     # Regime A: organic banked fine-sediment collar with bold bays & peninsulas (never an even ribbon)
     cov_on = t.named('ShaderNodeMapRange', {
@@ -2135,7 +2122,7 @@ def _build_blend_group(floor_material, proj, maps):
     # Coverage, and no lower limit (the object's sunk part seen between the stones is floor too)
     reach = t.math('MULTIPLY', h_smooth, t.math('DIVIDE', 1.0, t.math('MULTIPLY_ADD', t.math(
         'MULTIPLY_ADD', n_micro, 0.3, t.math('MULTIPLY', n_macro, 0.7)), 1.4, 0.3)))
-    reach = t.math('MULTIPLY', reach, t.lerp(2.2, 0.6, i['Cavity']))  # its ridges stand clear, its hollows fill
+    reach = t.math('MULTIPLY', reach, t.lerp(1.6, 0.6, i['Cavity']))  # its ridges stand clear, its hollows fill
     fade = t.named('ShaderNodeMapRange', {
         'Value': reach, 'From Min': 0.3, 'From Max': 1.0, 'To Min': 1.0, 'To Max': 0.0,
     }, interpolation_type='SMOOTHSTEP', clamp=True).outputs['Result']
@@ -2159,14 +2146,22 @@ def _build_blend_group(floor_material, proj, maps):
             fl_col = module_pom._vlerp(t, fl_col, maps['matrix_col'][:3], high_stone)
     else:
         fl_col = (0.35, 0.32, 0.28, 1.0)
-    fl_plain = fl_col  # smooth blend: the floor as it shows itself (no matrix pull, AO or grain tint)
     fl_ao = 1.0
     if maps.get('ao') is not None and maps.get('ao_strength', 1.0) > 1e-4:
         ao_tex = _sample_channel(t, maps['ao'], uv_floor, ext, maps.get('ao_ch'))
         fl_ao = t.lerp(1.0, ao_tex, maps['ao_strength'])
         fl_col = t.scale(fl_col, fl_ao)
     grain_tint = t.math('MULTIPLY_ADD', v_col['Green'], 0.16, 0.92)
-    fl_col = module_pom._vlerp(t, t.scale(fl_col, grain_tint), fl_plain, i['Smooth'])
+    # Smooth: not the floor's texture (its stones would show through the object as through glass, or smear up a
+    # wall) but its fill colour, carrying the object's own light and dark (Base Color against its Fill Color): the
+    # object reads as dusted with the floor, its detail kept. The floor does the same the other way (_floor_side),
+    # so at SMOOTH_COLOR 0.5 both reach the mean of the two fills at the seam, each with its own detail
+    luma = (0.2126, 0.7152, 0.0722)
+    detail = t.math('DIVIDE', t.vmath('DOT_PRODUCT', i['Base Color'], luma),
+                    t.math('MAXIMUM', t.vmath('DOT_PRODUCT', i['Fill Color'], luma), 1e-3))
+    detail = t.math('MINIMUM', t.math('MAXIMUM', detail, 0.4), 2.0)
+    fl_fill = (maps.get('mean_col') or (0.35, 0.32, 0.28))[:3]
+    fl_col = module_pom._vlerp(t, t.scale(fl_col, grain_tint), t.scale(fl_fill, detail), i['Smooth'])
 
     if maps['roughness'] is not None:
         fl_rough = _sample_channel(t, maps['roughness'], uv_floor, ext, maps.get('rough_ch'))
@@ -2199,9 +2194,12 @@ def _build_blend_group(floor_material, proj, maps):
     t.set(o['Specular'], t.lerp(obj_spec, fl_spec, mask))
     t.set(o['Metallic'], t.lerp(i['Metallic'], 0.0, mask))
     t.set(o['Coat Weight'], t.lerp(i['Coat Weight'], 0.0, mask))
-    # (smooth: the object keeps part of its own shading normal, its relief stays readable under the fade)
+    # Smooth: the seam shows by its light before its colour (an upright face against a lit floor), so towards it
+    # the object is lit as the floor: its face's normal swapped for the floor's, its relief (shading normal against
+    # the face's) kept on top
+    n_lit = t.vmath('ADD', n_in, t.scale(t.vmath('SUBTRACT', n_floor, geo_n), mask))
     t.set(o['Normal'], t.vmath('NORMALIZE', module_pom._vlerp(
-        t, n_in, n_grain, t.math('MULTIPLY', mask, t.lerp(1.0, 0.6, i['Smooth'])))))
+        t, module_pom._vlerp(t, n_in, n_grain, mask), n_lit, i['Smooth'])))
     t.nt.update_tag()
     return t.nt
 
@@ -2375,6 +2373,7 @@ def _splice_blend_single(nt, bsdf, floor_material, group, settings, idx):
                                                 else group.interface.items_tree['Grain Size'].default_value)
     blend.inputs['Slope Min'].default_value = settings['slope_min']
     blend.inputs['Smooth'].default_value = 1.0 if settings.get('smooth') else 0.0
+    blend.inputs['Fill Color'].default_value = (*settings.get('fill', (0.18, 0.18, 0.18)), 1.0)
     blend.inputs['Depth'].default_value = group.interface.items_tree['Depth'].default_value
 
 
@@ -2384,6 +2383,7 @@ def _splice_blend(material, floor_material, group, settings):
     if not bsdfs:
         return False
     nt = material.node_tree
+    settings = dict(settings, fill=_material_fill(material))
     for idx, bsdf in enumerate(bsdfs):
         _splice_blend_single(nt, bsdf, floor_material, group, settings, idx)
     nt.update_tag()
@@ -2564,20 +2564,22 @@ def apply_blend(floor, objects, height=None, coverage=None, grain_size=None, slo
     return dict(proj=proj, blended=[o.name for o in blended], group=group.name, two_sided=two_sided)
 
 
-def _fill_color(obj):
-    """Linear RGB an object reads as from afar: its Hewn material's fill colour, else its Base Color value."""
-    for slot in obj.material_slots:
-        mat = slot.material
-        if mat is None or mat.node_tree is None:
-            continue
-        if module_pom.find_node(mat.node_tree) is not None:
-            col = _floor_maps(mat).get('matrix_col')
+def _material_fill(material):
+    """Linear RGB a material reads as from afar: its Hewn colour map's mean, else its Base Color value."""
+    if material is not None and material.node_tree is not None:
+        if module_pom.find_node(material.node_tree) is not None:
+            col = _floor_maps(material).get('mean_col')
             if col is not None:
                 return tuple(float(c) for c in col[:3])
-        bsdf = _find_object_bsdf(mat)
-        if bsdf is not None:
+        bsdf = _find_object_bsdf(material)
+        if bsdf is not None and not bsdf.inputs['Base Color'].is_linked:
             return tuple(float(c) for c in bsdf.inputs['Base Color'].default_value[:3])
-    return (0.3, 0.3, 0.3)
+    return (0.18, 0.18, 0.18)  # ponytail: textured, not Hewn: a mid grey, mean of its colour image if it shows
+
+
+def _fill_color(obj):
+    """'_material_fill' of an object's first material."""
+    return _material_fill(next((slot.material for slot in obj.material_slots if slot.material is not None), None))
 
 
 def _remove_floor_side(material):
@@ -2684,7 +2686,11 @@ def _floor_side(floor, material, proj, objects, settings, depsgraph=None):
     fade = t.named('ShaderNodeMapRange', {'Value': out, 'From Min': 0.3, 'From Max': 1.0, 'To Min': 1.0, 'To Max': 0.0},
                    interpolation_type='SMOOTHSTEP', clamp=True).outputs['Result']
     weight = t.math('MULTIPLY', t.math('MULTIPLY', fade, SMOOTH_COLOR), t.math('GREATER_THAN', field.outputs['Alpha'], 0.0))
-    tint = t.scale(field.outputs['Color'], t.math('MULTIPLY_ADD', fade, -SMOOTH_DARKEN, 1.0))
+    # (its own texture kept, brought to the object's colour: fill against fill)
+    floor_fill = _floor_maps(material).get('mean_col') or (0.35, 0.32, 0.28)
+    ratio = t.vmath('MULTIPLY', field.outputs['Color'], tuple(1.0 / max(float(c), 0.02) for c in floor_fill[:3]))
+    ratio = t.vmath('MINIMUM', t.vmath('MAXIMUM', ratio, (0.15,) * 3), (2.0,) * 3)
+    tint = t.scale(t.vmath('MULTIPLY', i['Base Color'], ratio), t.math('MULTIPLY_ADD', fade, -SMOOTH_DARKEN, 1.0))
     t.set(o['Base Color'], module_pom._vlerp(t, i['Base Color'], tint, weight))
 
     nt = material.node_tree
