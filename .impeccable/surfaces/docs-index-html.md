@@ -1,0 +1,24 @@
+---
+version: 1
+slug: "docs-index-html"
+primary_target: "docs/index.html"
+related_targets: ["docs/guide.html","docs/reference.html"]
+---
+
+# Surface Brief: Hewn GitHub Pages (Landing + HTML Documentation)
+
+- **Scope:** `docs/index.html` (Persuade landing page + live proof), `docs/guide.html` (Read-mode step-by-step Blender artist guide), `docs/reference.html` (Read-mode shader/node/benchmark/limits technical reference), shared stylesheet `docs/assets/site.css` and lightweight script `docs/assets/site.js`. `docs/paper.html` stays intact as the companion academic report.
+- **Modes:** `docs/index.html` = Persuade; `docs/guide.html` and `docs/reference.html` = Read (sharing the exact same Stone Archive frame and visual system while keeping reading columns calm and navigable).
+- **Audience:** Blender 5 environment/3D artists and technical artists / shader developers equally.
+- **Job:** Verify broken silhouettes and grounded object contact visually within seconds, download `Hewn-v0.4.6.zip`, and complete installation, material generation, node tweaking, Contact/Blend setup, troubleshooting, and benchmark inspection directly on the site.
+- **Proof:** Real Blender 5.3 / 5.0.1 renders and ground-truth displacement comparisons already in `docs/img/` (`page_hero_spom/plain/displacement.jpg`, `fig_limb`, `fig_engines`, `fig_polygons`, `fig_contact`, `fig_contact_blend`, `fig_contact_blend_materials`, `fig_wallfix`, `guide_*`, `research_contact_*`, `dev_contact_blend_diagnostics.jpg`).
+- **Constraints:** Zero-build static HTML/CSS/JS; preserve exact Blender UI labels, real measurements, and honest limits; preserve legacy `#hero-setup`, `#contact`, `#contact-blend`, `#research` redirects or destinations; self-hosted fonts in `docs/fonts/`; no invented claims or third-party trackers.
+
+## Direction contract
+
+- **THESIS:** Calibrated dark-viewport specimen plates let sunlit AgX stone renders read at true exposure with zero neon glow, stepping directly onto mineral-alabaster workshop manuals where every Blender setting, node socket, and displacement measurement is immediately executable—refusing both dark neon SaaS dev-tool templates and sparse academic conference stubs.
+- **OWN-WORLD:** **Stone Archive** — calibrated neutral basalt slate (`#151618` / `#1D1F23` / `#343840` hairlines, `#F2F3F5` chalk ink, `#B8BCC4` muted slate) for viewport plates, specimen inspection stages, and dark site frame; neutral-cool quarry limestone (`#F1F2F4` ground, `#E5E7EC` sunken spec trays, `#FFFFFF` active figure mounts, `#CBCFD6` hairline rules) with soot-basalt ink (`#151618`) and stone-graphite secondary text (`#464950`) for documentation; one disciplined iron-oxide accent (`#A83E1A` light / `#EA855D` dark) for active registration rules, primary actions, and Hewn's winning column in ruled tables; self-hosted `Bricolage Grotesque` display headings, `Source Sans 3` reading prose, and `JetBrains Mono` exclusively for code, Blender socket/attribute names, file paths, and tabular metrics.
+- **STORY:** A visitor immediately drags the live pebble comparison plate (`2` vs `1,685,268` triangles, switching between Alpha-mask POM and True Displacement) and downloads `Hewn-v0.4.6.zip` or opens the Quick Start; scrolling proves curved outlines, sharp edges, automatic Contact, loose-floor/smooth Blend, and honest limits via interactive specimen switchers and immovable ruled benchmark tables; clicking **User Guide** or **Reference** moves smoothly into calm, sidebar-navigated HTML docs with copyable commands, real Blender UI captures, and searchable troubleshooting.
+- **FIRST VIEWPORT:** A single 64 px dark slate top bar (`HEWN` wordmark + `v0.4.6` + `Overview / User Guide / Reference / Paper` + `Download v0.4.6`) sits above an asymmetric two-zone showcase locked to the first desktop viewport (`1440×900`): a tight left editorial/spec column (`440px`) holding the one-line headline (`Parallax relief with real outlines.`), concise value statement, primary `Download Hewn-v0.4.6.zip` + secondary `Read User Guide` actions, and a 3-column ruled specification strip (`2 vs 1.68M tris`, `0.19 px edge error`, `0.109 MB`), beside a full-bleed interactive comparison plate (`page_hero_spom.jpg` vs `page_hero_plain.jpg` / `page_hero_displacement.jpg`) with crisp drag handle, live baseline switcher, and specimen metadata bar—before stepping cleanly onto the bright mineral-alabaster surface below.
+- **FORM:** Stone Archive (candidate 5 of 7 grounded directions, assigned by concept-seed; raised with immovable column rhythm from Split-Flap Concourse, one persistent interactive centerpiece from Minihompy Room, context-responsive live specimen switching from Chromatophore Display, and edge-to-edge render plates from Primary Toy Catalogue), `seed:8b1c334ee5b0ae7a`.
+- **FINISH:** "unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance"

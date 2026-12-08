@@ -1,0 +1,146 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-08T09:56:00Z",
+  "title": "Design System: Hewn Documentation Site",
+  "extensions": {
+    "colorMeta": {
+      "basalt-ground": {
+        "role": "neutral",
+        "displayName": "Basalt Ground",
+        "canonical": "#151618",
+        "tonalRamp": ["#0D0E10", "#151618", "#1D1F23", "#272A30", "#343840", "#5C616B", "#9AA0AB", "#E5E7EC"]
+      },
+      "limestone-ground": {
+        "role": "neutral",
+        "displayName": "Limestone Ground",
+        "canonical": "#F1F2F4",
+        "tonalRamp": ["#1C1E22", "#3A3E46", "#5D626D", "#888E9B", "#B3B8C2", "#CBCFD6", "#E5E7EC", "#F1F2F4"]
+      },
+      "iron-oxide": {
+        "role": "primary",
+        "displayName": "Iron Oxide",
+        "canonical": "#A83E1A",
+        "tonalRamp": ["#3C1407", "#5F200B", "#8E3212", "#A83E1A", "#C9552C", "#EA855D", "#F2B9A1", "#F5EAE5"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "Landing page hero headline." },
+      "headline": { "displayName": "Headline", "purpose": "Section headings across landing and docs." },
+      "title": { "displayName": "Title", "purpose": "Subsection titles, specimen headers, and step titles." },
+      "body": { "displayName": "Body", "purpose": "Documentation prose and explanations at 68ch measure." },
+      "mono": { "displayName": "Mono", "purpose": "Code blocks, Blender sockets/attributes, and tabular metrics." }
+    },
+    "shadows": [
+      {
+        "name": "divider-knob",
+        "value": "0 2px 10px rgba(0, 0, 0, 0.45)",
+        "purpose": "Separates the floating circular comparison slider handle cleanly over sunlit stone photography."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Fast exponential ease-out for interactive control hover/focus states and comparison plate damping."
+      }
+    ],
+    "breakpoints": [
+      { "name": "tablet-stack", "value": "1080px" },
+      { "name": "mobile", "value": "760px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Primary iron-oxide download and progression action.",
+      "html": "<a class=\"ds-btn-primary\" href=\"#\">Download v0.4.6</a>",
+      "css": ".ds-btn-primary { display:inline-flex; align-items:center; justify-content:center; min-height:44px; padding:10px 20px; background:#A83E1A; color:#FFFFFF; border:1.5px solid #A83E1A; font:600 15.5px/1.1 'Source Sans 3',system-ui,sans-serif; text-decoration:none; transition:background-color 160ms cubic-bezier(0.16,1,0.3,1); } .ds-btn-primary:hover { background:#8E3212; border-color:#8E3212; } .ds-btn-primary:focus-visible { outline:2px solid #EA855D; outline-offset:2px; }"
+    },
+    {
+      "name": "Dark Ghost Button",
+      "kind": "button",
+      "refersTo": "button-ghost-dark",
+      "description": "Secondary action on calibrated dark basalt surfaces.",
+      "html": "<a class=\"ds-btn-ghost\" href=\"#\">User Guide</a>",
+      "css": ".ds-btn-ghost { display:inline-flex; align-items:center; justify-content:center; min-height:44px; padding:10px 20px; background:#151618; color:#F2F3F5; border:1.5px solid #545963; font:600 15.5px/1.1 'Source Sans 3',system-ui,sans-serif; text-decoration:none; } .ds-btn-ghost:hover { background:#272A30; border-color:#F2F3F5; } .ds-btn-ghost:focus-visible { outline:2px solid #EA855D; outline-offset:2px; }"
+    },
+    {
+      "name": "Outline Button",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "Secondary navigation action on quarry limestone surfaces.",
+      "html": "<a class=\"ds-btn-outline\" href=\"#\">Open User Guide</a>",
+      "css": ".ds-btn-outline { display:inline-flex; align-items:center; justify-content:center; min-height:44px; padding:10px 20px; background:transparent; color:#151618; border:1.5px solid #151618; font:600 15.5px/1.1 'Source Sans 3',system-ui,sans-serif; text-decoration:none; } .ds-btn-outline:hover { background:#151618; color:#F1F2F4; } .ds-btn-outline:focus-visible { outline:2px solid #A83E1A; outline-offset:2px; }"
+    },
+    {
+      "name": "Top Navigation Bar",
+      "kind": "nav",
+      "refersTo": "topbar",
+      "description": "64px basalt navigation header shared across Overview, Guide, and Reference.",
+      "html": "<div class=\"ds-topbar\"><span class=\"ds-wordmark\">HEWN</span><nav class=\"ds-nav\"><a class=\"ds-active\" href=\"#\">Overview</a><a href=\"#\">User Guide</a><a href=\"#\">Reference</a></nav></div>",
+      "css": ".ds-topbar { display:flex; align-items:center; justify-content:space-between; height:64px; padding:0 24px; background:#151618; color:#F2F3F5; border-bottom:1px solid #343840; font-family:'Source Sans 3',system-ui,sans-serif; } .ds-wordmark { font:800 20px/1 'Bricolage Grotesque',system-ui,sans-serif; letter-spacing:-0.02em; } .ds-nav { display:flex; gap:18px; } .ds-nav a { color:#B8BCC4; text-decoration:none; font:600 15px/1 'Source Sans 3',system-ui,sans-serif; padding:14px 0; border-bottom:2px solid transparent; } .ds-nav a.ds-active { color:#F2F3F5; border-bottom-color:#EA855D; }"
+    },
+    {
+      "name": "Baseline Toggle Chip",
+      "kind": "chip",
+      "refersTo": "topbar",
+      "description": "Interactive radio toggle switching left-side comparison baseline on dark plates.",
+      "html": "<label class=\"ds-chip ds-chip-on\"><span class=\"ds-dot\"></span>Alpha-mask parallax</label>",
+      "css": ".ds-chip { display:inline-flex; align-items:center; gap:8px; min-height:36px; padding:6px 12px; background:#272A30; border:1px solid #EA855D; color:#F2F3F5; font:600 14px/1.2 'Source Sans 3',system-ui,sans-serif; } .ds-dot { width:10px; height:10px; border-radius:50%; background:#EA855D; }"
+    },
+    {
+      "name": "Troubleshooting Search Input",
+      "kind": "input",
+      "refersTo": "figure-mount",
+      "description": "Square-cut search field filtering Blender error messages live.",
+      "html": "<input class=\"ds-search\" type=\"search\" placeholder=\"e.g. greyed, inverted, UV, shared...\">",
+      "css": ".ds-search { width:100%; min-height:42px; padding:8px 14px; background:#FFFFFF; color:#151618; border:1.5px solid #151618; font:400 15.5px/1.2 'Source Sans 3',system-ui,sans-serif; } .ds-search:focus-visible { outline:2px solid #A83E1A; outline-offset:2px; }"
+    },
+    {
+      "name": "Code Box",
+      "kind": "custom",
+      "refersTo": "code-box",
+      "description": "Dark basalt code and BibTeX container with copy header.",
+      "html": "<div class=\"ds-code\"><div class=\"ds-code-head\"><span>CLI</span><button class=\"ds-copy\" type=\"button\">Copy</button></div><pre>python module_pbr_maps.py</pre></div>",
+      "css": ".ds-code { background:#151618; color:#F2F3F5; border:1px solid #343840; font-family:'JetBrains Mono',monospace; } .ds-code-head { display:flex; justify-content:space-between; align-items:center; padding:7px 14px; background:#1D1F23; border-bottom:1px solid #343840; font-size:13px; color:#B8BCC4; } .ds-copy { background:transparent; color:#F2F3F5; border:1px solid #343840; padding:4px 10px; font:600 12.5px/1 'Source Sans 3',sans-serif; cursor:pointer; } .ds-code pre { margin:0; padding:14px 16px; font-size:13.5px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Stone Archive",
+    "overview": "Hewn's GitHub Pages site (docs/index.html, docs/guide.html, docs/reference.html, docs/404.html, styled via docs/assets/site.css) pairs calibrated dark-viewport specimen plates with calm, structured quarry-limestone workshop manuals. Real Blender 5 AgX stone renders sit inside neutral basalt-slate frames (#151618) so sunlit sand, pebbles, and shadows read at true exposure without glare or color cast; long-form setup steps, live node-input tables, and troubleshooting references step down onto bright neutral-cool limestone (#F1F2F4) for sustained reading alongside Blender.\n\nThe visual system explicitly rejects two category ruts: neon-accented dark SaaS dev-tool pages (gradient text, glow halos, identical 3-up icon feature cards) and sparse single-column academic stubs. The companion paper (docs/paper.html) retains its own Libertinus/ACM typesetting intact as a standalone archival document.",
+    "keyCharacteristics": [
+      "Neutral dark-slate specimen stages framing real side-by-side displacement renders at edge-to-edge scale.",
+      "Square-cut architectural geometry (0 px radii everywhere except the circular comparison slider grip knob).",
+      "Rigid, immovable ruled tables with tabular numerals so Plain POM, Hewn, and True Displacement scan in one gaze.",
+      "One disciplined iron-oxide accent (#A83E1A on light, #EA855D on dark) reserved for actions, active navigation rules, and Hewn's measured column."
+    ],
+    "rules": [
+      {
+        "name": "The Calibrated Viewport Rule",
+        "body": "Rendered Blender proof always sits on neutral basalt slate (#151618) or clean white mats (#FFFFFF) with zero tinted backdrops or overlays, so colour and shadow comparisons against true displacement remain visually truthful.",
+        "section": "colors"
+      },
+      {
+        "name": "The Single Accent Rule",
+        "body": "Iron oxide (#A83E1A / #EA855D) marks primary actions, active registration lines, and Hewn's benchmark column—never decorative badges, eyebrows, or background washes.",
+        "section": "colors"
+      }
+    ],
+    "dos": [
+      "Do frame all Blender render plates on #151618 basalt slate or #FFFFFF mats with exact natural width and height attributes.",
+      "Do underline every inline prose link at rest (text-underline-offset: 0.18em) and keep all standalone interactive controls at least 36–44px tall.",
+      "Do use JetBrains Mono strictly for file paths, Blender socket/attribute names, commands, and tabular-nums benchmark values.",
+      "Do preserve exact Blender UI labels from __init__.py and state technical limits plainly beside features.",
+      "Do keep docs/paper.html untouched as the companion Libertinus/ACM paper."
+    ],
+    "donts": [
+      "Don't place small uppercase eyebrows or kickers above headings, or decorative section numbers (01, 02) on non-sequential landing sections.",
+      "Don't replace ruled tables or editorial index rows with identical 3-column icon-tile card grids or nested cards.",
+      "Don't use warm cream/beige page grounds, neon glow halos, gradient text, glassmorphism blur, or one-sided border stripes on rounded boxes.",
+      "Don't place two wide 3-panel triptych renders side-by-side in a 2-column grid; stack wide specimen triptychs full-width (1fr).",
+      "Don't fabricate benchmarks, FPS figures, or platform claims not backed by scripts in the repository."
+    ]
+  }
+}

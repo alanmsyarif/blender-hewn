@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Technical Reference — Hewn for Blender 5</title>
+<meta name="description" content="Technical reference for Hewn v0.4.6: pipeline layout, mesh attribute bakes, curved ray march, sharp-edge march, Contact &amp; Blend architecture, ground-truth benchmarks, and verification scripts.">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<header class="topbar dark-surface">
+  <div class="topbar-inner">
+    <a class="brand" href="index.html">
+      <span class="brand-name">Hewn</span>
+      <span class="brand-ver">v0.4.6 · Blender 5.0+</span>
+    </a>
+    <button class="menu-btn" id="menu-btn" type="button" aria-expanded="false" aria-controls="nav-links">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      <span>Menu</span>
+    </button>
+    <nav aria-label="Primary">
+      <ul class="nav-links" id="nav-links" data-open="false">
+        <li><a href="index.html">Overview</a></li>
+        <li><a href="guide.html">User Guide</a></li>
+        <li><a href="reference.html" aria-current="page">Reference</a></li>
+        <li><a href="paper.html">Paper</a></li>
+        <li><a href="https://github.com/alanmsyarif/blender-hewn">GitHub</a></li>
+        <li>
+          <a class="nav-dl" href="https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.6">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>
+            <span>Download v0.4.6</span>
+          </a>
+        </li>
+      </ul>
+    </nav>
+  </div>
+</header>
+
+<div class="doc-masthead dark-surface">
+  <div class="container doc-masthead-grid">
+    <div>
+      <h1>Technical Reference</h1>
+      <p>Shader architecture, mesh attribute bakes, sharp-edge and Contact Blend internals, external-oracle verification tables, and headless test commands for Blender 5.0+.</p>
+    </div>
+    <div class="doc-masthead-meta">
+      Version 0.4.6 · Zero dependencies (0.109 MB)<br>
+      EEVEE first, Cycles supported
+    </div>
+  </div>
+</div>
+
+<div class="doc-shell">
+  <aside class="doc-sidebar" aria-label="Reference contents">
+    <button class="toc-mobile-btn" id="toc-toggle" type="button" aria-expanded="false" aria-controls="toc-nav">
+      <span>On this page</span>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+    </button>
+    <nav class="toc-nav" id="toc-nav" data-collapsed="false" aria-label="Reference sections">
+      <p class="toc-heading">Contents</p>
+      <ul class="toc-list">
+        <li><a href="#pipeline">Pipeline &amp; repo layout</a></li>
+        <li><a href="#maps">Maps &amp; preprocessing</a></li>
+        <li><a href="#shader">Mesh bake &amp; ray march</a></li>
+        <li><a href="#sharp-edges">Sharp edges (0.4.5–0.4.6)</a></li>
+        <li><a href="#wall-fix">Wall Fix &amp; Relief Shadows</a></li>
+        <li><a href="#contact-internals">Contact &amp; Blend internals</a></li>
+        <li><a href="#benchmarks">Benchmarks &amp; oracles</a></li>
+        <li><a href="#verification">Headless verification</a></li>
+        <li><a href="#limits">Limits &amp; open work</a></li>
+      </ul>
+      <div class="sidebar-links">
+        <a href="guide.html">Artist User Guide</a>
+        <a href="paper.html">Companion Technical Paper</a>
+        <a href="https://github.com/alanmsyarif/blender-hewn/blob/main/docs/development.md">Full development.md on GitHub</a>
+      </div>
+    </nav>
+  </aside>
+
+  <main class="doc-article" id="main">
+    <section id="pipeline">
+      <h2>Pipeline &amp; repository layout</h2>
+      <p>Hewn ships with zero dependencies beyond Blender's bundled Python and NumPy (the release zip is 0.109 MB). Running <strong>Generate Hewn Material</strong> discovers maps, derives missing channels in NumPy, bakes per-corner differential geometry onto the base mesh, packs 16-bit PNGs into the <code>.blend</code>, and wires a single Repeat-zone node group into the Principled BSDF.</p>
+
+      <div class="diagram-box" role="img" aria-label="Pipeline diagram: Material and sibling maps feed find_maps to extract Height, Normal, Roughness, and AO; missing maps and Wall/Base/Detail maps are derived; the active mesh bakes per-corner pom_dPdu, pom_dPdv, pom_II, and pom_edge; all feed the Hewn node group alongside optional Light drivers, outputting to Principled BSDF.">
+        <svg viewBox="0 0 760 220" xmlns="http://www.w3.org/2000/svg" font-family="Source Sans 3, sans-serif">
+          <defs>
+            <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M0 1l8 4-8 4z" fill="#151618"/>
+            </marker>
+            <marker id="arr-ox" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M0 1l8 4-8 4z" fill="#A83E1A"/>
+            </marker>
+          </defs>
+          <rect x="10" y="18" width="134" height="54" fill="#F1F2F4" stroke="#151618" stroke-width="1.5"/>
+          <text x="77" y="42" text-anchor="middle" font-size="13" font-weight="700" fill="#151618">Material &amp; files</text>
+          <text x="77" y="60" text-anchor="middle" font-size="11" fill="#464950">wired or siblings</text>
+
+          <rect x="176" y="18" width="132" height="54" fill="#F1F2F4" stroke="#151618" stroke-width="1.5"/>
+          <text x="242" y="42" text-anchor="middle" font-size="13" font-weight="700" fill="#151618">find_maps</text>
+          <text x="242" y="60" text-anchor="middle" font-size="11" fill="#464950">Height · Normal · AO</text>
+
+          <rect x="340" y="18" width="144" height="54" fill="#F1F2F4" stroke="#151618" stroke-width="1.5"/>
+          <text x="412" y="42" text-anchor="middle" font-size="13" font-weight="700" fill="#151618">NumPy maps</text>
+          <text x="412" y="60" text-anchor="middle" font-size="11" fill="#464950">16-bit height, wall/detail</text>
+
+          <rect x="176" y="102" width="176" height="54" fill="#F1F2F4" stroke="#151618" stroke-width="1.5"/>
+          <text x="264" y="125" text-anchor="middle" font-size="13" font-weight="700" fill="#151618">Active mesh bake</text>
+          <text x="264" y="143" text-anchor="middle" font-size="10.5" font-family="JetBrains Mono, monospace" fill="#464950">pom_dPdu, dPdv, II, edge</text>
+
+          <rect x="382" y="168" width="102" height="40" fill="#F1F2F4" stroke="#A83E1A" stroke-width="1.5" stroke-dasharray="4 3"/>
+          <text x="433" y="192" text-anchor="middle" font-size="12" font-weight="600" fill="#A83E1A">Light drivers</text>
+
+          <rect x="520" y="56" width="108" height="92" fill="#151618" stroke="#A83E1A" stroke-width="2"/>
+          <text x="574" y="96" text-anchor="middle" font-size="15" font-weight="700" fill="#F2F3F5">Hewn</text>
+          <text x="574" y="116" text-anchor="middle" font-size="11" fill="#EA855D">Repeat-zone</text>
+          <text x="574" y="131" text-anchor="middle" font-size="11" fill="#B8BCC4">node group</text>
+
+          <rect x="654" y="75" width="96" height="54" fill="#F1F2F4" stroke="#151618" stroke-width="1.5"/>
+          <text x="702" y="99" text-anchor="middle" font-size="13" font-weight="700" fill="#151618">Principled</text>
+          <text x="702" y="116" text-anchor="middle" font-size="11" fill="#464950">BSDF</text>
+
+          <path d="M144 45h30" stroke="#151618" stroke-width="1.5" marker-end="url(#arr)"/>
+          <path d="M308 45h30" stroke="#151618" stroke-width="1.5" marker-end="url(#arr)"/>
+          <path d="M484 45h18v40h16" fill="none" stroke="#151618" stroke-width="1.5" marker-end="url(#arr)"/>
+          <path d="M352 129h166" fill="none" stroke="#151618" stroke-width="1.5" marker-end="url(#arr)"/>
+          <path d="M484 188h90v-38" fill="none" stroke="#A83E1A" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr-ox)"/>
+          <path d="M628 102h24" stroke="#151618" stroke-width="1.5" marker-end="url(#arr)"/>
+        </svg>
+      </div>
+
+      <div class="table-wrap">
+        <table class="ruled">
+          <thead>
+            <tr><th scope="col">Path</th><th scope="col">Responsibility</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row"><code>__init__.py</code></th><td>Operators (<code>spom.generate</code>, <code>spom.contact</code>, <code>spom.contact_remove</code>), <code>SPOM_PT_Panel</code>, scene properties, map loading, depsgraph mesh refresh and Contact auto-update handlers.</td></tr>
+            <tr><th scope="row"><code>module_pom.py</code></th><td>Material map discovery (<code>find_maps</code>), corner attribute bakes (<code>pom_dPdu</code>, <code>pom_dPdv</code>, <code>pom_II</code>, <code>pom_edge</code>), in-place 16-bit PNG packing (<code>new_image</code>), and Repeat-zone shader graph builder (<code>build_group</code>, <code>Hit Position</code>, <code>Cavity</code>).</td></tr>
+            <tr><th scope="row"><code>module_pbr_maps.py</code></th><td>Pure NumPy: file-name role parsing, 8-bit de-terracing, percentile height scaling, OpenGL/DirectX slope sign check, horizon AO (8 directions), wall/base/detail maps, and screened Poisson normal-to-height integration.</td></tr>
+            <tr><th scope="row"><code>module_contact.py</code></th><td>Object Map baking, 3+ SPOM direct planar rasterisation, mutual Hewn-on-Hewn maps with alpha guard, 16-bit Floor Surface Map (<code>_pom_blend_surf</code>), Contact Blend + experimental Smooth blend, Settle, and 0.2.x migration.</td></tr>
+            <tr><th scope="row"><code>utils.py</code></th><td>Fast <code>foreach_get</code> Blender image-to-NumPy bridge (avoiding slow <code>np.array(img.pixels)</code> and Blender 5.0 <code>bpy_prop_array</code> step-slice bugs).</td></tr>
+            <tr><th scope="row"><code>tests/pom_harness.py</code></th><td>Headless render harness comparing generated materials side-by-side with dense truly displaced ground truth (silhouette IoU, outline px error, colour MAE).</td></tr>
+            <tr><th scope="row"><code>dev/</code></th><td>End-to-end test scripts (<code>maps_test.py</code>, <code>contact_test.py</code>, <code>edge_test.py</code>, <code>refresh_test.py</code>, <code>perf.py</code>, <code>paper_figures.py</code>).</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="maps">
+      <h2>Maps &amp; preprocessing</h2>
+      <ul>
+        <li><strong>Height packing:</strong> 8-bit inputs are de-terraced (never moved more than half a level), clipped to the 0.1%–99.99% percentiles, and packed in the <code>.blend</code> as 16-bit PNG (~2.1 MB vs Blender's 15.7 MB uncompressed float EXR) via <code>module_pom._png</code>.</li>
+        <li><strong>Normal-only fallback:</strong> when a set has no height map, <code>module_pbr_maps.apply</code> runs a screened Poisson solve with long-wavelength damping, tilt removal, morphological closing for crevices, and gradient sharpening. Scanned height maps are always preferred.</li>
+        <li><strong>Wall / base / detail maps:</strong> capped at 2K (<code>WALL_MAX_SIZE = 2048</code>) and upsampled for larger sets. Images are named <code>&lt;material&gt;_pom_&lt;map&gt;</code> so two materials sharing one colour image keep isolated derived maps.</li>
+      </ul>
+    </section>
+
+    <section id="shader">
+      <h2>Mesh bake &amp; curved ray march</h2>
+      <p>Because Blender shader nodes expose no screen-space UV derivatives, <code>module_pom</code> bakes per-face-corner attributes onto the base mesh: object-space UV tangents <code>pom_dPdu</code>, <code>pom_dPdv</code> (giving real-world depth scaling and mirrored UV support) and the second fundamental form <code>pom_II = (L, 2M, N)</code> in UV coordinates. Values are area-weighted per triangle and averaged only across corners sharing vertex, UV, normal, and UV orientation so UV seams and sharp edges stay isolated. A <code>depsgraph_update_post</code> handler fingerprints positions, corners, normals, and the active render UV map to re-bake automatically after Object/Edit/Sculpt edits without rebuilding on object or light moves.</p>
+
+      <div class="code-box">
+        <div class="code-head"><span>Ray depth below curved surface</span></div>
+<pre><code>q = (a², a·b, b²) · pom_II          # normal curvature along view ray in (dP/du, dP/dv, N)
+d(t) = c·t − ½·q·t²                 # convex q &gt; 0 bends ray back out of relief at rims</code></pre>
+      </div>
+
+      <ul>
+        <li><strong>Concave &amp; saddle clamping:</strong> <code>q</code> is clamped at 0 so concave regions fall back cleanly to flat POM.</li>
+        <li><strong>EEVEE vs Cycles engine switch:</strong> Cycles executes a Repeat zone with a non-constant per-pixel iteration count 0 times (observed on Blender 5.0.1 and 5.3.0). Hewn uses a detector zone as an automatic engine switch: EEVEE runs adaptive per-pixel stepping <code>n = clamp(texels_crossed / Step_Texels, Steps, Max_Steps)</code> with Closest height reads during the march, while Cycles marches a constant <code>min(Steps, CYCLES_MAX_STEPS)</code> (64 on 5.3, 32 below 5.3) to avoid silent SVM stack overflows.</li>
+        <li><strong>Secant refinement &amp; back-face culling:</strong> <code>Refine Steps</code> runs regula falsi between the last sample above and first below the height field. Back-face culling is enabled on the material so EEVEE's depth prepass skips back faces (-13% sphere frame time at 16 steps, -21% at 64, pixel-identical render).</li>
+        <li><strong>Hit Position &amp; Cavity outputs:</strong> exposes <code>Position − view × (s × t_max)</code> and <code>clamp(1 - hit_height, 0, 1)</code> at zero extra texture fetches; legacy 0.3.x / 0.4.0 groups upgrade in-place via <code>ensure_hit_position</code>.</li>
+      </ul>
+    </section>
+
+    <section id="sharp-edges">
+      <h2>Convex sharp edges (0.4.5–0.4.6)</h2>
+      <p>Near a convex sharp edge (cube, wall corner), the inward-carved solid also terminates where the neighbouring face across the edge is carved. If a face stops marching at its own depth (<code>t_base = Depth / c</code>), rays entering inside a more oblique front-facing neighbour's relief layer clamp at constant depth and stretch a 1D ribbon along the corner.</p>
+      <ul>
+        <li><strong>Baked edge table:</strong> <code>bake_edges</code> writes a float image <code>&lt;mat&gt;_pom_edges</code> (1024 × 64, 4 texels per neighbour face storing plane, object-space UV mapping, and connected-coplanar UV bounds) plus corner attribute <code>pom_edge</code> (up to 4 sharp neighbours per face; zeroed when modifiers exist).</li>
+        <li><strong>Extended interior march (0.4.6):</strong> before marching, 4 Closest reads per neighbour compute its depth, depth rate, UV mapping, and coplanar box exit <code>t_box</code>. <code>t_max</code> extends past <code>t_base</code> while inside any active neighbour slab, with quadratic step warping keeping dense steps inside <code>[0, t_base]</code> and EEVEE's <code>Step Texels</code> scaled to active neighbour travel.</li>
+        <li><strong>Clean transitions &amp; Cycles safety:</strong> hits on a neighbour shade with its frame and texture; <code>wall</code> samples <code>Closest</code> to prevent 2×2 quad mipmap seams; a Cycles-only geometric-hemisphere normal push (<code>EDGE_CYCLES_NORMAL_PUSH = 0.25</code>) prevents BSDF blackouts; and sharp-edge Cycles steps cap at <code>CYCLES_MAX_EDGE_STEPS = 32</code> with jitter tied to <code>state['Found']</code> so Blender 5.0 and 5.3 compile without SVM stack overflow.</li>
+        <li><strong>Measured result (2 m cube, <code>cobblestone_floor_04</code>, 170 mm, 960×720):</strong> symmetric outline error 851/51,579 px (EEVEE 5.3), 840 (EEVEE 5.0.1), 925 (Cycles 5.3), 913 (Cycles 5.0.1); asymmetric front-dominant view 3D hit MAE across the 33,128 px past-<code>t_base</code> edge band: 34.4 mm (<code>0.202 Depth</code>, EEVEE) and 32.4 mm (<code>0.190 Depth</code>, Cycles), matching 6-slab ground truth in <code>dev/edge_test.py</code>.</li>
+      </ul>
+    </section>
+
+    <section id="wall-fix">
+      <h2>Wall Fix &amp; Relief Shadows</h2>
+      <h3>Wall Fix</h3>
+      <p>Steep walls only span 1–3 texels in a top-down scan, causing vertical streaks even under true displacement. <code>wall_map</code> identifies wall pixels (<code>slope · depth_px &gt; 0.3</code>, drop &gt; 3 px), walks uphill to the top plateau, and encodes uphill direction, edge distance, and height climbed. <code>detail_maps</code> separates colour blurred <em>along</em> walls (<code>base</code>) from high-frequency grain (<code>detail</code>). In the shader, <code>fold = uv + up · (edge + climb · Depth / texel)</code> transfers plateau grain onto flanks while preserving mortar tone (3 extra samples, live <code>Depth</code> tracking). On deep 5 cm scanned sets it still affects rounded stone tops (28–33% pixels differ head-on) and can pale flanks; keep <code>Wall Fix</code> tunable or set to 0 where needed.</p>
+      <h3>Relief Shadows</h3>
+      <p>Enabling <strong>Relief Shadows</strong> turns on transparent shadows and marches shadow rays from the back side (flipping incoming vector and normal on back faces so camera rays stay untouched). On a 45° cobble sphere, cast-shadow edge error drops from 3.26 → 0.37 px (EEVEE) and 3.28 → 0.19 px (Cycles), at roughly +40% EEVEE / +24% Cycles cost (16 steps). It remains off by default because EEVEE's transparent shadow maps can add a slight pale fringe past the terminator on curved meshes (~3% colour MAE increase).</p>
+    </section>
+
+    <section id="contact-internals">
+      <h2>Contact &amp; Contact Blend internals</h2>
+      <ul>
+        <li><strong>Object Map march:</strong> <code>_object_march</code> splits into a constant-count Cycles zone (<code>min(Steps, 32)</code>) and a box-culled EEVEE per-pixel zone stepping solid objects at <code>clamp(0.5 × obj_len, Steps, Max_Steps)</code> so thin 8 mm planks and 12 mm poles survive 82° grazing views.</li>
+        <li><strong>Geometry edge cases:</strong> handles mirrored objects (<code>det &lt; 0</code>), inverted-normal closed shells, thin vertical sheets (<code>_stamp_vertical_sheets</code>), slab floors (<code>_filter_near</code>), rectangular UV aspect ratios (<code>_world_per_uv_xy</code>), and floor UV seams (exact 3D <code>_bake_by_raycast</code> fallback).</li>
+        <li><strong>3+ overlapping Hewn meshes &amp; Vulkan safety:</strong> upward-facing planar SPOM patches on flat floors rasterise directly per object-map texel (<code>_rasterize_planar_relief</code>) with a 4th-channel Closest Alpha edge guard (<code>ensure_planar_guard</code>) to prevent border sky holes. <code>new_image</code> updates packed images in-place (<code>pack(data=...)</code> + <code>buffers_free()</code> + <code>update_tag()</code>), preventing a Blender 5.3 Vulkan EEVEE crash in <code>image_acquire_ibuf</code>.</li>
+        <li><strong>Mutual Hewn-on-Hewn contact (0.4.5):</strong> touching Hewn pairs each bake an object map of the other with an entry alpha guard (<code>Objects Mask</code>) and <code>GUARD_SINK</code> crossover margin so no holes open between reliefs (wall IoU at 45° rises from 0.762 one-way to 0.910 mutual, 0 holes).</li>
+        <li><strong>16-bit Floor Surface Map (0.4.4):</strong> flat affine rectangular floors use zero-image analytic projection. Floors exceeding 0.25 mm non-planarity, 0.5 px UV non-affinity, or <code>rect_fill &lt; 0.985</code> automatically bake a 16-bit RGBA <code>&lt;floor_mat&gt;_pom_blend_surf</code> map (512 px, or 768 px on UV seams) storing normalised <code>z_mesh</code>, mapped <code>(u_tex, v_tex)</code>, and local silhouette mask.</li>
+        <li><strong>Front-hemisphere grain normals &amp; live sliders:</strong> Voronoi offsets evaluate <code>(P_warp - Voronoi.Position) * scale</code> projected tangentially onto <code>Geometry.Normal</code> (0.000% backfacing normals). <code>update_blend_params</code> writes group sockets directly (0.43 ms median on 4K scenes), while an unmodified <code>Base Normal</code> socket keeps chained multi-floor <code>Slope Min</code> order-independent (<code>0.00e+00</code> max diff).</li>
+        <li><strong>Experimental Smooth blend (0.4.5):</strong> bakes a 512-texel distance field (<code>&lt;mat&gt;_pom_blend_field</code>, ~0.4 s re-bake) on flat floors and splices <code>Hewn Floor Blend</code> after the floor's Hewn node while blending the object's shading normal and colour toward the floor fill.</li>
+      </ul>
+
+      <figure>
+        <img src="img/dev_contact_blend_diagnostics.jpg" width="1568" height="968" loading="lazy" alt="Cycles Blender 5.3 diagnostics comparing 0.4.3 and 0.4.4: top shows Shading Normal AOV fixing backfacing crimson normals to 0.000%; bottom shows 4x4m hilly terrain with Floor Cut 0.30 locking to 0.44 mm MAE and 0.000% ghosting.">
+        <figcaption>0.4.3 vs 0.4.4 raw 32-bit EXR diagnostics (Cycles, Blender 5.3). Top: Shading Normal AOV (crimson = backfacing <code>dot(N, N_geom) &lt; 0</code>) reduced from 6–40% to 0.000%. Bottom: 4 × 4 m hilly terrain with <code>Floor Cut = 0.30</code> locked to 0.44 mm MAE with 0.000% void ghosting.</figcaption>
+      </figure>
+    </section>
+
+    <section id="benchmarks">
+      <h2>Benchmarks &amp; external-oracle verification</h2>
+
+      <h3>Pebble patch coverage against true displacement (1920×1080)</h3>
+      <div class="table-wrap">
+        <table class="ruled">
+          <thead>
+            <tr><th scope="col">Engine &amp; method</th><th scope="col">Coverage IoU</th><th scope="col">Edge error</th><th scope="col">Colour MAE (over patch)</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">EEVEE — Hewn</th><td class="num ours">0.9868</td><td class="num ours">0.19 px</td><td class="num ours">3.6 / 255</td></tr>
+            <tr><th scope="row">EEVEE — alpha mask</th><td class="num">0.6957</td><td class="num">5.93 px</td><td class="num">—</td></tr>
+            <tr><th scope="row">EEVEE — entry cut</th><td class="num">0.6116</td><td class="num">6.74 px</td><td class="num">—</td></tr>
+            <tr><th scope="row">Cycles — Hewn</th><td class="num ours">0.9850</td><td class="num ours">0.20 px</td><td class="num ours">2.8 / 255</td></tr>
+            <tr><th scope="row">Cycles — alpha mask</th><td class="num">0.6949</td><td class="num">5.62 px</td><td class="num">—</td></tr>
+            <tr><th scope="row">Cycles — entry cut</th><td class="num">0.6101</td><td class="num">6.40 px</td><td class="num">—</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Contact Blend external-oracle suite (0.4.3 → 0.4.4, Blender 5.3 &amp; 5.0.1)</h3>
+      <div class="table-wrap">
+        <table class="ruled">
+          <thead>
+            <tr><th scope="col">Oracle check</th><th scope="col">0.4.3</th><th scope="col" class="ours">0.4.4+</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row"><code>Circle → Suzanne</code> carved SPOM registration</th><td class="num">5.19 mm MAE</td><td class="num ours">0.77 mm MAE</td></tr>
+            <tr><th scope="row">Circular floor exterior silhouette bleed</th><td class="num">20.97%</td><td class="num ours">0.000%</td></tr>
+            <tr><th scope="row">Curved 4 × 4 m hilly terrain (2 rocks)</th><td class="num">24.27–31.36 mm</td><td class="num ours">0.44 mm MAE</td></tr>
+            <tr><th scope="row">Sphere (R = 0.8 m) UV seam lookup error</th><td class="num">922 px MAE</td><td class="num ours">2.26 px (0.39 mm)</td></tr>
+            <tr><th scope="row"><code>Mapping TEXTURE</code> / warped UVs / 2-island seam</th><td class="num">1,801 / 16.7 / 360 px</td><td class="num ours">0.00 / 0.003 / 0.47 px</td></tr>
+            <tr><th scope="row"><code>Floor Cut = 0.65</code> void ghost blending</th><td class="num">95.64%</td><td class="num ours">0.000%</td></tr>
+            <tr><th scope="row">Backfacing grain normals (<code>dot(N, N_geom) &lt; 0</code>)</th><td class="num">6–40% (min −0.98)</td><td class="num ours">0.000% (min +0.52)</td></tr>
+            <tr><th scope="row">Chrome post (<code>Metallic=1, Coat=1, Slope Min=0</code>)</th><td>Glossy leak</td><td class="num ours">M 0.0015 · C 0.0015 · R 0.856</td></tr>
+            <tr><th scope="row">Live slider drag latency (4K scene)</th><td class="num">324–332 ms</td><td class="num ours">0.43 ms median</td></tr>
+            <tr><th scope="row">Chained 2-floor <code>Slope Min</code> order diff</th><td>Order-dependent</td><td class="num ours">0.00e+00 max diff</td></tr>
+            <tr><th scope="row">Legacy 0.3.x <code>Hit Position</code> sign-inversion check</th><td class="num">57.4 mm inverted</td><td class="num ours">0.000 mm</td></tr>
+            <tr><th scope="row"><code>--debug-gpu</code> &amp; <code>--debug-cycles</code> (5.3 &amp; 5.0.1)</th><td>—</td><td class="num ours">0 SVM errors · 0 GLSL warns</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Performance timings (RTX 5050 / RTX 4060 Laptop)</h3>
+      <ul>
+        <li><strong>Compile &amp; Generate (RTX 5050, Blender 5.3):</strong> ~1.3–1.5 s shader compile (shared across qualities); 4K Poly Haven Generate takes ~13 s maps + 2.4 s material; <code>.blend</code> with two 4K materials = 95 MB.</li>
+        <li><strong>EEVEE per-sample cost (1920×1080 grazing cobble plane):</strong> plain Principled 7.8 ms, Steps 16 = 11.5 ms, 64 = 18.1 ms, 128 = 24.6 ms (~0.12 ms/step on a plane, ~0.20 ms/step on a sphere). Adaptive <code>Step Texels</code> beat fixed Steps on 23 of 25 timed views (stone wall at 82°: 3.58 → 0.38 px at old Medium cost).</li>
+        <li><strong>EEVEE Contact &amp; viewport parity (1280×720, 32 samples, RTX 4060 Laptop):</strong> POM-only 0.253 s, box-culled adaptive object map 0.323 s (+1.5 ms/sample, contact mask IoU 0.9995 / 0.03 px). Live GUI Viewport vs F12 parity: <code>mean_diff = 0.00010</code>, <code>p95_diff = 0.00000</code>.</li>
+      </ul>
+    </section>
+
+    <section id="verification">
+      <h2>Headless verification &amp; contributing</h2>
+      <p>Never test against your live Blender user scripts folder: point <code>BLENDER_USER_SCRIPTS</code> to a temporary directory containing an <code>addons/</code> folder before starting Blender. Every shader change should include renders next to true displacement on Blender 5.3 and 5.0.</p>
+      <div class="code-box">
+        <div class="code-head">
+          <span>Core verification commands</span>
+          <button class="copy-btn" type="button">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            <span class="copy-label">Copy</span>
+          </button>
+        </div>
+<pre><code>python module_pbr_maps.py
+blender -b --factory-startup --python tests/pom_harness.py -- --out ABS_OUT --synthetic
+blender -b --factory-startup --python dev/edge_test.py -- --out ABS_OUT
+blender -b --factory-startup --python dev/refresh_test.py
+blender -b --factory-startup --python dev/contact_test.py -- --scenes flat,spom --views v45,v70 --check</code></pre>
+      </div>
+      <p>Full developer script documentation lives in <a href="https://github.com/alanmsyarif/blender-hewn/blob/main/dev/README.md">dev/README.md</a> and <a href="https://github.com/alanmsyarif/blender-hewn/blob/main/docs/development.md">docs/development.md</a>. For the 6,274-ray rock-in-gravel contact study that motivated Contact Blend, read the <a href="paper.html#research">Companion Paper (Section 5)</a>.</p>
+    </section>
+
+    <section id="limits">
+      <h2>Technical limits &amp; open work</h2>
+      <h3>Current limits</h3>
+      <ul>
+        <li>POM writes no depth buffer; intersections follow the mesh except where Contact covers them, and cast shadows follow the mesh unless Relief Shadows is enabled.</li>
+        <li>Cycles caps at 64 steps on Blender 5.3, 32 on older 5.x, and 32 for sharp edges and object maps (hard-wired at Generate to avoid SVM stack overflow).</li>
+        <li>Inward carve only; back faces discarded; Mapping rotation ignored; no UV island inner-border clipping; no modifier/armature deformation; AO and wall decisions baked for panel Depth.</li>
+        <li>Sharp edges: one Hewn material on both sides, &gt; 30°, up to 4 sharp neighbours per face, no modifiers.</li>
+      </ul>
+      <h3>Open work</h3>
+      <ul>
+        <li><strong>Patch mask:</strong> <code>Floor Cut</code> is built in, but lowering height outside a custom shape still happens outside the panel.</li>
+        <li><strong>Relief Shadows in EEVEE:</strong> pale terminator fringe on curved meshes; 64-step cost not yet measured.</li>
+        <li><strong>Wall Fix on scanned sets:</strong> rounded stone tops still classify as walls at 5 cm depth; clamping detail ratio (~0.5–1.5) or capping fold length remains untested.</li>
+        <li><strong>Coverage &amp; platform testing:</strong> interactive 1-sample viewport FPS, 4K normal-only sets, Mapping rotation, inner UV island clipping, and macOS/Linux verification.</li>
+      </ul>
+    </section>
+
+    <nav class="doc-pager" aria-label="Documentation pagination">
+      <a href="guide.html">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M19 12H5m0 0 6-6m-6 6 6 6"/></svg>
+        <span>User Guide</span>
+      </a>
+      <a href="paper.html">
+        <span>Companion Paper</span>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14m0 0-6-6m6 6-6 6"/></svg>
+      </a>
+    </nav>
+  </main>
+</div>
+
+<footer class="site-footer dark-surface">
+  <div class="container footer-grid">
+    <div>
+      <p class="footer-heading">Hewn</p>
+      <p>Blender 5 add-on by Alan Syarif (Amsy3D), GPL-3.0. All measurements trace to reproducible scripts in the repository.</p>
+    </div>
+    <div>
+      <p class="footer-heading">Documentation</p>
+      <ul>
+        <li><a href="index.html">Overview</a></li>
+        <li><a href="guide.html">User Guide</a></li>
+        <li><a href="reference.html">Technical Reference</a></li>
+        <li><a href="paper.html">Companion Paper</a></li>
+      </ul>
+    </div>
+    <div>
+      <p class="footer-heading">Project</p>
+      <ul>
+        <li><a href="https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.6">Download v0.4.6</a></li>
+        <li><a href="https://github.com/alanmsyarif/blender-hewn">GitHub Repository</a></li>
+        <li><a href="https://github.com/alanmsyarif/blender-hewn/blob/main/docs/development.md">development.md</a></li>
+      </ul>
+    </div>
+  </div>
+</footer>
+
+<script src="assets/site.js"></script>
+</body>
+</html>
