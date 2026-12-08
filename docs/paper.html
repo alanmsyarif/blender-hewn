@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hewn: parallax relief with real outlines</title>
-<meta name="description" content="Hewn, a Blender 5 add-on: parallax relief with real outlines. Parallax occlusion material from your PBR texture set, with a broken silhouette on curved meshes. EEVEE and Cycles.">
+<meta name="description" content="Hewn, a Blender 5 add-on: parallax relief with real outlines. Parallax occlusion material from your PBR texture set, with a broken silhouette on curved meshes and sharp edges. EEVEE and Cycles.">
+<link rel="preload" as="image" href="img/page_hero_spom.jpg">
 <style>
   /* Libertinus (SIL OFL 1.1, fonts/OFL.txt): the open continuation of Linux Libertine and Biolinum, the faces of ACM papers */
   @font-face { font-family: 'Libertinus Serif'; font-style: normal; font-weight: 400; font-display: swap; src: url(fonts/LibertinusSerif-400.woff2) format('woff2'); }
@@ -31,16 +32,18 @@
   html { -webkit-text-size-adjust: 100%; background: var(--desk); }
   body { margin: 0; color: var(--ink); font: 1.125rem/1.5 var(--serif); counter-reset: fig tab sec; font-variant-numeric: oldstyle-nums proportional-nums; }
   img { display: block; max-width: 100%; height: auto; }
-  a { color: var(--link); text-decoration: none; }
-  a:hover { text-decoration: underline; }
+  a { color: var(--link); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.16em; }
+  a:hover, a:focus-visible { text-decoration-thickness: 2px; }
   a.ref { color: var(--cite); }
   :focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+  ::selection { background: var(--desk); color: var(--ink); }
+  [id] { scroll-margin-top: 1rem; }
 
   /* The sheet */
   .sheet { background: var(--paper); width: min(100%, 62rem); margin: 2.5rem auto; padding: 2.75rem clamp(1.25rem, 6vw, 5rem) 3.5rem; border: 1px solid #c7c4bd; }
-  .runhead { display: flex; justify-content: space-between; gap: 1rem; font: 0.8125rem/1.3 var(--sans); padding-bottom: 0.4rem; border-bottom: 0.5px solid var(--ink); margin-bottom: 2.5rem; }
-  .runhead a { color: var(--ink); }
-  .runhead a:hover { color: var(--link); }
+  .runhead { display: flex; justify-content: space-between; align-items: center; gap: 0.25rem 1rem; font: 0.8125rem/1.3 var(--sans); padding-bottom: 0.2rem; border-bottom: 0.5px solid var(--ink); margin-bottom: 2.5rem; }
+  .runhead a { color: var(--ink); display: inline-flex; align-items: center; min-height: 28px; padding: 0.15rem 0; }
+  .runhead a:hover, .runhead a:focus-visible { color: var(--link); }
 
   /* Title block, flush left as in a journal paper */
   h1 { font: 700 clamp(1.8rem, 3.6vw, 2.55rem)/1.12 var(--sans); margin: 0; max-width: 24ch; }
@@ -60,11 +63,11 @@
   .col { max-width: var(--measure); }
   section { margin-top: 2.75rem; }
 
-  h2 { counter-increment: sec; counter-reset: sub; font: 700 1.0625rem/1.3 var(--sans); text-transform: uppercase; letter-spacing: 0.03em; margin: 0 0 0.7rem; }
+  h2 { counter-increment: sec; counter-reset: sub; font: 700 1.125rem/1.3 var(--sans); text-transform: uppercase; letter-spacing: 0.03em; margin: 0 0 0.7rem; }
   h2::before { content: counter(sec); display: inline-block; min-width: 1.6em; }
   h2.plain { counter-increment: none; }
   h2.plain::before { content: none; }
-  h3 { counter-increment: sub; font: 700 1.0625rem/1.3 var(--sans); margin: 1.9rem 0 0.5rem; }
+  h3 { counter-increment: sub; font: 700 1.125rem/1.3 var(--sans); margin: 1.9rem 0 0.5rem; }
   h3::before { content: counter(sec) "." counter(sub); display: inline-block; min-width: 2.4em; }
   .runin { font-weight: 600; }
 
@@ -80,6 +83,7 @@
   caption { caption-side: top; text-align: left; padding-bottom: 0.5rem; max-width: 38rem; line-height: 1.4; }
   caption::before { content: "Table " counter(tab) ". "; font-weight: 700; }
   th, td { text-align: left; padding: 0.3rem 1.4rem 0.3rem 0; vertical-align: top; font-weight: 400; }
+  th:last-child, td:last-child { padding-right: 0; }
   thead th { border-bottom: 0.75px solid var(--ink); }
   tbody th { padding-right: 2rem; }
   td.ours { font-weight: 700; }
@@ -93,12 +97,15 @@
   .compare img { width: 100%; aspect-ratio: 16 / 8; object-fit: cover; object-position: 50% 58%; }
   .compare .before { position: absolute; inset: 0; clip-path: inset(0 calc(100% - var(--pos)) 0 0); }
   .compare .divider { position: absolute; top: 0; bottom: 0; left: var(--pos); width: 2px; margin-left: -1px; background: #fff; pointer-events: none; }
+  .compare .divider::after { content: "\2039\2009\203A"; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 1.75rem; height: 1.75rem; border-radius: 50%; background: #fff; color: var(--ink); border: 1.5px solid var(--ink); font: 700 0.875rem/1 var(--sans); display: grid; place-items: center; }
   .compare input[type=range] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
   .compare:focus-within .divider { box-shadow: 0 0 0 3px var(--link); }
+  .compare:focus-within .divider::after { border-color: var(--link); box-shadow: 0 0 0 2px var(--link); }
   .sides { display: flex; justify-content: space-between; gap: 1rem; font: 0.875rem/1.3 var(--sans); padding-top: 0.35rem; }
-  .pick { border: 0; margin: 0.5rem 0 0; padding: 0; font: 0.9375rem/1.4 var(--sans); display: flex; flex-wrap: wrap; gap: 0.2rem 1.2rem; }
+  .pick { border: 0; margin: 0.7rem 0 0; padding: 0; font: 0.9375rem/1.4 var(--sans); display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1.2rem; }
   .pick legend { padding: 0; float: left; margin-right: 1.2rem; font-weight: 700; }
-  .pick label { cursor: pointer; }
+  .pick label { cursor: pointer; display: inline-flex; align-items: center; gap: 0.4em; min-height: 28px; padding: 0.15rem 0; }
+  .pick input[type=radio] { width: 1rem; height: 1rem; margin: 0; accent-color: var(--link); }
 
   /* References, ACM style */
   ol.refs { list-style: none; margin: 0; padding: 0; font-size: 0.9375rem; line-height: 1.4; max-width: 44rem; }
@@ -120,12 +127,14 @@
 
   @media (max-width: 760px) {
     html { background: var(--paper); }
+    body { font-size: 1.0625rem; }
     .sheet { margin: 0; border: 0; padding-top: 1.25rem; }
     p { text-align: left; }
     .compare img { aspect-ratio: 4 / 3; }
-    .pick legend { float: none; }
+    .pick legend { float: none; width: 100%; margin-right: 0; margin-bottom: 0.15rem; }
     table { width: 100%; }
     th, td { padding-right: 0.8rem; }
+    th:last-child, td:last-child { padding-right: 0; }
     .runhead { flex-wrap: wrap; }
   }
   @media print {
@@ -152,8 +161,8 @@
 
 <figure class="teaser">
   <div class="compare" id="compare">
-    <img src="img/page_hero_spom.jpg" width="1920" height="1080" alt="A granite boulder resting on a patch of river pebbles bedded in rippled sand, low sun. With Hewn each pebble stands on the sand with its own shadow, sand shows between the pebbles and the edge of the patch is ragged.">
-    <img class="before" id="before" src="img/page_hero_plain.jpg" width="1920" height="1080" alt="The same scene with ordinary parallax and an alpha mask. The patch is a flat cut-out: its edge slices through pebbles, there is no sand between them and its shadow is one flat shape.">
+    <img src="img/page_hero_spom.jpg" width="1920" height="1080" fetchpriority="high" alt="A granite boulder resting on a patch of river pebbles bedded in rippled sand, low sun. With Hewn each pebble stands on the sand with its own shadow, sand shows between the pebbles and the edge of the patch is ragged.">
+    <img class="before" id="before" src="img/page_hero_plain.jpg" width="1920" height="1080" fetchpriority="high" alt="The same scene with ordinary parallax and an alpha mask. The patch is a flat cut-out: its edge slices through pebbles, there is no sand between them and its shadow is one flat shape.">
     <span class="divider"></span>
     <input type="range" id="slider" min="0" max="100" value="61" aria-label="Position of the divider between the two renders">
   </div>
@@ -168,7 +177,7 @@
 
 <div class="abstract">
   <h2 class="plain">Abstract</h2>
-  <p>Hewn is a Blender 5 add-on. It turns the PBR texture set you already have into a parallax occlusion material for EEVEE and Cycles. The mesh stays as light as it was, and the edge of a sphere stops being a smooth circle: near the rim, the material knows how the surface curves under each pixel and drops view rays that would pass over the relief. Against true displacement on a dense mesh, outlines land within 1.4 to 2.9 pixels at the rim of spheres and cylinders, where plain parallax is off by 5.2 to 13.5. Objects standing in the relief sink into it without added geometry. Everything on this page was rendered in Blender and measured against a displaced reference, and the limits we know of are listed in Section 6.</p>
+  <p>Hewn is a Blender 5 add-on. It turns the PBR texture set you already have into a parallax occlusion material for EEVEE and Cycles. The mesh stays as light as it was, and the edge of a sphere or a sharp corner stops being a straight mesh line: near the rim, the material knows how the surface curves or turns across the edge and drops view rays that would pass over the relief. Against true displacement on a dense mesh, outlines land within 1.4 to 2.9 pixels at the rim of spheres and cylinders, where plain parallax is off by 5.2 to 13.5. Objects standing in the relief sink into it without added geometry. Everything on this page was rendered in Blender and measured against a displaced reference, and the limits we know of are listed in Section 6.</p>
 </div>
 <div class="meta">
   <p><b>Additional key words:</b> parallax occlusion mapping, relief mapping, silhouettes, contact, Blender, EEVEE, Cycles.</p>
@@ -209,7 +218,7 @@
 <section>
   <h2>What the material does</h2>
   <div class="col">
-    <p><span class="runin">It breaks the silhouette on curved meshes,</span> anywhere the surface bulges toward the camera: spheres, cylinders, rounded forms. On open meshes such as walls and floors, the relief is also cut at the border of the texture.</p>
+    <p><span class="runin">It breaks the silhouette on curved meshes and sharp edges,</span> wherever the surface bulges toward the camera (spheres, cylinders, rounded forms) or turns across a convex corner of one Hewn material (cubes, wall corners). On open meshes such as walls and floors, the relief is also cut at the border of the texture.</p>
     <p><span class="runin">It casts shadows inside the relief.</span> Pick a light and the stones shadow the joints between them, following that light as it moves.</p>
     <p><span class="runin">It opens the relief down to the ground.</span> Floor Cut makes everything below a chosen height transparent, so real ground shows between stones.</p>
     <p><span class="runin">It can cast the shadow of the relief.</span> With Relief Shadows on, the shadow on other objects follows the stones, not the mesh. It is off by default: it costs render time, and in EEVEE it can leave a pale fringe on the dark side of curved objects.</p>
@@ -284,8 +293,8 @@
     </tbody>
   </table>
   <div class="col" id="contact-blend">
-    <p>When three or more Hewn surfaces overlap — for example a coplanar cobblestone patch embedded in sand with a 3D Hewn mesh resting across both — planar relief patches evaluate directly per object-map texel with an alpha border guard (avoiding triangle-budget starvation and open-edge sky holes), while rotation-invariant intrinsic dimensions keep flat floor patches above rotated 3D props.</p>
-    <p>Optional for loose floors (gravel, pebbles, soil, sand): Contact Material Blending banks an organic fine-sediment collar and discrete domain-warped grain scatter (auto-sized 3 to 18 mm) onto upward-facing slopes right above the carved relief, with scale-aware default height (10 to 55 mm from floor depth), micro contact-AO rims, interstitial matrix colour blending over high stone peaks, floor AO, and matte dielectric suppression of <i>Metallic</i> and <i>Coat Weight</i> (Figs. 7 and 8, Table 5). Flat affine rectangular floors evaluate analytically with zero extra images; curved terrain, non-rectangular silhouettes and UV-seamed floors automatically bake a packed 16-bit RGBA Floor Surface Map (<code>_pom_blend_surf</code>) so height error stays below 0.8 mm and exterior or <i>Floor Cut</i> voids show 0% ghosting. On Hewn contact objects, marched <i>Hit Position</i> and <i>Cavity</i> register grains onto the carved stones and trap sediment in mortar joints (0.3.x / 0.4.x groups upgrade in-place). Multiple loose floors chain order-independently via unmodified <i>Base Normal</i>, sliders update live in under 1 ms, shared materials stay isolated per instance, and <i>Remove</i> restores the original shader identically. Off by default for paving and cobbles, following the measurements in <a class="ref" href="#research">Section 5</a>.</p>
+    <p>When two Hewn objects touch (such as a rock wall standing in a stone floor), each takes an object map of the other so the floor shows where the wall's relief is carved behind its mesh. When three or more Hewn surfaces overlap, such as a flat cobblestone patch set into sand with a boulder resting across both, coplanar patches are evaluated directly per object-map texel with a border guard so no sky holes open at their edge.</p>
+    <p>On loose floors (gravel, pebbles, soil, sand), optional Contact Material Blending adds floor sediment and scattered grains (auto-sized 3 to 18 mm) onto upward-facing slopes just above the carved relief, with default height scaled from floor depth (10 to 55 mm), floor ambient occlusion, and reduced <i>Metallic</i> and <i>Coat Weight</i> where sediment sits (Figs. 7 and 8, Table 5). Flat rectangular floors need no extra image; curved terrain, non-rectangular shapes and UV-seamed floors bake a 16-bit Floor Surface Map (<code>_pom_blend_surf</code>) so height error stays below 0.8 mm and <i>Floor Cut</i> openings stay clean. On Hewn contact objects, <i>Hit Position</i> and <i>Cavity</i> place grains on the carved stones and into recessed joints. Multiple loose floors stack in any order, sliders update live in under 1 ms, shared materials stay isolated per object, and <i>Remove</i> restores the original shader. An experimental <i>Smooth</i> mode fades the object and floor toward each other across the seam on any floor. Blending is off by default for paving and cobbles, following <a class="ref" href="#research">Section 5</a>.</p>
   </div>
   <figure>
     <img src="img/fig_contact_blend.jpg" srcset="img/fig_contact_blend.jpg 1x, img/fig_contact_blend@2x.jpg 2x" width="1592" height="400" loading="lazy" alt="A pale weathered granite outcrop resting in Hewn loose gravel and soil, three times. Left: Contact only with Blend off shows a hard cut-off at the gravel edge. Middle: Contact Blend at default height (13.2 mm) banks an organic soil collar and discrete angular gravel grains with micro-shadows onto the rock apron. Right: higher Blend Height (26 mm) deepens the gravel creep while keeping sharp grain edges.">
@@ -293,18 +302,18 @@
   </figure>
   <figure>
     <img src="img/fig_contact_blend_materials.jpg" width="1576" height="788" loading="lazy" alt="Two rows of three Cycles renders showing Contact Blend across materials and slopes. Top row: a Hewn carved stone boulder resting in Hewn river pebbles with Blend off, default 14.4 mm and deep 32 mm, showing sand and grains settling into carved mortar joints. Bottom row: a vertical brushed-chrome clearcoated post in gravel with Blend off, default Slope Min 0.35 shedding the vertical shaft cleanly, and Slope Min 0.0 coating the lower shaft in matte dielectric soil.">
-    <figcaption>SPOM-on-SPOM crevices, slope shedding and dielectric PBR blending. Top: Hewn carved stone boulder (Rustic Stone Wall 02, 28 mm relief) on Hewn river pebbles (Ganges River Pebbles, 60 mm relief) — Blend off, default 14.4 mm (Slope Min 0.35) and deep 32 mm (Slope Min 0.22); marched <i>Hit Position</i> and <i>Cavity</i> settle grains into the carved joints. Bottom: vertical brushed-chrome clearcoated post (Metallic 1.0, Coat 1.0) on Rocks Ground 05 — Blend off, default Slope Min 0.35 (vertical wall sheds dry gravel cleanly), and Slope Min 0.0 (wet soil collar adheres to the vertical base while driving Metallic and Coat toward 0). Cycles, 96 samples, Nishita daylight.</figcaption>
+    <figcaption>Contact Blend on carved stone and vertical metal. Top: Hewn boulder (Rustic Stone Wall 02, 28 mm relief) on Hewn river pebbles (Ganges River Pebbles, 60 mm relief). Left to right: Blend off, default 14.4 mm (Slope Min 0.35), and 32 mm (Slope Min 0.22); <i>Hit Position</i> and <i>Cavity</i> place grains in the carved joints. Bottom: vertical chrome post with clearcoat (Metallic 1.0, Coat 1.0) on Rocks Ground 05. Left to right: Blend off, default Slope Min 0.35 (vertical wall stays clear of dry gravel), and Slope Min 0.0 (soil adheres to the shaft while Metallic and Coat drop toward 0). Cycles, 96 samples, Nishita daylight.</figcaption>
   </figure>
   <table>
     <caption>Contact Material Blending verification (0.4.3 to 0.4.4, Blender 5.3 &amp; 5.0.1, Cycles and EEVEE raw 32-bit EXR oracles). Full breakdown and diagnostic AOVs in the development notes.</caption>
     <thead><tr><th scope="col">Check</th><th scope="col">0.4.3</th><th scope="col">0.4.4</th></tr></thead>
     <tbody>
-      <tr><th scope="row">Curved 4 × 4 m hilly terrain registration, MAE</th><td>24.3–31.4 mm</td><td class="ours">0.44 mm</td></tr>
+      <tr><th scope="row">Curved 4 × 4 m hilly terrain registration, MAE</th><td>24.3–31.4&nbsp;mm</td><td class="ours">0.44&nbsp;mm</td></tr>
       <tr><th scope="row">Circular floor exterior silhouette / <i>Floor Cut</i> ghosting</th><td>21.0% / 95.6%</td><td class="ours">0.000% / 0.000%</td></tr>
-      <tr><th scope="row">Sphere (R = 0.8 m) UV seam lookup error, MAE</th><td>922 px</td><td class="ours">2.26 px (0.39 mm)</td></tr>
-      <tr><th scope="row">Backfacing grain normals (<code>dot(N, N_geom) &lt; 0</code>)</th><td>6–40%</td><td class="ours">0.000% (min +0.52)</td></tr>
-      <tr><th scope="row">Live slider drag latency (4K scene)</th><td>324–332 ms</td><td class="ours">0.43 ms median</td></tr>
-      <tr><th scope="row">Chained 2-floor <i>Slope Min</i> order diff / EEVEE Remove diff</th><td>order-dependent</td><td class="ours">0.00 / 0.00 max diff</td></tr>
+      <tr><th scope="row">Sphere (R = 0.8 m) UV seam lookup error, MAE</th><td>922&nbsp;px</td><td class="ours">2.26&nbsp;px (0.39&nbsp;mm)</td></tr>
+      <tr><th scope="row">Backfacing grain normals (<code>dot(N, N_geom) &lt; 0</code>)</th><td>6–40%</td><td class="ours">0.000% (min&nbsp;+0.52)</td></tr>
+      <tr><th scope="row">Live slider drag latency (4K scene)</th><td>324–332&nbsp;ms</td><td class="ours">0.43&nbsp;ms median</td></tr>
+      <tr><th scope="row">Chained 2-floor <i>Slope Min</i> order diff / EEVEE Remove diff</th><td>order-dependent</td><td class="ours">0.00 / 0.00 max&nbsp;diff</td></tr>
     </tbody>
   </table>
 
@@ -401,7 +410,7 @@
   <h3>What this means for the blend</h3>
   <ul class="items">
     <li>On only for objects standing in a floor marked as loose: gravel, soil, sand. Off for paving, cobbles and set stone, where nothing is added to the object's material at all.</li>
-    <li>Floor colour and roughness on the object up to a small height above the floor's relief: 3 mm by default, about a fifth of a grain, adjustable from 0 to 8 mm.</li>
+    <li>Floor colour and roughness on the object up to a small height above the floor's relief: a few millimetres on flat gravel slabs (median 1.3 to 3.3 mm, upper quarter 7 to 10 mm). In practice a fixed 3 mm band read weakly on 50 to 60 mm relief, so the add-on scales the default Blend Height from floor depth (10 to 55 mm, adjustable from 0 to 1 m).</li>
     <li>A hard, patchy edge covering about a fifth to a quarter of that band in grain-sized spots, not a gradient.</li>
     <li>No extra dark band: the renderer already shades the contact.</li>
     <li>Removing it gives the object's material back exactly as it was.</li>
@@ -415,7 +424,7 @@
     <li>The classifier learned from areas picked with the height map, so some dusty rock in Rocks Ground 06 counts as floor.</li>
     <li>All heights scale with Poly Haven's displacement value of 0.2 m.</li>
   </ul>
-  <div class="col"><p style="margin-top:0.8rem">More detail and every number: <a href="https://github.com/alanmsyarif/blender-hewn/blob/main/docs/development.md#research-what-a-real-contact-looks-like">development notes</a>.</p></div>
+  <div class="col"><p style="margin-top:0.8rem">More detail and every number: <a href="https://github.com/alanmsyarif/blender-hewn/blob/main/docs/development.md#research-what-a-real-contact-looks-like">contact study in the development notes</a>.</p></div>
 </section>
 
 <section id="limits">
@@ -437,7 +446,7 @@
 <section>
   <h2 class="plain">Acknowledgments</h2>
   <div class="col">
-    <p>The first scene uses Ganges River Pebbles, Aerial Beach 01, Dense Sand, Namaqualand Boulder 06 and the HDRI Spiaggia di Mondello; the polygon comparison and the Contact figure use Cobblestone Floor 04, the polygon comparison also the HDRI Autumn Field (Pure Sky); the research figures use Rocks Ground 05 and 06. All from <a href="https://polyhaven.com">Poly Haven</a> (CC0). The rim close-ups, the two-engine figure and the Wall Fix figure are older renders from photos on Unsplash by Gareth David (cobblestone) and Wolfgang Weiser (stone wall), with height maps made from normal maps predicted from the photos by an earlier version of the pipeline. Bollard photos by Ruben Kelevra (CC0) and Ha17 (public domain) on Wikimedia Commons. Set in Libertinus, SIL Open Font License.</p>
+    <p>Figs. 1 and 4 use Ganges River Pebbles, Aerial Beach 01, Dense Sand, Namaqualand Boulder 06 and the HDRI Spiaggia di Mondello; Figs. 2, 3 and 5 use Rustic Stone Wall 02, Dense Sand and Spiaggia di Mondello; Figs. 6 and 9 use Wine Barrel 01, Cobblestone Floor 08 and Spiaggia di Mondello; Figs. 7 and 8 use Rocks Ground 05, Rustic Stone Wall 02 and Ganges River Pebbles; the research figures (Figs. 10 to 15) use Rocks Ground 05 and 06 by Rob Tuytel. All are from <a href="https://polyhaven.com">Poly Haven</a> (CC0). Rows 2 and 3 of Table 1 come from older renders of Unsplash photos by Gareth David (cobblestone), Wolfgang Weiser (stone wall) and Bernard Hermant (brick wall), with height maps made from normal maps predicted by an earlier version of the pipeline. Bollard photos in Fig. 16 by Ruben Kelevra (CC0) and Ha17 (public domain) on Wikimedia Commons. Set in Libertinus, SIL Open Font License.</p>
   </div>
 </section>
 

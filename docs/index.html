@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hewn: parallax relief with real outlines</title>
-<meta name="description" content="Hewn, a Blender 5 add-on: parallax relief with real outlines. Parallax occlusion material from your PBR texture set, with a broken silhouette on curved meshes. EEVEE and Cycles.">
+<meta name="description" content="Hewn, a Blender 5 add-on: parallax relief with real outlines. Parallax occlusion material from your PBR texture set, with a broken silhouette on curved meshes and sharp edges. EEVEE and Cycles.">
+<link rel="preload" as="image" href="img/page_hero_spom.jpg">
 <script>
   // Old links to sections of the former single page now live in the paper
   if (['#hero-setup', '#contact', '#contact-blend', '#research'].includes(location.hash)) location.replace('paper.html' + location.hash);
@@ -31,35 +32,39 @@
   html { -webkit-text-size-adjust: 100%; }
   body { margin: 0; background: #fff; color: var(--ink); font: 1.125rem/1.55 var(--serif); font-variant-numeric: oldstyle-nums; }
   img { display: block; max-width: 100%; height: auto; }
-  a { color: var(--link); text-decoration: none; }
-  a:hover { text-decoration: underline; }
+  a { color: var(--link); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.16em; }
+  a:hover, a:focus-visible { text-decoration-thickness: 2px; }
   :focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+  ::selection { background: var(--desk); color: var(--ink); }
   .wrap { width: min(100% - 2.5rem, 60rem); margin-inline: auto; }
   .text { max-width: 40rem; margin-inline: auto; }
 
   /* Title block, centred as on a conference project page */
-  header { text-align: center; padding: clamp(2.5rem, 7vw, 4.5rem) 0 1.5rem; }
+  header { text-align: center; padding: clamp(1.75rem, 4vw, 3rem) 0 1.25rem; }
   .venue { font: italic 0.9375rem/1.3 var(--sans); color: var(--grey); margin: 0 0 1rem; }
   h1 { font: 700 clamp(1.9rem, 4.4vw, 3rem)/1.12 var(--sans); margin: 0 auto; max-width: 22ch; }
   .authors { font: 1.0625rem/1.4 var(--sans); margin: 1.1rem 0 0; }
 
   .links { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.6rem; list-style: none; margin: 1.6rem 0 0; padding: 0; }
-  .links a { display: inline-block; font: 700 0.9375rem/1 var(--sans); color: var(--ink); border: 1.5px solid var(--ink); padding: 0.62rem 1.05rem 0.55rem; }
-  .links a:hover { background: var(--ink); color: #fff; text-decoration: none; }
+  .links a { display: inline-flex; align-items: center; min-height: 2.5rem; font: 700 0.9375rem/1 var(--sans); color: var(--ink); border: 1.5px solid var(--ink); padding: 0.55rem 1.05rem; text-decoration: none; }
+  .links a:hover, .links a:focus-visible { background: var(--ink); color: #fff; text-decoration: none; }
   .links a.main { background: var(--ink); color: #fff; }
-  .links a.main:hover { background: var(--link); border-color: var(--link); }
+  .links a.main:hover, .links a.main:focus-visible { background: var(--link); border-color: var(--link); }
 
   /* Teaser: the comparison you can drag */
   .compare { position: relative; --pos: 61%; background: var(--backdrop); }
   .compare img { width: 100%; aspect-ratio: 16 / 8; object-fit: cover; object-position: 50% 58%; }
   .compare .before { position: absolute; inset: 0; clip-path: inset(0 calc(100% - var(--pos)) 0 0); }
   .compare .divider { position: absolute; top: 0; bottom: 0; left: var(--pos); width: 2px; margin-left: -1px; background: #fff; pointer-events: none; }
+  .compare .divider::after { content: "\2039\2009\203A"; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 1.75rem; height: 1.75rem; border-radius: 50%; background: #fff; color: var(--ink); border: 1.5px solid var(--ink); font: 700 0.875rem/1 var(--sans); display: grid; place-items: center; }
   .compare input[type=range] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
   .compare:focus-within .divider { box-shadow: 0 0 0 3px var(--link); }
+  .compare:focus-within .divider::after { border-color: var(--link); box-shadow: 0 0 0 2px var(--link); }
   .sides { display: flex; justify-content: space-between; gap: 1rem; font: 0.875rem/1.3 var(--sans); padding-top: 0.35rem; }
-  .pick { border: 0; margin: 0.5rem 0 0; padding: 0; font: 0.9375rem/1.4 var(--sans); display: flex; flex-wrap: wrap; justify-content: center; gap: 0.2rem 1.2rem; }
+  .pick { border: 0; margin: 0.7rem 0 0; padding: 0; font: 0.9375rem/1.4 var(--sans); display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.25rem 1.2rem; }
   .pick legend { padding: 0; float: left; margin-right: 1.2rem; font-weight: 700; }
-  .pick label { cursor: pointer; }
+  .pick label { cursor: pointer; display: inline-flex; align-items: center; gap: 0.4em; min-height: 28px; padding: 0.15rem 0; }
+  .pick input[type=radio] { width: 1rem; height: 1rem; margin: 0; accent-color: var(--link); }
   .teaser figcaption { font: 0.9375rem/1.45 var(--sans); max-width: 44rem; margin: 0.8rem auto 0; text-align: center; color: var(--grey); }
 
   h2 { font: 700 1.5rem/1.2 var(--sans); text-align: center; margin: 0 0 1rem; }
@@ -73,15 +78,16 @@
 
   /* Results strip: each tile opens its section of the paper */
   .results { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.25rem; list-style: none; margin: 0; padding: 0; }
-  .results a { color: var(--ink); display: block; }
-  .results a:hover { text-decoration: none; }
-  .results a:hover h3 { color: var(--link); }
+  .results a { color: var(--ink); display: block; text-decoration: none; }
+  .results a:hover, .results a:focus-visible { text-decoration: none; }
+  .results a:hover h3, .results a:focus-visible h3 { color: var(--link); text-decoration: underline; text-underline-offset: 0.14em; }
   .results img { width: 100%; aspect-ratio: 1; object-fit: cover; }
   .results h3 { font: 700 1rem/1.3 var(--sans); margin: 0.6rem 0 0.2rem; }
   .results p { font: 0.9375rem/1.4 var(--sans); color: var(--grey); margin: 0; }
 
   /* The paper, as a page thumbnail */
   .paper { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: 2rem; align-items: center; max-width: 44rem; margin-inline: auto; }
+  .paper > a { text-decoration: none; }
   .paper img { border: 1px solid var(--rule); }
   .paper p { margin: 0; }
   .paper p + p { margin-top: 0.6rem; }
@@ -98,7 +104,8 @@
     .results { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .paper { grid-template-columns: minmax(0, 1fr); justify-items: center; text-align: center; }
     .paper img { max-width: 13rem; }
-    .pick legend { float: none; width: 100%; }
+    .pick { justify-content: flex-start; margin-top: 0.85rem; }
+    .pick legend { float: none; width: 100%; margin-right: 0; margin-bottom: 0.15rem; text-align: left; }
     .text p { text-align: left; }
   }
 </style>
@@ -122,8 +129,8 @@
 
 <figure class="teaser wrap" style="margin-top:1rem; margin-bottom:0">
   <div class="compare" id="compare">
-    <img src="img/page_hero_spom.jpg" width="1920" height="1080" alt="A granite boulder resting on a patch of river pebbles bedded in rippled sand, low sun. With Hewn each pebble stands on the sand with its own shadow, sand shows between the pebbles and the edge of the patch is ragged.">
-    <img class="before" id="before" src="img/page_hero_plain.jpg" width="1920" height="1080" alt="The same scene with ordinary parallax and an alpha mask. The patch is a flat cut-out: its edge slices through pebbles, there is no sand between them and its shadow is one flat shape.">
+    <img src="img/page_hero_spom.jpg" width="1920" height="1080" fetchpriority="high" alt="A granite boulder resting on a patch of river pebbles bedded in rippled sand, low sun. With Hewn each pebble stands on the sand with its own shadow, sand shows between the pebbles and the edge of the patch is ragged.">
+    <img class="before" id="before" src="img/page_hero_plain.jpg" width="1920" height="1080" fetchpriority="high" alt="The same scene with ordinary parallax and an alpha mask. The patch is a flat cut-out: its edge slices through pebbles, there is no sand between them and its shadow is one flat shape.">
     <span class="divider"></span>
     <input type="range" id="slider" min="0" max="100" value="61" aria-label="Position of the divider between the two renders">
   </div>
@@ -139,7 +146,7 @@
 <section class="wrap">
   <h2>Abstract</h2>
   <div class="text">
-    <p>Hewn turns the PBR texture set you already have into a parallax occlusion material for EEVEE and Cycles, in one click. The mesh stays as light as it was, and the edge of a sphere stops being a smooth circle: near the rim, the material knows how the surface curves under each pixel and drops view rays that would pass over the relief.</p>
+    <p>Hewn turns the PBR texture set you already have into a parallax occlusion material for EEVEE and Cycles, in one click. The mesh stays as light as it was, and the edge of a sphere or a sharp corner stops being a straight mesh line: near the rim, the material knows how the surface curves or turns across the edge and drops view rays that would pass over the relief.</p>
     <p>Against true displacement on a dense mesh, outlines land within 1.4 to 2.9 pixels at the rim of spheres and cylinders, where plain parallax is off by 5.2 to 13.5. Objects standing in the relief sink into it without added geometry. The technique is not new: it goes back to curved relief mapping, and CryEngine 3 ships it as Silhouette POM. This add-on is the work of making it a Blender material that holds up next to real displacement.</p>
   </div>
 </section>
@@ -148,10 +155,10 @@
   <h2>What it does</h2>
   <div class="text">
     <dl class="features">
-      <dt>Real outlines on curved meshes</dt>
-      <dd>Spheres, cylinders and organic shapes lose their smooth rim and break stone by stone. Measured against true displacement: 1.4 to 2.9 px at the rim (<a href="paper.html#intro">paper, section 1</a>).</dd>
+      <dt>Real outlines on curved meshes and sharp edges</dt>
+      <dd>Spheres, cylinders, organic forms and convex corners (cubes, wall corners) lose their straight mesh rim and break stone by stone. Measured against true displacement: 1.4 to 2.9 px at the rim (<a href="paper.html#intro">paper, section 1</a>).</dd>
       <dt>Contact with objects standing in the relief</dt>
-      <dd>A box, a post or a rock placed on the floor sinks in, and the stones in front cover its base. Automatic, no added geometry, follows moved and animated objects, with optional loose-floor Contact Material Blending for gravel, pebbles and soil — organic collars, grain-scale sediment, curved/seamed floor surface maps, dielectric PBR blending and instant live sliders (<a href="paper.html#contact">section 4.3</a>).</dd>
+      <dd>A box, a post or a rock placed on the floor sinks in, and the stones in front cover its base. Automatic, no added geometry, and follows moved and animated objects. On loose floors such as gravel, pebbles or soil, an optional blend adds floor sediment and grains onto the foot of touching objects, or fades the seam across any floor (<a href="paper.html#contact">section&nbsp;4.3</a>).</dd>
       <dt>Self-shadows from the light you pick</dt>
       <dd>The relief shades itself toward a chosen sun or lamp, and the shadow follows the light when it moves. Optional Relief Shadows make the cast shadow follow the stones too.</dd>
       <dt>One click from the texture set you already have</dt>
@@ -195,7 +202,7 @@
 <section class="wrap">
   <h2>Paper</h2>
   <div class="paper">
-    <a href="paper.html"><img src="img/paper_thumb.jpg" width="396" height="516" loading="lazy" alt="First page of the paper: title, author, the pebble comparison figure and the abstract."></a>
+    <a href="paper.html" aria-label="Read the paper: Hewn: Parallax Relief with Real Outlines"><img src="img/paper_thumb.jpg" width="396" height="516" loading="lazy" alt="First page of the paper: title, author, the pebble comparison figure and the abstract."></a>
     <div>
       <p class="title"><a href="paper.html">Hewn: Parallax Relief with Real Outlines</a></p>
       <p>How the add-on works, every measurement against true displacement, the contact research and the full list of limitations. Product notes set as a paper, not peer reviewed.</p>
