@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>User Guide — Hewn for Blender 5</title>
+<meta name="description" content="Complete Blender 5 user guide for Hewn v0.4.6: installation, PBR map detection, panel settings, live node inputs, Contact, Blend into floor, Smooth mode, limits, and troubleshooting.">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<header class="topbar dark-surface">
+  <div class="topbar-inner">
+    <a class="brand" href="index.html">
+      <span class="brand-name">Hewn</span>
+      <span class="brand-ver">v0.4.6 · Blender 5.0+</span>
+    </a>
+    <button class="menu-btn" id="menu-btn" type="button" aria-expanded="false" aria-controls="nav-links">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      <span>Menu</span>
+    </button>
+    <nav aria-label="Primary">
+      <ul class="nav-links" id="nav-links" data-open="false">
+        <li><a href="index.html">Overview</a></li>
+        <li><a href="guide.html" aria-current="page">User Guide</a></li>
+        <li><a href="reference.html">Reference</a></li>
+        <li><a href="paper.html">Paper</a></li>
+        <li><a href="https://github.com/alanmsyarif/blender-hewn">GitHub</a></li>
+        <li>
+          <a class="nav-dl" href="https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.6">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>
+            <span>Download v0.4.6</span>
+          </a>
+        </li>
+      </ul>
+    </nav>
+  </div>
+</header>
+
+<div class="doc-masthead dark-surface">
+  <div class="container doc-masthead-grid">
+    <div>
+      <h1>User Guide</h1>
+      <p>Step-by-step instructions for installing Hewn, generating parallax materials with broken outlines, configuring Contact and loose-floor blending, and resolving common messages in Blender 5.</p>
+    </div>
+    <div class="doc-masthead-meta">
+      Version 0.4.6 · EEVEE &amp; Cycles<br>
+      Tested on Blender 5.0 &amp; 5.3 (Windows)
+    </div>
+  </div>
+</div>
+
+<div class="doc-shell">
+  <aside class="doc-sidebar" aria-label="Guide contents">
+    <button class="toc-mobile-btn" id="toc-toggle" type="button" aria-expanded="false" aria-controls="toc-nav">
+      <span>On this page</span>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+    </button>
+    <nav class="toc-nav" id="toc-nav" data-collapsed="false" aria-label="Guide sections">
+      <p class="toc-heading">Contents</p>
+      <ul class="toc-list">
+        <li><a href="#install">1. Install</a></li>
+        <li><a href="#prepare">2. Prepare object &amp; maps</a></li>
+        <li><a href="#panel">3. Hewn panel settings</a></li>
+        <li><a href="#generate">4. Generate material</a></li>
+        <li><a href="#node-inputs">5. Tweak on the node</a></li>
+        <li><a href="#contact">6. Contact &amp; Blend into floor</a></li>
+        <li><a href="#tips">7. Practical tips</a></li>
+        <li><a href="#limits">8. Known limits</a></li>
+        <li><a href="#messages">9. Troubleshooting messages</a></li>
+      </ul>
+      <div class="sidebar-links">
+        <a href="reference.html">Technical Reference &amp; Benchmarks</a>
+        <a href="paper.html">Companion Technical Paper</a>
+        <a href="https://github.com/alanmsyarif/blender-hewn/blob/main/docs/user-guide.md">Markdown source on GitHub</a>
+      </div>
+    </nav>
+  </aside>
+
+  <main class="doc-article" id="main">
+    <section id="install">
+      <h2>1. Install</h2>
+      <p>Hewn turns a PBR texture set (colour plus a height or normal map) into a parallax occlusion material whose relief breaks the outline on flat meshes, curved forms (spheres, cylinders, organic shapes), and convex sharp edges, without adding geometry.</p>
+      <div class="note-box">
+        <strong>Screenshot note:</strong> Hewn was called <em>Silhouette POM</em> up to version 0.3.1, and the workspace captures below predate the rename. They show the tab <strong>SPOM</strong>, node <strong>Silhouette POM</strong>, and button <strong>Generate Silhouette POM Material</strong>, which are now <strong>Hewn</strong>, <strong>Hewn</strong>, and <strong>Generate Hewn Material</strong>.
+      </div>
+      <ol>
+        <li>Download <code>Hewn-v0.4.6.zip</code> (0.109 MB) from <a href="https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.6">GitHub Releases</a>. Do not unzip it.</li>
+        <li>In Blender 5.0+, open <strong>Edit &gt; Preferences &gt; Add-ons</strong>, click the drop-down arrow at the top right of the list, choose <strong>Install from Disk...</strong>, and select the zip.</li>
+        <li>Tick <strong>Hewn</strong> in the list. No Python packages or external downloads are needed.</li>
+        <li>If an older copy (or Silhouette POM 0.3.x) was installed, restart Blender once. Existing 0.3.x and 0.4.0 files keep working; their node groups upgrade in-place when opened or blended.</li>
+      </ol>
+    </section>
+
+    <section id="prepare">
+      <h2>2. Prepare the object and maps</h2>
+      <ul>
+        <li>A <strong>mesh with a UV map</strong> (the example below uses a smooth-shaded UV Sphere).</li>
+        <li><strong>Object Mode</strong> (the Generate button is greyed out in Edit Mode).</li>
+        <li>A material with its colour image in an <strong>Image Texture</strong> node feeding the Principled BSDF, as the Poly Haven or ambientCG add-ons set up:</li>
+      </ul>
+      <figure>
+        <img src="img/guide_nodes_before.png" width="1080" height="730" loading="lazy" alt="Material nodes before Generate: colour, roughness, normal map and displacement wired to the Principled BSDF.">
+        <figcaption>Typical PBR node tree before clicking Generate (Poly Haven <code>cobblestone_floor_04</code>, CC0).</figcaption>
+      </figure>
+
+      <h3>How maps are detected</h3>
+      <p>Hewn requires a <strong>height (displacement) map or a normal map</strong>. It looks for companion maps in two steps:</p>
+      <ol>
+        <li><strong>Wired in the material:</strong> height into a Displacement or Bump node, normal through a Normal Map node, roughness (directly or as a channel of an ARM/ORM map via Separate Color), and AO multiplied into Base Color.</li>
+        <li><strong>Sibling files next to the colour image</strong> sharing its base name (same resolution token such as <code>4k</code> preferred):
+          <ul>
+            <li>Poly Haven: <code>diff</code> / <code>disp</code> / <code>nor_gl</code> / <code>nor_dx</code> / <code>rough</code> / <code>ao</code> / <code>arm</code></li>
+            <li>ambientCG: <code>Color</code> / <code>Displacement</code> / <code>NormalGL</code> / <code>NormalDX</code> / <code>Roughness</code> / <code>AmbientOcclusion</code></li>
+            <li>Generic: <code>albedo</code>, <code>basecolor</code>, <code>height</code>, <code>bump</code>, <code>normal</code>, <code>nrm</code>, <code>roughness</code>, <code>ao</code></li>
+          </ul>
+        </li>
+      </ol>
+      <p>Missing maps are derived automatically: AO from height, normal from height, or height integrated from a normal map. <strong>Roughness is never invented</strong>—without a roughness map, the Principled BSDF's roughness value stays untouched. A colour image with neither a height nor a normal map is refused and nothing is created.</p>
+
+      <h3>Map conventions</h3>
+      <ul>
+        <li><strong>Height:</strong> 8-bit, 16-bit, or float. 8-bit terraces are smoothed (never more than half a level from the file). The range used runs from the 0.1% to 99.99% percentile so deep pinholes are clipped while stone tops stay intact.</li>
+        <li><strong>Displacement node:</strong> when present, <code>Depth = Scale × (hi − lo)</code> and its Midlevel is ignored (the mesh is the top of the relief). Its link to Material Output is muted so displacement does not double the relief.</li>
+        <li><strong>Normal map:</strong> OpenGL or DirectX detected from file name (<code>gl</code> / <code>dx</code>), else inferred from the height's slopes, or overridden via <strong>Normal Map</strong> in the panel.</li>
+        <li><strong>AO:</strong> a sibling AO file is picked up even if it is not wired into the material.</li>
+      </ul>
+    </section>
+
+    <section id="panel">
+      <h2>3. Select the colour node and open the Hewn panel</h2>
+      <p>In the <strong>Shader Editor</strong>, click the colour <strong>Image Texture</strong> node so it is active (white outline), press <strong>N</strong> to open the sidebar, and switch to the <strong>Hewn</strong> tab.</p>
+      <figure>
+        <img src="img/guide_workspace_before.jpg" width="1920" height="1001" loading="lazy" alt="Shading workspace before Generate: colour image node selected and Hewn tab open in the Shader Editor sidebar.">
+        <figcaption>Shader Editor with the colour Image Texture node selected and the sidebar panel open.</figcaption>
+      </figure>
+      <figure class="compact">
+        <img src="img/guide_panel.png" width="276" height="235" loading="lazy" alt="Upper portion of the Hewn sidebar panel showing Depth, Quality, Seamless (tile), Invert relief, Normal Map, Light, Relief Shadows, and Generate.">
+        <figcaption>Upper generation controls. The <strong>Contact (auto: objects in the relief)</strong> section sits directly below the Generate button.</figcaption>
+      </figure>
+
+      <div class="table-wrap">
+        <table class="ruled">
+          <thead>
+            <tr><th scope="col">Setting</th><th scope="col">What it does</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Depth</th><td>Relief depth in scene units, carved <strong>below</strong> the mesh surface. Ignored when the material already has a Displacement node (its Scale × height range is used instead).</td></tr>
+            <tr><th scope="row">Quality</th><td>Ray-march density. EEVEE takes one step per 32 / 16 / 8 texels along each ray (Low / Medium / High <code>Step Texels</code>), at least 8 / 16 / 32 <code>Steps</code>. Cycles marches a fixed 8 / 16 / 32 steps. Adjustable live on the node afterwards.</td></tr>
+            <tr><th scope="row">Seamless (tile)</th><td>Wraps relief across UV borders. <strong>Tick for closed meshes</strong> (spheres, cylinders) and tiling textures; leave off for open planes and walls whose border should cut the silhouette.</td></tr>
+            <tr><th scope="row">Invert relief</th><td>Flips the height field for maps where white represents deep crevices instead of raised stone tops.</td></tr>
+            <tr><th scope="row">Normal Map</th><td><code>Auto</code> (file name <code>gl</code>/<code>dx</code>, else slope match), <code>OpenGL</code> (green up), or <code>DirectX</code> (green down).</td></tr>
+            <tr><th scope="row">Light</th><td>Optional scene light driving parallax self-shadows. Moving or rotating the light updates shadows live. Leave empty for no self-shadowing.</td></tr>
+            <tr><th scope="row">Relief Shadows</th><td>Makes the cast shadow on other objects follow the carved stones instead of the mesh. Off by default: adds ~25% render time in Cycles / ~40% in EEVEE (16 steps) and can leave a pale fringe past the terminator on curved EEVEE meshes.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="generate">
+      <h2>4. Generate the material</h2>
+      <p>Click <strong>Generate Hewn Material</strong>. At 4K it takes roughly 15–20 s in Python while the mouse cursor shows progress, followed by shader compilation.</p>
+      <figure>
+        <img src="img/guide_workspace_after.jpg" width="1920" height="1001" loading="lazy" alt="Shading workspace after Generate Hewn Material with carved cobblestone relief on the UV sphere.">
+        <figcaption>Shading workspace immediately after Generate completes.</figcaption>
+      </figure>
+      <ul>
+        <li>A <strong>Hewn</strong> node group feeds Base Color, Roughness, Specular, Normal, and Alpha on the Principled BSDF.</li>
+        <li>Any Displacement link to Material Output is muted (red). Unmute it to return to true displacement.</li>
+        <li>Nodes between the colour image and BSDF (such as Hue/Saturation) are bypassed.</li>
+        <li>Derived maps pack into the <code>.blend</code> as <code>&lt;material&gt;_pom_&lt;map&gt;</code>, and the mesh receives corner attributes <code>pom_dPdu</code>, <code>pom_dPdv</code>, and <code>pom_II</code> (plus <code>pom_edge</code> when convex sharp edges exist).</li>
+      </ul>
+      <div class="code-box">
+        <div class="code-head">
+          <span>Example console &amp; status bar summary</span>
+          <button class="copy-btn" type="button">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            <span class="copy-label">Copy</span>
+          </button>
+        </div>
+<pre><code>height = cobblestone_floor_04_disp_4k.png (Displacement node) | roughness = cobblestone_floor_04_rough_4k.jpg (linked) |
+normal = cobblestone_floor_04_nor_gl_4k.png (linked) | ao = cobblestone_floor_04_ao_4k.jpg (file name) |
+Depth = Displacement Scale 0.06 x height range 0.102..0.952 used | normal map convention OPENGL |
+Material Output Displacement link muted (unmute it to go back to true displacement) | Depth 51.0 mm, maps 16.0 s, material 2.7 s</code></pre>
+      </div>
+      <figure>
+        <img src="img/guide_before_after.jpg" width="1020" height="1080" loading="lazy" alt="Before and after Generate Hewn Material on a cobblestone sphere, whole view and rim close-up in EEVEE.">
+        <figcaption>Before (Principled + Bump) vs after Generate (EEVEE). The stones break the right-hand rim cleanly.</figcaption>
+      </figure>
+    </section>
+
+    <section id="node-inputs">
+      <h2>5. Tweak live on the Hewn node</h2>
+      <p>Select the <strong>Hewn</strong> node in the Shader Editor to edit its live inputs without regenerating or recompiling:</p>
+      <figure class="compact">
+        <img src="img/guide_group_inputs.png" width="244" height="765" loading="lazy" alt="Hewn node group inputs in the Shader Editor Node sidebar tab.">
+        <figcaption>Live group inputs exposed on the <strong>Hewn</strong> node.</figcaption>
+      </figure>
+      <div class="table-wrap">
+        <table class="ruled">
+          <thead>
+            <tr><th scope="col">Input</th><th scope="col">Effect</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Depth</th><td>Rescales relief live. AO and the wall classification were baked at the panel Depth, so re-run Generate after large Depth changes.</td></tr>
+            <tr><th scope="row">UV Scale, Tile</th><td>Synced from the Mapping node (including linked Value / Combine XYZ Scale) and Seamless option. Re-run after changing Mapping rather than editing manually.</td></tr>
+            <tr><th scope="row">Clip Margin</th><td>Insets the UV clipping square on open meshes when <code>Tile = 0</code>.</td></tr>
+            <tr><th scope="row">Step Texels</th><td>EEVEE only: one march step per this many height texels crossed (presets 32 / 16 / 8), never fewer than <code>Steps</code>. Lower = sharper grazing views; <code>0</code> = fixed <code>Steps</code> like Cycles.</td></tr>
+            <tr><th scope="row">Max Steps</th><td>EEVEE ceiling per pixel when <code>Step Texels &gt; 0</code> (default 128).</td></tr>
+            <tr><th scope="row">Steps, Refine Steps</th><td>Cycles (and fixed-step EEVEE) march count (presets 8 / 16 / 32) plus secant refinement steps (3 / 2 / 3). Cycles caps at 64 on Blender 5.3, 32 on older 5.x, and 32 for sharp edges or object maps.</td></tr>
+            <tr><th scope="row">Normal Strength, AO Strength</th><td>Scales shading normal strength and baked/mapped ambient occlusion.</td></tr>
+            <tr><th scope="row">Dither</th><td>Per-pixel ray start jitter turning step bands into fine noise that converges across viewport/render samples. <code>0</code> disables it.</td></tr>
+            <tr><th scope="row">Wall Fix</th><td>Folds plateau grain onto steep stone flanks instead of stretching 1–3 edge texels (3 extra samples). <code>0</code> disables it.</td></tr>
+            <tr><th scope="row">Floor Cut</th><td>Range 0–1 (<code>0</code> = off). Heights below <code>Floor Cut</code> turn transparent so ground underneath shows through at <code>(1 − Floor Cut) × Depth</code> below the mesh.</td></tr>
+            <tr><th scope="row">Shadow Steps, Strength, Softness</th><td>Self-shadow quality and edge softness toward the picked Light.</td></tr>
+            <tr><th scope="row">Light Direction</th><td>Driven by the picked Light (purple driver). Do not edit manually.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>The <strong>Hewn</strong> node also outputs <strong>Hit Position</strong> (world hit on the carved relief) and <strong>Cavity</strong> (<code>clamp(1 - hit_height, 0, 1)</code>). Contact Blend connects both automatically on Hewn contact objects so grains sit on the carved stones and settle into recessed joints.</p>
+      <p><strong>Re-running Generate</strong> replaces the maps, group, and drivers while keeping your tweaked inputs (except Depth, Tile, UV Scale, and step counts, which come from the panel and Mapping node). Mesh edits (extrude, unwrap, shading) need no re-run: leaving Edit or Sculpt mode refreshes the baked mesh attributes automatically.</p>
+    </section>
+
+    <section id="contact">
+      <h2>6. Objects standing on the relief: Contact &amp; Blend</h2>
+      <p>Because parallax writes no depth buffer, an object standing on a parallax floor normally cuts off along the flat mesh plane. <strong>Contact</strong> bakes the portion of touching objects inside the relief layer into a small 16-bit Object Map (<code>&lt;material&gt;_pom_objects</code>, ~0.1 s, zero added triangles) in the floor's UV space.</p>
+      <figure>
+        <img src="img/readme_contact.gif" width="800" height="430" loading="lazy" alt="Three-frame comparison of a wooden barrel foot on cobblestones: Contact off, Contact on, and true displacement.">
+        <figcaption>Contact off (straight cut line) → Contact on (sunk among stones) → true displacement reference.</figcaption>
+      </figure>
+
+      <p>With <strong>Auto update</strong> enabled (default), you do not need to click anything: every rendering mesh reaching into a Hewn floor's relief gets contact automatically and rebuilds whenever you stop moving, scaling, or editing objects—and per frame during Render Animation. To pick objects manually (or with Auto update off), select the touching objects first, the floor last (active), and click <strong>Contact</strong>.</p>
+
+      <div class="table-wrap" id="contact-blend">
+        <table class="ruled">
+          <thead>
+            <tr><th scope="col">Contact setting</th><th scope="col">Behaviour</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Settle objects</th><td>Moves each selected object down along the floor normal until it rests on the highest stones beneath it. Modifies object transforms.</td></tr>
+            <tr><th scope="row">Auto update</th><td>On by default. Automatically includes rendering meshes inside the relief layer, drops objects that leave, updates after edits or Depth changes, and follows F12 / Render Animation. Never re-settles objects.</td></tr>
+            <tr><th scope="row">Blend into floor</th><td>Off by default so paving, cobbles, and set stone stay crisp. Stored per floor (selecting a contact object displays <code>Contact on: &lt;floor&gt;</code> instead of editing the object). Turn on for loose floors (gravel, pebbles, soil, sand) to place floor sediment and scattered grains onto upward-facing slopes right above the floor's relief, reducing <code>Metallic</code> and <code>Coat</code> where sediment sits.</td></tr>
+            <tr><th scope="row">Smooth</th><td>Shown when <strong>Blend into floor</strong> is ticked. Experimental (0.4.5). Dusts each object with the floor's colour toward the seam (keeping object detail and lighting it like the floor), while a flat floor takes the object's colour next to it. Works on any floor including paving. <strong>Blend Height</strong> controls width (default 5 cm; <strong>Coverage</strong> and <strong>Slope Min</strong> do not apply) and re-bakes a distance field (~0.4 s for a 10 m object). Softens mid-distance seams; close-ups still show a contact line.</td></tr>
+            <tr><th scope="row">Blend Height, Coverage, Slope Min</th><td>Shown when <strong>Blend into floor</strong> is ticked (with Smooth off); all three update live (<code>&lt; 1 ms</code>, no rebuild). <strong>Blend Height</strong> defaults to <code>clamp(0.24 × Depth, 10..55 mm)</code> (range <code>0–1 m</code>, soft max <code>30 cm</code>; recessed joints reach further via <code>Cavity</code>). <strong>Coverage</strong> defaults to <code>0.50</code> (grain size auto-estimated <code>3–18 mm</code>). <strong>Slope Min</strong> defaults to <code>0.35</code>: vertical walls (<code>0</code>) and overhangs (<code>&lt; 0</code>) shed dry gravel; lower toward <code>0</code> to coat vertical posts or walls with soil/mud.</td></tr>
+            <tr><th scope="row">Contact / Remove</th><td><strong>Contact</strong> manually builds/restores contacts (bringing back removed objects). <strong>Remove</strong> removes selected objects from the floor's contact and blend, or clears everything if only the floor is selected. Removed objects stay out until re-added with <strong>Contact</strong>.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <figure>
+        <img src="img/fig_contact_blend.jpg" srcset="img/fig_contact_blend.jpg 1x, img/fig_contact_blend@2x.jpg 2x" width="1592" height="400" loading="lazy" alt="Granite outcrop in loose gravel with Blend off, default 13.2 mm, and 26 mm Blend Height.">
+        <figcaption>Loose-floor <strong>Blend into floor</strong> on a granite outcrop in Hewn gravel (Rocks Ground 05, 55 mm relief): Blend off, default 13.2 mm (Coverage 0.50, Slope Min 0.35), and 26 mm (Coverage 0.64).</figcaption>
+      </figure>
+      <figure>
+        <img src="img/fig_contact_blend_materials.jpg" width="1576" height="788" loading="lazy" alt="Top: Hewn stone boulder in river pebbles with Blend off, 14.4 mm, and 32 mm. Bottom: vertical chrome post in gravel with Blend off, Slope Min 0.35, and Slope Min 0.0.">
+        <figcaption>Top: Hewn carved boulder on Hewn river pebbles (grains settle into carved joints via <code>Hit Position</code> and <code>Cavity</code>). Bottom: vertical chrome post with clearcoat shedding gravel at <code>Slope Min 0.35</code> and taking matte soil at <code>Slope Min 0.0</code>.</figcaption>
+      </figure>
+
+      <h3>Important Contact behaviours</h3>
+      <ul>
+        <li><strong>Two touching Hewn objects (mutual contact, 0.4.5+):</strong> a Hewn wall, cliff, or rock standing in a Hewn floor now maps the floor just as the floor maps it, so the floor shows where the object's relief carves behind its mesh. Costs one extra object map (~2–4 s for a 10 m cliff); a rock's outline in the floor can be up to two texels tighter.</li>
+        <li><strong>3+ overlapping Hewn meshes:</strong> flat Hewn patches resting on a flat Hewn floor evaluate their height map directly per object-map texel with a border guard so no sky holes open, and wide flat sheets rank underneath 3D props regardless of rotation.</li>
+        <li><strong>Curved floors, Floor Cut, multi-floor stacking &amp; shared materials:</strong> flat rectangular floors need no extra blend image; curved, circular, or UV-seamed floors bake a 16-bit Floor Surface Map (<code>&lt;floor_mat&gt;_pom_blend_surf</code>) and stay clear of <code>Floor Cut</code> openings. Multiple loose floors stack and remove in any order; per-object attributes isolate shared materials on untouched instances; files open without the add-on installed; and <strong>Remove</strong> restores the original shader identically.</li>
+        <li><strong>Transparent shadows &amp; floor edits:</strong> the floor gains transparent shadows automatically while any contact exists (switched back off when the last contact leaves). After editing the <em>floor</em> mesh itself, click <strong>Contact</strong> once to re-bake.</li>
+        <li><strong>Legacy 0.2.x Contact Patch files:</strong> opening an old Contact Patch file automatically deletes the dense patch mesh and switches the floor to an Object Map. Re-run Generate once to drop unused legacy patch nodes.</li>
+      </ul>
+    </section>
+
+    <section id="tips">
+      <h2>7. Practical tips</h2>
+      <ul>
+        <li><strong>Closed meshes:</strong> tick <strong>Seamless (tile)</strong>, otherwise the UV seam clips the relief.</li>
+        <li><strong>Open planes and walls:</strong> leave <strong>Seamless (tile)</strong> unticked so the silhouette also breaks at the UV square border.</li>
+        <li><strong>Grazing views of deep relief:</strong> EEVEE adds steps automatically (<code>Step Texels</code>)—lower <code>Step Texels</code> if rims look soft. In Cycles, raise <code>Steps</code> to 32–64 and inspect outlines at 100% before final render.</li>
+        <li><strong>Ragged floor patches (pebbles on sand):</strong> darken the height map outside your patch mask in an image editor and raise <code>Floor Cut</code>. There is no built-in mask UI yet.</li>
+        <li><strong>Inverted relief:</strong> if stones look like holes, tick <strong>Invert relief</strong> and generate again. If lighting looks backwards, flip <strong>Normal Map</strong> between OpenGL and DirectX and regenerate.</li>
+      </ul>
+    </section>
+
+    <section id="limits">
+      <h2>8. Known limits</h2>
+      <ul>
+        <li><strong>Cycles step cap:</strong> max 64 steps on Blender 5.3, 32 on older 5.x (baked at Generate—re-run Generate if moving a 5.3 file back to 5.0–5.2). Sharp-edge and object-map marches cap at 32 steps in Cycles.</li>
+        <li><strong>Inward carve only:</strong> relief cuts below the mesh and never extends outward.</li>
+        <li><strong>Depth writes &amp; upper shadows:</strong> POM writes no depth buffer. Contact handles touching bases, while shadows cast by the upper part of an object above the floor still land on the flat mesh (up to <code>Depth × tan(sun angle)</code> offset).</li>
+        <li><strong>One contact floor per material:</strong> give a second floor with contacts its own material copy (click the user count next to the material name) and run Generate on that floor.</li>
+        <li><strong>Cycles Contact lighting from below:</strong> with nothing under the floor, bounce rays going downward from a sunk base hit the sky. Add a ground plane or dark world below the floor. (EEVEE is unaffected.)</li>
+        <li><strong>Blender 5.0 EEVEE sunk band:</strong> the thin sunk band of a contact object can vary slightly in shading between renders on 5.0; 5.3 is consistent.</li>
+        <li><strong>Sharp edges (0.4.5 / 0.4.6):</strong> convex edges (&gt; 30°, one Hewn material, up to 4 sharp neighbours per face, no modifiers) break and interlock without edge stretching. Stone tops still meet in a ridge along the corner (as with inward displacement—bevel the mesh for rounded corners). Adds ~20% EEVEE / ~85% Cycles render time on sharp-edged meshes only. Re-run Generate after adding the first sharp edge, removing a modifier, or upgrading from 0.4.5.</li>
+        <li><strong>Other mesh/UV limits:</strong> back faces discarded; no modifier/armature deformation; Mapping scale used, rotation ignored; only the outer UV square clips, not inner island borders; Wall Fix can pale or soften deep scanned stone flanks; Windows tested (macOS &amp; Linux untested).</li>
+      </ul>
+    </section>
+
+    <section id="messages">
+      <h2>9. Troubleshooting messages</h2>
+      <p>Type any word from Blender's status bar, console, or problem below to filter the table live.</p>
+
+      <div class="filter-bar">
+        <label for="msg-filter">Filter messages:</label>
+        <input type="search" id="msg-filter" placeholder="e.g. greyed, inverted, UV, shared, Contact...">
+        <span class="filter-count" id="msg-count" aria-live="polite">13 messages</span>
+      </div>
+
+      <div class="table-wrap">
+        <table class="ruled" id="msg-table">
+          <thead>
+            <tr><th scope="col">Message or symptom</th><th scope="col">Fix</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Generate button is greyed out</th><td>Click the colour <strong>Image Texture</strong> node in the Shader Editor so it is active, with a mesh object selected, in <strong>Object Mode</strong>.</td></tr>
+            <tr><th scope="row"><code>Selected image node must have an image assigned to it.</code></th><td>Load an image file into the selected Image Texture node.</td></tr>
+            <tr><th scope="row"><code>Active object must have a UV map.</code></th><td>Unwrap the mesh so it has an active UV map.</td></tr>
+            <tr><th scope="row"><code>No height or normal map found for &lt;image&gt;...</code></th><td>Wire a height map (Displacement or Bump) or normal map (Normal Map node), or place a matching file beside the colour image (e.g. <code>stone_diff.jpg</code> + <code>stone_disp.png</code>). Nothing was created.</td></tr>
+            <tr><th scope="row"><code>normal map convention unclear from its slopes ... : OpenGL assumed</code></th><td>Set <strong>Normal Map</strong> in the panel to <code>OpenGL</code> or <code>DirectX</code> and run Generate again if lighting looks inverted.</td></tr>
+            <tr><th scope="row">Stones look like holes (inside out)</th><td>Tick <strong>Invert relief</strong> in the Hewn panel and run Generate again.</td></tr>
+            <tr><th scope="row">Contact / Remove buttons greyed out</th><td>Switch to <strong>Object Mode</strong> and make the Hewn floor the active object. <strong>Remove</strong> also requires at least one existing contact.</td></tr>
+            <tr><th scope="row">Panel shows old labels after installing a new zip</th><td>Restart Blender once after installing over an older copy.</td></tr>
+            <tr><th scope="row"><code>Select the objects touching the floor, then the floor (active)</code></th><td>Select the contact objects first and Shift-select the floor last so it is active.</td></tr>
+            <tr><th scope="row"><code>The selected objects are not near the floor</code></th><td>Move the objects so they reach into the floor's relief layer before clicking Contact.</td></tr>
+            <tr><th scope="row"><code>&lt;floor&gt; has no Hewn attributes: run Generate on it first</code></th><td>The material was generated on another object. Select this floor and click <strong>Generate Hewn Material</strong>.</td></tr>
+            <tr><th scope="row"><code>&lt;material&gt; already has contact objects on &lt;other floor&gt;...</code></th><td>Give this floor its own material copy (click the number beside the material name), then run Generate on the copy with this floor active.</td></tr>
+            <tr><th scope="row"><code>&lt;material&gt;: height map &lt;material&gt;_pom_height not found</code></th><td>This material is a copy of a Hewn material; run Generate on it with this floor active so it gets its own packed maps.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <nav class="doc-pager" aria-label="Documentation pagination">
+      <a href="index.html">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M19 12H5m0 0 6-6m-6 6 6 6"/></svg>
+        <span>Overview</span>
+      </a>
+      <a href="reference.html">
+        <span>Technical Reference</span>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14m0 0-6-6m6 6-6 6"/></svg>
+      </a>
+    </nav>
+  </main>
+</div>
+
+<footer class="site-footer dark-surface">
+  <div class="container footer-grid">
+    <div>
+      <p class="footer-heading">Hewn</p>
+      <p>Blender 5 add-on by Alan Syarif (Amsy3D), GPL-3.0. Screenshots captured from <code>dev/guide_shots.py</code> and headless renders from <code>dev/guide_renders.py</code>.</p>
+    </div>
+    <div>
+      <p class="footer-heading">Documentation</p>
+      <ul>
+        <li><a href="index.html">Overview</a></li>
+        <li><a href="guide.html">User Guide</a></li>
+        <li><a href="reference.html">Technical Reference</a></li>
+        <li><a href="paper.html">Companion Paper</a></li>
+      </ul>
+    </div>
+    <div>
+      <p class="footer-heading">Project</p>
+      <ul>
+        <li><a href="https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.6">Download v0.4.6</a></li>
+        <li><a href="https://github.com/alanmsyarif/blender-hewn">GitHub Repository</a></li>
+        <li><a href="https://github.com/alanmsyarif/blender-hewn/issues">Issues</a></li>
+      </ul>
+    </div>
+  </div>
+</footer>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

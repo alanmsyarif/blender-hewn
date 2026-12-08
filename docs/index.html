@@ -3,251 +3,493 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Hewn: parallax relief with real outlines</title>
-<meta name="description" content="Hewn, a Blender 5 add-on: parallax relief with real outlines. Parallax occlusion material from your PBR texture set, with a broken silhouette on curved meshes. EEVEE and Cycles.">
+<title>Hewn — Parallax Relief with Real Outlines for Blender 5</title>
+<meta name="description" content="Hewn is a free Blender 5 add-on for EEVEE and Cycles that turns your PBR texture set into a silhouette parallax occlusion material with automatic object contact and loose-floor blending.">
+<meta property="og:title" content="Hewn — Parallax Relief with Real Outlines">
+<meta property="og:description" content="Blender 5 parallax occlusion material with broken silhouettes on curved meshes and sharp edges, automatic Object Map contact, and zero added geometry.">
+<meta property="og:image" content="https://alanmsyarif.github.io/blender-hewn/img/page_hero_spom.jpg">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="preload" as="image" href="img/page_hero_spom.jpg">
+<link rel="stylesheet" href="assets/site.css">
 <script>
-  // Old links to sections of the former single page now live in the paper
-  if (['#hero-setup', '#contact', '#contact-blend', '#research'].includes(location.hash)) location.replace('paper.html' + location.hash);
+  if (['#hero-setup', '#contact', '#contact-blend', '#research'].includes(location.hash)) {
+    location.replace('paper.html' + location.hash);
+  }
 </script>
-<style>
-  /* Libertinus (SIL OFL 1.1, fonts/OFL.txt), the same faces as the paper */
-  @font-face { font-family: 'Libertinus Serif'; font-style: normal; font-weight: 400; font-display: swap; src: url(fonts/LibertinusSerif-400.woff2) format('woff2'); }
-  @font-face { font-family: 'Libertinus Serif'; font-style: italic; font-weight: 400; font-display: swap; src: url(fonts/LibertinusSerif-400i.woff2) format('woff2'); }
-  @font-face { font-family: 'Libertinus Sans'; font-style: normal; font-weight: 400; font-display: swap; src: url(fonts/LibertinusSans-400.woff2) format('woff2'); }
-  @font-face { font-family: 'Libertinus Sans'; font-style: italic; font-weight: 400; font-display: swap; src: url(fonts/LibertinusSans-400i.woff2) format('woff2'); }
-  @font-face { font-family: 'Libertinus Sans'; font-style: normal; font-weight: 700; font-display: swap; src: url(fonts/LibertinusSans-700.woff2) format('woff2'); }
-
-  :root {
-    --ink: #000;
-    --grey: #555;
-    --rule: #c7c4bd;
-    --desk: #eeede9;
-    --link: #0b4a8f;
-    --backdrop: #797572;
-    --serif: 'Libertinus Serif', 'Linux Libertine O', Georgia, serif;
-    --sans: 'Libertinus Sans', 'Linux Biolinum O', 'Gill Sans', 'Segoe UI', sans-serif;
-  }
-  * { box-sizing: border-box; }
-  html { -webkit-text-size-adjust: 100%; }
-  body { margin: 0; background: #fff; color: var(--ink); font: 1.125rem/1.55 var(--serif); font-variant-numeric: oldstyle-nums; }
-  img { display: block; max-width: 100%; height: auto; }
-  a { color: var(--link); text-decoration: none; }
-  a:hover { text-decoration: underline; }
-  :focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
-  .wrap { width: min(100% - 2.5rem, 60rem); margin-inline: auto; }
-  .text { max-width: 40rem; margin-inline: auto; }
-
-  /* Title block, centred as on a conference project page */
-  header { text-align: center; padding: clamp(2.5rem, 7vw, 4.5rem) 0 1.5rem; }
-  .venue { font: italic 0.9375rem/1.3 var(--sans); color: var(--grey); margin: 0 0 1rem; }
-  h1 { font: 700 clamp(1.9rem, 4.4vw, 3rem)/1.12 var(--sans); margin: 0 auto; max-width: 22ch; }
-  .authors { font: 1.0625rem/1.4 var(--sans); margin: 1.1rem 0 0; }
-
-  .links { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.6rem; list-style: none; margin: 1.6rem 0 0; padding: 0; }
-  .links a { display: inline-block; font: 700 0.9375rem/1 var(--sans); color: var(--ink); border: 1.5px solid var(--ink); padding: 0.62rem 1.05rem 0.55rem; }
-  .links a:hover { background: var(--ink); color: #fff; text-decoration: none; }
-  .links a.main { background: var(--ink); color: #fff; }
-  .links a.main:hover { background: var(--link); border-color: var(--link); }
-
-  /* Teaser: the comparison you can drag */
-  .compare { position: relative; --pos: 61%; background: var(--backdrop); }
-  .compare img { width: 100%; aspect-ratio: 16 / 8; object-fit: cover; object-position: 50% 58%; }
-  .compare .before { position: absolute; inset: 0; clip-path: inset(0 calc(100% - var(--pos)) 0 0); }
-  .compare .divider { position: absolute; top: 0; bottom: 0; left: var(--pos); width: 2px; margin-left: -1px; background: #fff; pointer-events: none; }
-  .compare input[type=range] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
-  .compare:focus-within .divider { box-shadow: 0 0 0 3px var(--link); }
-  .sides { display: flex; justify-content: space-between; gap: 1rem; font: 0.875rem/1.3 var(--sans); padding-top: 0.35rem; }
-  .pick { border: 0; margin: 0.5rem 0 0; padding: 0; font: 0.9375rem/1.4 var(--sans); display: flex; flex-wrap: wrap; justify-content: center; gap: 0.2rem 1.2rem; }
-  .pick legend { padding: 0; float: left; margin-right: 1.2rem; font-weight: 700; }
-  .pick label { cursor: pointer; }
-  .teaser figcaption { font: 0.9375rem/1.45 var(--sans); max-width: 44rem; margin: 0.8rem auto 0; text-align: center; color: var(--grey); }
-
-  h2 { font: 700 1.5rem/1.2 var(--sans); text-align: center; margin: 0 0 1rem; }
-  section { padding-top: clamp(2.75rem, 6vw, 4rem); }
-  .text p { text-align: justify; hyphens: auto; -webkit-hyphens: auto; margin: 0; }
-  .text p + p { margin-top: 0.8rem; }
-  .features { margin: 0; }
-  .features dt { font-weight: 700; margin-top: 0.9rem; }
-  .features dt:first-child { margin-top: 0; }
-  .features dd { margin: 0.15rem 0 0; }
-
-  /* Results strip: each tile opens its section of the paper */
-  .results { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.25rem; list-style: none; margin: 0; padding: 0; }
-  .results a { color: var(--ink); display: block; }
-  .results a:hover { text-decoration: none; }
-  .results a:hover h3 { color: var(--link); }
-  .results img { width: 100%; aspect-ratio: 1; object-fit: cover; }
-  .results h3 { font: 700 1rem/1.3 var(--sans); margin: 0.6rem 0 0.2rem; }
-  .results p { font: 0.9375rem/1.4 var(--sans); color: var(--grey); margin: 0; }
-
-  /* The paper, as a page thumbnail */
-  .paper { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: 2rem; align-items: center; max-width: 44rem; margin-inline: auto; }
-  .paper img { border: 1px solid var(--rule); }
-  .paper p { margin: 0; }
-  .paper p + p { margin-top: 0.6rem; }
-  .paper .title { font: 700 1.125rem/1.3 var(--sans); }
-
-  pre.cite { background: var(--desk); border: 1px solid var(--rule); padding: 1rem 1.2rem; overflow-x: auto; font: 0.875rem/1.5 Consolas, 'Courier New', monospace; max-width: 40rem; margin: 0 auto; }
-
-  footer { margin-top: clamp(3rem, 7vw, 4.5rem); border-top: 1px solid var(--rule); padding: 1.5rem 0 3rem; font: 0.875rem/1.5 var(--sans); color: var(--grey); text-align: center; }
-  footer p { margin: 0 auto; max-width: 46rem; }
-  footer p + p { margin-top: 0.4rem; }
-
-  @media (max-width: 760px) {
-    .compare img { aspect-ratio: 4 / 3; }
-    .results { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .paper { grid-template-columns: minmax(0, 1fr); justify-items: center; text-align: center; }
-    .paper img { max-width: 13rem; }
-    .pick legend { float: none; width: 100%; }
-    .text p { text-align: left; }
-  }
-</style>
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 
-<header class="wrap">
-  <p class="venue">Blender 5 add-on, preview 0.4.6</p>
-  <h1>Hewn: Parallax Relief with Real Outlines</h1>
-  <p class="authors"><b>Alan Syarif</b> (Amsy3D), independent</p>
-  <ul class="links">
-    <li><a class="main" href="https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.6">Download 0.4.6</a></li>
-    <li><a href="paper.html">Paper</a></li>
-    <li><a href="https://github.com/alanmsyarif/blender-hewn">Code</a></li>
-    <li><a href="https://github.com/alanmsyarif/blender-hewn/blob/main/docs/user-guide.md">User guide</a></li>
-    <li><a href="https://github.com/alanmsyarif/blender-hewn/blob/main/docs/development.md">Development notes</a></li>
-  </ul>
+<header class="topbar dark-surface">
+  <div class="topbar-inner">
+    <a class="brand" href="index.html">
+      <span class="brand-name">Hewn</span>
+      <span class="brand-ver">v0.4.6 · Blender 5.0+</span>
+    </a>
+    <button class="menu-btn" id="menu-btn" type="button" aria-expanded="false" aria-controls="nav-links">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      <span>Menu</span>
+    </button>
+    <nav aria-label="Primary">
+      <ul class="nav-links" id="nav-links" data-open="false">
+        <li><a href="index.html" aria-current="page">Overview</a></li>
+        <li><a href="guide.html">User Guide</a></li>
+        <li><a href="reference.html">Reference</a></li>
+        <li><a href="paper.html">Paper</a></li>
+        <li><a href="https://github.com/alanmsyarif/blender-hewn">GitHub</a></li>
+        <li>
+          <a class="nav-dl" href="https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.6">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>
+            <span>Download v0.4.6</span>
+          </a>
+        </li>
+      </ul>
+    </nav>
+  </div>
 </header>
 
-<main>
+<main id="main">
 
-<figure class="teaser wrap" style="margin-top:1rem; margin-bottom:0">
-  <div class="compare" id="compare">
-    <img src="img/page_hero_spom.jpg" width="1920" height="1080" alt="A granite boulder resting on a patch of river pebbles bedded in rippled sand, low sun. With Hewn each pebble stands on the sand with its own shadow, sand shows between the pebbles and the edge of the patch is ragged.">
-    <img class="before" id="before" src="img/page_hero_plain.jpg" width="1920" height="1080" alt="The same scene with ordinary parallax and an alpha mask. The patch is a flat cut-out: its edge slices through pebbles, there is no sand between them and its shadow is one flat shape.">
-    <span class="divider"></span>
-    <input type="range" id="slider" min="0" max="100" value="61" aria-label="Position of the divider between the two renders">
-  </div>
-  <div class="sides"><span id="left-name">Parallax with an alpha mask</span><span>Hewn</span></div>
-  <fieldset class="pick">
-    <legend>Left of the line</legend>
-    <label><input type="radio" name="left" value="plain" checked> Parallax with an alpha mask</label>
-    <label><input type="radio" name="left" value="displacement"> True displacement on a dense mesh</label>
-  </fieldset>
-  <figcaption>Drag the line. The pebble patch is one square of 2 triangles; as true displacement it takes 1,685,268. EEVEE, Blender 5.3.</figcaption>
-</figure>
+<section class="hero-stage dark-surface" aria-label="Introduction and interactive comparison">
+  <div class="hero-grid">
+    <div class="hero-lead">
+      <div>
+        <h1>Parallax relief with real outlines.</h1>
+        <p class="hero-summary">Hewn turns the PBR texture set you already have into a parallax occlusion material for Blender 5 (EEVEE and Cycles) in one click. Curved rims and sharp corners break stone by stone, and touching objects sink into the relief without adding geometry.</p>
+        <div class="btn-row hero-actions">
+          <a class="btn btn-primary" href="https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.6">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>
+            <span>Download v0.4.6</span>
+          </a>
+          <a class="btn btn-ghost-dark" href="guide.html">User Guide</a>
+        </div>
+        <p class="hero-meta-note"><code>Hewn-v0.4.6.zip</code> · GPL-3.0, zero Python dependencies. Tested on Blender 5.0 &amp; 5.3 (Windows); <a href="reference.html#limits">macOS &amp; Linux untested</a>.</p>
+      </div>
 
-<section class="wrap">
-  <h2>Abstract</h2>
-  <div class="text">
-    <p>Hewn turns the PBR texture set you already have into a parallax occlusion material for EEVEE and Cycles, in one click. The mesh stays as light as it was, and the edge of a sphere stops being a smooth circle: near the rim, the material knows how the surface curves under each pixel and drops view rays that would pass over the relief.</p>
-    <p>Against true displacement on a dense mesh, outlines land within 1.4 to 2.9 pixels at the rim of spheres and cylinders, where plain parallax is off by 5.2 to 13.5. Objects standing in the relief sink into it without added geometry. The technique is not new: it goes back to curved relief mapping, and CryEngine 3 ships it as Silhouette POM. This add-on is the work of making it a Blender material that holds up next to real displacement.</p>
-  </div>
-</section>
+      <dl class="spec-strip">
+        <div>
+          <dt>Pebble patch</dt>
+          <dd>2 tris <span>vs&nbsp;1.68M</span></dd>
+        </div>
+        <div>
+          <dt>Patch edge error</dt>
+          <dd>0.19 px <span>vs&nbsp;5.93&nbsp;px</span></dd>
+        </div>
+        <div>
+          <dt>Add-on zip</dt>
+          <dd>0.109 MB <span>EEVEE &amp; Cycles</span></dd>
+        </div>
+      </dl>
+    </div>
 
-<section class="wrap">
-  <h2>What it does</h2>
-  <div class="text">
-    <dl class="features">
-      <dt>Real outlines on curved meshes</dt>
-      <dd>Spheres, cylinders and organic shapes lose their smooth rim and break stone by stone. Measured against true displacement: 1.4 to 2.9 px at the rim (<a href="paper.html#intro">paper, section 1</a>).</dd>
-      <dt>Contact with objects standing in the relief</dt>
-      <dd>A box, a post or a rock placed on the floor sinks in, and the stones in front cover its base. Automatic, no added geometry, follows moved and animated objects, with optional loose-floor Contact Material Blending for gravel, pebbles and soil — organic collars, grain-scale sediment, curved/seamed floor surface maps, dielectric PBR blending and instant live sliders (<a href="paper.html#contact">section 4.3</a>).</dd>
-      <dt>Self-shadows from the light you pick</dt>
-      <dd>The relief shades itself toward a chosen sun or lamp, and the shadow follows the light when it moves. Optional Relief Shadows make the cast shadow follow the stones too.</dd>
-      <dt>One click from the texture set you already have</dt>
-      <dd>Generate finds the height, normal, roughness and AO maps next to your colour image or in your node tree, handles OpenGL and DirectX normals, and keeps your image nodes.</dd>
-      <dt>Built for Blender 5, EEVEE and Cycles</dt>
-      <dd>Developed on Blender 5.3, works from 5.0. One material renders in both engines.</dd>
-      <dt>Measured, and the method is public</dt>
-      <dd>Every number on these pages comes from renders compared with a dense, truly displaced mesh under the same camera and light. The scripts are in the repository.</dd>
-      <dt>Free and open source</dt>
-      <dd>GPL, on GitHub.</dd>
-    </dl>
-  </div>
-</section>
+    <div class="plate-stage">
+      <div class="compare" id="compare">
+        <img src="img/page_hero_spom.jpg" width="1920" height="1080" fetchpriority="high" alt="A granite boulder resting on a patch of river pebbles bedded in rippled sand, low sun. With Hewn each pebble stands on the sand with its own shadow, sand shows between the pebbles and the edge of the patch is ragged.">
+        <img class="before" id="before" src="img/page_hero_plain.jpg" width="1920" height="1080" fetchpriority="high" alt="The same scene with ordinary parallax and an alpha mask. The patch is a flat cut-out: its edge slices through pebbles, there is no sand between them and its shadow is one flat shape.">
+        <span class="plate-tag plate-tag-left" id="plate-tag-left">Plain parallax + alpha mask (5.93 px)</span>
+        <span class="plate-tag plate-tag-right">Hewn · 2 triangles (0.19 px)</span>
+        <span class="divider">
+          <span class="divider-knob" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M9 6l-6 6 6 6M15 6l6 6-6 6"/></svg>
+          </span>
+        </span>
+        <input type="range" id="slider" min="0" max="100" value="60" aria-label="Drag divider to compare baseline render with Hewn">
+      </div>
 
-<section class="wrap">
-  <h2>Results</h2>
-  <ul class="results">
-    <li><a href="paper.html#intro">
-      <img src="img/thumb_outline.jpg" width="480" height="480" loading="lazy" alt="Rim of a dry-stone post with Hewn: the outline steps in and out with the stones.">
-      <h3>Broken outline</h3>
-      <p>Rim error 1.4 to 2.9 px against 5.2 to 13.5 for plain parallax.</p>
-    </a></li>
-    <li><a href="paper.html#polygons">
-      <img src="img/thumb_polygons.jpg" width="480" height="480" loading="lazy" alt="A dry-stone post with Hewn, its coarse mesh drawn over it in orange.">
-      <h3>No extra geometry</h3>
-      <p>The relief of 20,979,708 triangles on 8,316.</p>
-    </a></li>
-    <li><a href="paper.html#contact">
-      <img src="img/thumb_contact.jpg" width="480" height="480" loading="lazy" alt="The foot of a barrel sunk among cobblestones with Contact.">
-      <h3>Contact</h3>
-      <p>Objects sink into the relief by themselves: base line 1.6 px from true displacement, 8.9 without.</p>
-    </a></li>
-    <li><a href="paper.html#research">
-      <img src="img/thumb_research.jpg" width="480" height="480" loading="lazy" alt="Close-up of a rock edge in gravel from a ground scan.">
-      <h3>Research</h3>
-      <p>How a rock really meets loose ground, measured on 6,274 rays in two scans.</p>
-    </a></li>
-  </ul>
-</section>
-
-<section class="wrap">
-  <h2>Paper</h2>
-  <div class="paper">
-    <a href="paper.html"><img src="img/paper_thumb.jpg" width="396" height="516" loading="lazy" alt="First page of the paper: title, author, the pebble comparison figure and the abstract."></a>
-    <div>
-      <p class="title"><a href="paper.html">Hewn: Parallax Relief with Real Outlines</a></p>
-      <p>How the add-on works, every measurement against true displacement, the contact research and the full list of limitations. Product notes set as a paper, not peer reviewed.</p>
+      <div class="plate-controls">
+        <fieldset class="baseline-group">
+          <legend>Left of divider:</legend>
+          <label class="baseline-opt"><input type="radio" name="left" value="plain" checked> Alpha-mask parallax</label>
+          <label class="baseline-opt"><input type="radio" name="left" value="displacement"> True displacement (1.68M tris)</label>
+        </fieldset>
+        <p class="plate-caption" id="plate-caption">Comparing Hewn (2 triangles, 0.19 px edge error) against ordinary parallax with an alpha mask (5.93 px edge error). EEVEE, Blender 5.3.</p>
+      </div>
     </div>
   </div>
 </section>
 
-<section class="wrap">
-  <h2>Cite</h2>
-  <pre class="cite">@misc{syarif2026hewn,
-  title        = {Hewn: Parallax Relief with Real Outlines},
-  author       = {Syarif, Alan},
-  year         = {2026},
-  note         = {Blender add-on, version 0.4.6},
-  howpublished = {\url{https://github.com/alanmsyarif/blender-hewn}}
-}</pre>
+<section class="band" id="specimens">
+  <div class="container">
+    <div class="section-head">
+      <h2>Measured against true displacement</h2>
+      <p>Every figure below was rendered in Blender under the same camera, lens, and HDRI as a dense mesh actually displaced by the same height map. Pick a specimen to inspect the renders and error readouts.</p>
+    </div>
+
+    <div class="specimen-shell dark-surface">
+      <div class="specimen-tabs" role="tablist" aria-label="Measured render specimens">
+        <button class="specimen-tab" type="button" role="tab" id="tab-rim" aria-selected="true" aria-controls="panel-rim">
+          Curved rim
+          <small>2.9 px vs 43.0 px</small>
+        </button>
+        <button class="specimen-tab" type="button" role="tab" id="tab-poly" aria-selected="false" aria-controls="panel-poly" tabindex="-1">
+          Polygon budget
+          <small>8,316 vs 20.98M tris</small>
+        </button>
+        <button class="specimen-tab" type="button" role="tab" id="tab-contact" aria-selected="false" aria-controls="panel-contact" tabindex="-1">
+          Object contact
+          <small>1.6 px vs 8.9 px</small>
+        </button>
+        <button class="specimen-tab" type="button" role="tab" id="tab-blend" aria-selected="false" aria-controls="panel-blend" tabindex="-1">
+          Contact blend
+          <small>0.44 mm · &lt; 1 ms</small>
+        </button>
+        <button class="specimen-tab" type="button" role="tab" id="tab-engines" aria-selected="false" aria-controls="panel-engines" tabindex="-1">
+          EEVEE, Cycles &amp; Wall Fix
+          <small>0.40 px match</small>
+        </button>
+      </div>
+
+      <div class="specimen-panel" role="tabpanel" id="panel-rim" aria-labelledby="tab-rim">
+        <div class="specimen-media">
+          <img src="img/fig_limb.jpg" srcset="img/fig_limb.jpg 1x, img/fig_limb@2x.jpg 2x" width="1592" height="704" loading="lazy" alt="Rim of a dry-stone post three times: plain parallax leaves a smooth straight rim, while Hewn and true displacement break stone by stone.">
+        </div>
+        <div class="specimen-foot">
+          <div>
+            <h3>Broken silhouettes on curved meshes and convex corners</h3>
+            <p>Left: plain parallax. Middle: Hewn on 8,316 triangles. Right: true displacement on 20,979,708 triangles. Near a convex rim the ray bends with the baked second fundamental form (<code>pom_II</code>) and drops rays that pass over the relief.</p>
+            <p>Since 0.4.5 (with interior edge march and Cycles fixes in 0.4.6), convex sharp edges between flat faces of one Hewn material (&gt; 30°, up to 4 sharp neighbours per face) also break and interlock without edge stretching. <a href="reference.html#sharp-edges">Read sharp-edge internals</a>.</p>
+          </div>
+          <dl class="specimen-metrics">
+            <div><dt>Stone post rim error (Cycles, 64 steps)</dt><dd class="win">2.9 px</dd></div>
+            <div><dt>Plain parallax on same post</dt><dd>43.0 px</dd></div>
+            <div><dt>Sphere &amp; cylinder rim close-ups</dt><dd class="win">1.4–2.9 px</dd></div>
+            <div><dt>Plain parallax, sphere &amp; cylinder</dt><dd>5.2–13.5 px</dd></div>
+            <div><dt>Texture set</dt><dd>Rustic Stone Wall 02, 8K</dd></div>
+          </dl>
+        </div>
+      </div>
+
+      <div class="specimen-panel" role="tabpanel" id="panel-poly" aria-labelledby="tab-poly" hidden>
+        <div class="specimen-media">
+          <img src="img/fig_polygons.jpg" srcset="img/fig_polygons.jpg 1x, img/fig_polygons@2x.jpg 2x" width="1592" height="1060" loading="lazy" alt="Dry-stone post rendered three times above wireframe overlays: Hewn on 8,316 triangles matches true displacement on 20,979,708 triangles, while displacement on the coarse mesh looks soft and shallow.">
+        </div>
+        <div class="specimen-foot">
+          <div>
+            <h3>Relief of twenty million triangles on eight thousand</h3>
+            <p>Left: Hewn (8,316 triangles). Middle: real displacement on the exact same 8,316-triangle mesh. Right: real displacement on a 20,979,708-triangle subdivided mesh. Hewn puts the silhouette inside the shader, so the base mesh stays lightweight for viewport editing and scene memory.</p>
+            <p>Mesh edits (extrude, unwrap, shading) refresh automatically when you leave Edit or Sculpt mode, in milliseconds. <a href="reference.html#benchmarks">View full triangle &amp; timing tables</a>.</p>
+          </div>
+          <dl class="specimen-metrics">
+            <div><dt>Stone post (Hewn vs displaced)</dt><dd class="win">8,316 vs 20,979,708</dd></div>
+            <div><dt>Pebble patch (Hewn vs displaced)</dt><dd class="win">2 vs 1,685,268</dd></div>
+            <div><dt>Cobble sphere (Hewn vs displaced)</dt><dd class="win">3,968 vs 1,046,528</dd></div>
+            <div><dt>Relief depth</dt><dd>54 mm on 0.48 m post</dd></div>
+          </dl>
+        </div>
+      </div>
+
+      <div class="specimen-panel" role="tabpanel" id="panel-contact" aria-labelledby="tab-contact" hidden>
+        <div class="specimen-media">
+          <img src="img/fig_contact.jpg" srcset="img/fig_contact.jpg 1x, img/fig_contact@2x.jpg 2x" width="1508" height="250" loading="lazy" alt="Foot of a wooden barrel standing on cobblestones: parallax only cuts off on a straight line, Contact sinks the barrel among the stones matching true displacement on the right.">
+        </div>
+        <div class="specimen-foot">
+          <div>
+            <h3>Objects sink into the relief automatically</h3>
+            <p>Left: parallax only. Middle: Hewn Contact. Right: true displacement on a 0.8 mm grid. Any mesh reaching into a Hewn floor's relief is baked into a small 16-bit Object Map (<code>&lt;mat&gt;_pom_objects</code>, 0.1–2 s), adding zero geometry and following moved, scaled, and animated objects automatically.</p>
+            <p>When two Hewn objects touch (such as a rock wall on a cobble floor), mutual object maps let the floor show where the wall's relief carves behind its mesh. <a href="guide.html#contact">Full Contact walkthrough</a>.</p>
+          </div>
+          <dl class="specimen-metrics">
+            <div><dt>Barrel base line mean offset</dt><dd class="win">1.6 px vs 8.9 px</dd></div>
+            <div><dt>Cylinder base outline error</dt><dd class="win">0.07 px vs 7.82 px</dd></div>
+            <div><dt>Triangles added</dt><dd class="win">0</dd></div>
+            <div><dt>EEVEE frame time over POM only</dt><dd>+16%</dd></div>
+            <div><dt>Mutual Hewn wall seam IoU (45°)</dt><dd class="win">0.910 (0 holes)</dd></div>
+          </dl>
+        </div>
+      </div>
+
+      <div class="specimen-panel" role="tabpanel" id="panel-blend" aria-labelledby="tab-blend" hidden>
+        <div class="specimen-media specimen-media-pair">
+          <img src="img/fig_contact_blend.jpg" srcset="img/fig_contact_blend.jpg 1x, img/fig_contact_blend@2x.jpg 2x" width="1592" height="400" loading="lazy" alt="Pale granite outcrop in Hewn loose gravel: Contact only, default Contact Blend at 13.2 mm, and deeper drift at 26 mm.">
+          <img src="img/fig_contact_blend_materials.jpg" width="1576" height="788" loading="lazy" alt="Contact Blend across carved Hewn stone boulder in river pebbles and vertical brushed-chrome post in gravel at Slope Min 0.35 and 0.0.">
+        </div>
+        <div class="specimen-foot">
+          <div>
+            <h3>Loose-floor Contact Blend and experimental Smooth mode</h3>
+            <p>Off by default so paving and cobbles keep a crisp seam. Tick <strong>Blend into floor</strong> on a loose floor (gravel, pebbles, soil, sand) to place floor sediment and scattered grains (3–18 mm) onto upward-facing slopes right above the relief, toning down <code>Metallic</code> and <code>Coat Weight</code> where sediment sits.</p>
+            <p>Curved, circular, and UV-seamed floors bake a 16-bit Floor Surface Map (<code>_pom_blend_surf</code>); sliders update live in under 1 ms; multiple loose floors stack in any order; and <strong>Smooth</strong> (experimental) fades any floor and object toward each other across the seam. <a href="guide.html#contact-blend">Configure Blend settings</a>.</p>
+          </div>
+          <dl class="specimen-metrics">
+            <div><dt>4 × 4 m hilly terrain registration</dt><dd class="win">0.44 mm MAE</dd></div>
+            <div><dt>Floor Cut / exterior ghosting</dt><dd class="win">0.000% / 0.000%</dd></div>
+            <div><dt>Backfacing grain normals</dt><dd class="win">0.000%</dd></div>
+            <div><dt>Live slider latency (4K scene)</dt><dd class="win">0.43 ms median</dd></div>
+            <div><dt>Multi-floor Slope Min order diff</dt><dd class="win">0.00 max diff</dd></div>
+          </dl>
+        </div>
+      </div>
+
+      <div class="specimen-panel" role="tabpanel" id="panel-engines" aria-labelledby="tab-engines" hidden>
+        <div class="specimen-media specimen-media-pair">
+          <img src="img/fig_engines.jpg" srcset="img/fig_engines.jpg 1x, img/fig_engines@2x.jpg 2x" width="1592" height="528" loading="lazy" alt="Stone post rendered three times: Hewn in EEVEE, Hewn in Cycles, and true displacement in Cycles, showing matching outlines.">
+          <img src="img/fig_wallfix.jpg" srcset="img/fig_wallfix.jpg 1x, img/fig_wallfix@2x.jpg 2x" width="1592" height="1364" loading="lazy" alt="Cobblestones comparing Wall Fix off, Wall Fix on, and true displacement at 3 cm and 6 cm relief depth.">
+        </div>
+        <div class="specimen-foot">
+          <div>
+            <h3>One material in EEVEE &amp; Cycles — and an honest look at Wall Fix</h3>
+            <p>Left: one generated Hewn material renders in both EEVEE and Cycles with matching outlines (0.40 px from true displacement). EEVEE uses adaptive per-pixel <code>Step Texels</code>; Cycles switches automatically to a fixed step count within its SVM stack limit.</p>
+            <p>Right: <strong>Wall Fix</strong> folds plateau grain onto steep stone sides instead of stretching 1–3 edge texels, and has a live strength slider down to 0. On scanned textures it is still imperfect: streaks disappear, but sides can carry soft smears or read paler than tops. <a href="reference.html#wall-fix">See Wall Fix details</a>.</p>
+          </div>
+          <dl class="specimen-metrics">
+            <div><dt>EEVEE &amp; Cycles outline error</dt><dd class="win">0.40 px</dd></div>
+            <div><dt>EEVEE adaptive stepping</dt><dd>32 / 16 / 8 texels</dd></div>
+            <div><dt>Cycles max steps (5.3 / 5.0)</dt><dd>64 / 32 (32 edge)</dd></div>
+            <div><dt>Wall Fix extra reads</dt><dd>3 texture samples</dd></div>
+          </dl>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band band-sunk" id="compare-methods">
+  <div class="container">
+    <div class="section-head">
+      <h2>Plain parallax, Hewn, or real displacement</h2>
+      <p>All three start from the same height map. This table compares them honestly—including where real displacement is still the faster or cleaner choice.</p>
+    </div>
+
+    <div class="compare-layout">
+      <div class="table-wrap">
+        <table class="ruled">
+          <thead>
+            <tr>
+              <th scope="col">Criterion</th>
+              <th scope="col">Plain POM</th>
+              <th scope="col" class="ours">Hewn</th>
+              <th scope="col">Real displacement</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Extra geometry</th>
+              <td>None</td>
+              <td class="ours">None</td>
+              <td>Dense mesh (1.05M tris on cobble sphere vs 3,968)</td>
+            </tr>
+            <tr>
+              <th scope="row">Curved mesh outline</th>
+              <td>Smooth mesh rim</td>
+              <td class="ours">Breaks inward (stone by stone)</td>
+              <td>Breaks inward and outward</td>
+            </tr>
+            <tr>
+              <th scope="row">Sharp edge (cube / corner)</th>
+              <td>Straight</td>
+              <td class="ours">Breaks inward (0.4.5+)</td>
+              <td>Breaks inward and outward</td>
+            </tr>
+            <tr>
+              <th scope="row">Objects resting on relief</th>
+              <td>Straight line on flat mesh</td>
+              <td class="ours">Sink in via Object Map</td>
+              <td>Exact geometry</td>
+            </tr>
+            <tr>
+              <th scope="row">Cast shadows on other objects</th>
+              <td>Follow mesh</td>
+              <td class="ours">Follow mesh (or relief via Relief Shadows)</td>
+              <td>Exact geometry</td>
+            </tr>
+            <tr>
+              <th scope="row">Self-shadow inside relief</th>
+              <td>None</td>
+              <td class="ours">Toward one driven Light</td>
+              <td>Every scene light</td>
+            </tr>
+            <tr>
+              <th scope="row">Grazing angles</th>
+              <td>Layers unless Steps high</td>
+              <td class="ours">EEVEE auto-scales; Cycles raise Steps</td>
+              <td>Right, up to mesh density</td>
+            </tr>
+            <tr>
+              <th scope="row">Pebble scene render (1080p)</th>
+              <td>—</td>
+              <td class="ours">13.7 s EEVEE · 54 s Cycles</td>
+              <td>18.2 s EEVEE · 28 s Cycles</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <aside class="choice-panel" aria-label="When to use each method">
+        <h3>When to choose which</h3>
+        <ul class="choice-list">
+          <li>
+            <strong>Use Hewn</strong>
+            <span>For large or curved surfaces at mid distance, EEVEE scenes, memory-tight assets where millions of triangles are too heavy, and moving or animated objects resting on rough floors.</span>
+          </li>
+          <li>
+            <strong>Use real displacement</strong>
+            <span>For hero close-ups where stones must protrude past the base outline, objects cut clean through the mesh, corners deform with modifiers, or Cycles scenes where a dense mesh fits comfortably in RAM.</span>
+          </li>
+          <li>
+            <strong>Use plain POM</strong>
+            <span>On flat surfaces whose silhouette and object contact seams are never seen by the camera.</span>
+          </li>
+        </ul>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="quickstart">
+  <div class="container">
+    <div class="section-head">
+      <h2>From texture set to material in three steps</h2>
+      <p>Works directly with Poly Haven, ambientCG, and standard PBR folders—wired to the material or sitting beside your colour image. Missing normal, AO, or height maps are derived automatically; roughness is never invented.</p>
+    </div>
+
+    <div class="workflow-grid">
+      <div>
+        <ol class="step-list">
+          <li>
+            <div>
+              <h3>Install the zip in Blender 5</h3>
+              <p>Download <code>Hewn-v0.4.6.zip</code> (0.109 MB, do not unzip). Open <strong>Edit &gt; Preferences &gt; Add-ons</strong>, click the top-right drop-down arrow, choose <strong>Install from Disk...</strong>, pick the zip, and tick <strong>Hewn</strong>. Restart Blender once if upgrading over an older copy (including Silhouette POM 0.3.x).</p>
+            </div>
+          </li>
+          <li>
+            <div>
+              <h3>Select the colour node and click Generate</h3>
+              <p>In Object Mode with a UV-mapped mesh selected, click the colour <strong>Image Texture</strong> node in the Shader Editor. Press <strong>N</strong>, open the <strong>Hewn</strong> tab, set <strong>Depth</strong> in real scene units (or let an existing Displacement node supply it), tick <strong>Seamless (tile)</strong> for closed/tiling meshes, and click <strong>Generate Hewn Material</strong>.</p>
+              <p>A 4K set takes about 17 s on an RTX 5050, then the shader compiles. Your original image nodes stay in place and generated maps pack into the <code>.blend</code>.</p>
+            </div>
+          </li>
+          <li>
+            <div>
+              <h3>Place objects on the floor (automatic Contact &amp; Blend)</h3>
+              <p>With <strong>Auto update</strong> on (default), any rendering mesh reaching into a Hewn floor's relief sinks in automatically and follows movement, scaling, and animation. For gravel, soil, or sand floors, tick <strong>Blend into floor</strong> on the active floor—or tick <strong>Smooth</strong> (experimental) to soften seams on any floor.</p>
+            </div>
+          </li>
+        </ol>
+        <div class="btn-row" style="margin-top: 1.5rem;">
+          <a class="btn btn-outline" href="guide.html">Open full step-by-step User Guide</a>
+          <a class="btn btn-outline" href="guide.html#messages">Troubleshooting Messages</a>
+        </div>
+      </div>
+
+      <div class="workflow-figures">
+        <figure class="figure-mount">
+          <img class="fig-contain" src="img/guide_nodes_after.png" width="1260" height="865" loading="lazy" alt="Blender Shader Editor after Generate: the Hewn node group sits between the colour image and Principled BSDF, with the old Material Output Displacement link muted in red.">
+          <figcaption><strong>Clean material wiring:</strong> the <em>Hewn</em> node group slots cleanly before the Principled BSDF and mutes any existing Displacement output so relief is not doubled.</figcaption>
+        </figure>
+        <figure class="figure-mount">
+          <img class="fig-contain" src="img/guide_before_after.jpg" width="1020" height="1080" loading="lazy" alt="UV sphere in EEVEE before and after Generate Hewn Material, with close-ups of the right edge showing stones breaking the silhouette.">
+          <figcaption><strong>Before vs after Generate</strong> (EEVEE, Poly Haven <code>cobblestone_floor_04</code>): the smooth sphere rim breaks stone by stone with zero added vertices.</figcaption>
+        </figure>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band band-sunk" id="docs-hub">
+  <div class="container">
+    <div class="section-head">
+      <h2>Complete documentation</h2>
+      <p>Everything from first install to shader math and ground-truth scripts lives right here in HTML, alongside the original companion paper.</p>
+    </div>
+
+    <ul class="docs-index">
+      <li>
+        <a href="guide.html">
+          <span class="doc-title">User Guide</span>
+          <p class="doc-desc">Step-by-step Blender walkthrough with UI captures: map detection, every panel setting, live node inputs, automatic Contact, Blend into floor &amp; Smooth mode, Tips, Limits, and searchable Troubleshooting messages.</p>
+          <span class="doc-meta">9 sections · Artist guide</span>
+        </a>
+      </li>
+      <li>
+        <a href="reference.html">
+          <span class="doc-title">Technical Reference</span>
+          <p class="doc-desc">Pipeline architecture, mesh attribute bakes (<code>pom_dPdu</code>, <code>pom_dPdv</code>, <code>pom_II</code>, <code>pom_edge</code>), ray-march math, EEVEE/Cycles engine switch, sharp-edge march, Contact Blend EXR verification oracles, and headless test commands.</p>
+          <span class="doc-meta">Shader, API &amp; benchmarks</span>
+        </a>
+      </li>
+      <li>
+        <a href="paper.html">
+          <span class="doc-title">Companion Paper</span>
+          <p class="doc-desc">Product notes typeset as a 16-figure academic paper, including the full 6,274-ray study of how real rocks meet loose gravel in Poly Haven ground scans and why paving stays unblended.</p>
+          <span class="doc-meta">16 figures · 6 tables</span>
+        </a>
+      </li>
+    </ul>
+  </div>
+</section>
+
+<section class="band" id="limits">
+  <div class="container">
+    <div class="limits-grid">
+      <div>
+        <div class="section-head" style="grid-template-columns: 1fr; margin-bottom: 1.25rem;">
+          <h2>Known limits, stated plainly</h2>
+          <p>Parallax occlusion is a shader technique, not subdivided geometry. Know these boundaries before committing a hero asset.</p>
+        </div>
+        <ul class="limits-list">
+          <li><strong>Inward carve only:</strong> relief cuts below the mesh and never extends past it, so objects look slightly smaller than with outward displacement.</li>
+          <li><strong>Cycles step ceilings:</strong> Cycles marches at most 64 steps on Blender 5.3 (32 on older 5.x), and 32 steps for sharp edges and object maps to stay inside its SVM stack.</li>
+          <li><strong>No modifier deformation:</strong> curvature and sharp edges are baked on the base mesh; leaving Edit or Sculpt mode refreshes them, modifiers and armatures do not.</li>
+          <li><strong>Cycles Contact ground plane:</strong> with nothing under a Contact floor in Cycles, downward rays from sunk bases reach the sky; place a ground plane or dark world underneath.</li>
+          <li><strong>Single-sided planes &amp; UV borders:</strong> back faces are discarded, Mapping rotation is ignored, and clipping applies to the outer UV square rather than inner island borders.</li>
+          <li><strong>Wall Fix &amp; platform testing:</strong> Wall Fix can soften or pale flanks on deep scanned sets; developed on Windows (Blender 5.0 &amp; 5.3), macOS and Linux untested.</li>
+        </ul>
+        <p style="margin-top: 1rem;"><a href="reference.html#limits">Read the complete technical limits and open work list</a>.</p>
+      </div>
+
+      <div id="cite">
+        <h2 style="font: 700 1.45rem/1.15 var(--font-display); margin: 0 0 0.6rem;">Cite Hewn</h2>
+        <p style="margin: 0 0 0.85rem; color: var(--ink-muted); font-size: 0.96875rem;">If you reference the add-on or its contact measurements in a breakdown or technical note:</p>
+        <div class="code-box">
+          <div class="code-head">
+            <span>BibTeX</span>
+            <button class="copy-btn" type="button">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              <span class="copy-label">Copy</span>
+            </button>
+          </div>
+<pre><code>@misc{syarif2026hewn,
+  title  = {Hewn: Parallax Relief with Real Outlines},
+  author = {Syarif, Alan},
+  year   = {2026},
+  note   = {Blender add-on, version 0.4.6},
+  url    = {https://github.com/alanmsyarif/blender-hewn}
+}</code></pre>
+        </div>
+      </div>
+    </div>
+  </div>
 </section>
 
 </main>
 
-<footer>
-  <div class="wrap">
-    <p>Hewn is a Blender add-on by Alan Syarif (Amsy3D). The technique is older: silhouette parallax occlusion mapping goes back to curved relief mapping (Oliveira and Policarpo, 2005), and CryEngine 3 ships it as Silhouette POM. The add-on needs Blender 5.0 or later and is developed on Blender 5.3, on Windows; macOS and Linux have not been tested yet. Licence: GPL.</p>
-    <p>Teaser scene: Ganges River Pebbles, Aerial Beach 01, Dense Sand, Namaqualand Boulder 06 and Spiaggia di Mondello from <a href="https://polyhaven.com">Poly Haven</a> (CC0). Other image credits are in the paper. Set in Libertinus, SIL Open Font License.</p>
+<footer class="site-footer dark-surface">
+  <div class="container footer-grid">
+    <div>
+      <p class="footer-heading">Hewn</p>
+      <p>Built by Alan Syarif (Amsy3D), free under GPL-3.0. Silhouette parallax occlusion mapping builds on curved relief mapping (Oliveira and Policarpo, 2005) and CryEngine 3's Silhouette POM.</p>
+      <p>Scanned textures, models, and HDRIs shown across this site are CC0 from <a href="https://polyhaven.com">Poly Haven</a> (Ganges River Pebbles, Aerial Beach 01, Dense Sand, Namaqualand Boulder 06, Spiaggia di Mondello, Rustic Stone Wall 02, Cobblestone Floor 04 &amp; 08, Wine Barrel 01, Rocks Ground 05 &amp; 06).</p>
+    </div>
+    <div>
+      <p class="footer-heading">Documentation</p>
+      <ul>
+        <li><a href="index.html">Overview</a></li>
+        <li><a href="guide.html">User Guide</a></li>
+        <li><a href="reference.html">Technical Reference</a></li>
+        <li><a href="paper.html">Companion Paper</a></li>
+      </ul>
+    </div>
+    <div>
+      <p class="footer-heading">Project</p>
+      <ul>
+        <li><a href="https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.6">Download v0.4.6</a></li>
+        <li><a href="https://github.com/alanmsyarif/blender-hewn">GitHub Repository</a></li>
+        <li><a href="https://github.com/alanmsyarif/blender-hewn/issues">Report an Issue</a></li>
+        <li><a href="https://github.com/alanmsyarif/blender-hewn/blob/main/LICENSE">GPL-3.0 Licence</a></li>
+      </ul>
+    </div>
   </div>
 </footer>
 
-<script>
-  const compare = document.getElementById('compare');
-  const slider = document.getElementById('slider');
-  const setPos = value => { slider.value = value; compare.style.setProperty('--pos', value + '%'); };
-  // One damped sweep of the divider on load, stopped by any input
-  let t0, sweep = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : requestAnimationFrame(function step(now) {
-    t0 ??= now;
-    const t = Math.min((now - t0) / 3500, 1);
-    setPos(61 + 34 * Math.sin(2 * Math.PI * t) * (1 - t));
-    sweep = t < 1 ? requestAnimationFrame(step) : 0;
-  });
-  const stop = () => cancelAnimationFrame(sweep);
-  slider.addEventListener('pointerdown', stop);
-  slider.addEventListener('keydown', stop);
-  slider.addEventListener('input', e => compare.style.setProperty('--pos', e.target.value + '%'));
-  const alts = {
-    plain: 'The same scene with ordinary parallax and an alpha mask. The patch is a flat cut-out: its edge slices through pebbles, there is no sand between them and its shadow is one flat shape.',
-    displacement: 'The same scene with the height map as real geometry on a dense mesh. It looks the same as Hewn, pebble for pebble.'
-  };
-  document.querySelectorAll('input[name=left]').forEach(radio => radio.addEventListener('change', e => {
-    const before = document.getElementById('before');
-    before.src = 'img/page_hero_' + e.target.value + '.jpg';
-    before.alt = alts[e.target.value];
-    document.getElementById('left-name').textContent = e.target.parentNode.textContent.trim();
-  }));
-</script>
+<script src="assets/site.js"></script>
 </body>
 </html>
