@@ -3,7 +3,7 @@ bl_info = {
     'description': 'Parallax relief with real outlines: a parallax occlusion material whose relief breaks the '
                    'silhouette, from a PBR texture set',
     'author': 'Amsy3D',
-    'version': (0, 4, 4),
+    'version': (0, 4, 5),
     'blender': (5, 0, 0),
     'location': 'Shader Editor > Sidebar > Hewn',
     'category': 'Material',
@@ -27,7 +27,10 @@ def _active_floor():
     obj = getattr(bpy.context, 'object', None)
     if obj is None or module_contact.pom_material(obj) is None:
         return None
-    if not module_contact.contacts(obj) and module_contact.host_floors(obj):
+    # Its contacts all outrank it (a Hewn wall or rock that only maps the floor it stands in): a prop, not a floor
+    if module_contact.host_floors(obj) and all(
+            module_contact.pom_material(c) is not None and module_contact.outranks(c.dimensions, obj.dimensions, c.name, obj.name)
+            for c in module_contact.contacts(obj)):
         return None
     return obj
 
@@ -169,11 +172,21 @@ class SPOMProperties(PropertyGroup):
         set=lambda self, v: _set_blend_prop(self, 'spom_blend', bool(v)),
         update=_on_blend_bool_change
     )
+    contact_blend_smooth: BoolProperty(
+        name='Smooth',
+        description='Fade the objects into the floor\'s own material towards the seam (colour, roughness and '
+                    'lighting run on across it), for any floor: no hard line where two meshes meet. '
+                    'Off: loose sediment and grains banked against the objects',
+        default=False,
+        get=lambda self: bool(_get_blend_prop(self, 'spom_blend_smooth', False)),
+        set=lambda self, v: _set_blend_prop(self, 'spom_blend_smooth', bool(v)),
+        update=_on_blend_param_change
+    )
     contact_blend_height: FloatProperty(
         name='Blend Height',
         description='Height above the floor relief reached by banked sediment and loose grains '
                     '(auto-scaled from floor Depth; raise for deep drift/pebbles)',
-        default=0.012, min=0.0, soft_max=0.06, max=0.25, precision=4, unit='LENGTH',
+        default=0.012, min=0.0, soft_max=0.3, max=1.0, precision=4, unit='LENGTH',
         get=_get_blend_height,
         set=lambda self, v: _set_blend_prop(self, 'spom_blend_height', float(v)),
         update=_on_blend_param_change
@@ -494,13 +507,15 @@ class SPOM_PT_Panel(Panel):
         else:
             col = layout.column()
             col.enabled = floor is not None
-            col.prop(props, 'contact_blend_bool', text='Loose floor (blend)')
+            col.prop(props, 'contact_blend_bool', text='Blend into floor')
             if floor is not None and props.contact_blend_bool:
                 if not module_contact.contacts(floor):
                     col.label(text='No contacts yet (click Contact)', icon='INFO')
+                col.prop(props, 'contact_blend_smooth')
                 col.prop(props, 'contact_blend_height')
-                col.prop(props, 'contact_blend_coverage')
-                col.prop(props, 'contact_blend_slope')
+                if not props.contact_blend_smooth:
+                    col.prop(props, 'contact_blend_coverage')
+                    col.prop(props, 'contact_blend_slope')
         row = layout.row()
         row.operator('spom.contact')
         row.operator('spom.contact_remove')
@@ -630,28 +645,25 @@ def _candidates(k, floor, boxes):
         return []
     hit = np.all((lo <= hi[k] + depth) & (hi >= lo[k] - depth), 1)
     hit[k] = False
-    # Two Hewn objects touching: only the larger / floor-like one takes the other as a contact. Compare rotation-
-    # invariant intrinsic dimensions so a rotated 3D prop (e.g. Suzanne) cannot outrank a flat floor sheet via AABB
-    # bloat; a wide flat sheet beats a bulky 3D prop unless the prop's principal area is > 4x larger, else compare
-    # principal 2D footprint area ext[0]*ext[1], then sorted extents, tie-broken by name.
+    # Two Hewn objects touching: each takes the other as a contact (module_contact: guard), so the floor
+    # shows where a wall's or rock's relief is carved behind its mesh. Not two sheets lying in one plane (a patch on
+    # a floor: same thinnest world axis): there only the larger / floor-like one (outranks) takes the other. Nor,
+    # silently, a prop whose material already carries the contact of another object (one object map per material).
     ext = np.sort(dims, axis=1)[:, ::-1]
-    area = ext[:, 0] * ext[:, 1]
-    wide_sheet = (ext[:, 0] > 1e-6) & (ext[:, 2] < 0.05 * ext[:, 0]) & (ext[:, 1] >= 0.35 * ext[:, 0])
-    bulky_prop = (ext[:, 0] > 1e-6) & (ext[:, 2] >= 0.25 * ext[:, 0])
-    def _larger(i, j):
-        if wide_sheet[i] and bulky_prop[j] and area[j] < 4.0 * area[i]:
-            return True
-        if wide_sheet[j] and bulky_prop[i] and area[i] < 4.0 * area[j]:
+    sheet = (ext[:, 0] > 1e-6) & (ext[:, 2] < 0.05 * ext[:, 0])
+    thin = np.argmin(hi - lo, axis=1)
+    try:
+        module_contact._shared(floor, module_contact.pom_material(floor))
+        own_map = True
+    except ValueError:
+        own_map = False
+
+    def _reverse_only(i):  # i is Hewn and outranks the floor: contact i only if a mutual pair
+        if module_contact.pom_material(objects[i]) is None or not module_contact.outranks(dims[i], dims[k], objects[i].name, floor.name):
             return False
-        if abs(area[i] - area[j]) > 1e-5 * max(area[i], area[j], 1.0):
-            return area[i] > area[j]
-        for a, b in zip(ext[i], ext[j]):
-            if abs(a - b) > 1e-5:
-                return a > b
-        return objects[i].name > objects[j].name
+        return not own_map or (sheet[i] and sheet[k] and thin[i] == thin[k])
     auto = [objects[i] for i in np.nonzero(hit)[0] if objects[i].type == 'MESH'
-            and not objects[i].get('spom_no_contact')
-            and not (_larger(i, k) and module_contact.pom_material(objects[i]) is not None)]
+            and not objects[i].get('spom_no_contact') and not _reverse_only(i)]
     # Keep explicitly added manual contacts that still render and are not opted out
     rendering_set = set(objects)
     manual = [o for o in module_contact._alive_key(floor, 'spom_manual_contacts')
