@@ -141,7 +141,7 @@
 <header>
   <div class="runhead">
     <span><a href="index.html">Hewn project page</a></span>
-    <span>Preview 0.4.5, free: <a href="https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.5">download from GitHub</a></span>
+    <span>Preview 0.4.6, free: <a href="https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.6">download from GitHub</a></span>
   </div>
   <h1>Hewn: Parallax Relief with Real Outlines</h1>
   <p class="authors"><b>Alan Syarif</b> (Amsy3D), independent</p>
@@ -172,7 +172,7 @@
 </div>
 <div class="meta">
   <p><b>Additional key words:</b> parallax occlusion mapping, relief mapping, silhouettes, contact, Blender, EEVEE, Cycles.</p>
-  <p><b>Availability:</b> version 0.4.5, free, GPL: <a href="https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.5">GitHub release</a>. Step by step with screenshots: <a href="https://github.com/alanmsyarif/blender-hewn/blob/main/docs/user-guide.md">user guide</a>. How it works and how it is measured: <a href="https://github.com/alanmsyarif/blender-hewn/blob/main/docs/development.md">development notes</a>.</p>
+  <p><b>Availability:</b> version 0.4.6, free, GPL: <a href="https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.6">GitHub release</a>. Step by step with screenshots: <a href="https://github.com/alanmsyarif/blender-hewn/blob/main/docs/user-guide.md">user guide</a>. How it works and how it is measured: <a href="https://github.com/alanmsyarif/blender-hewn/blob/main/docs/development.md">development notes</a>.</p>
 </div>
 
 <section id="intro">
@@ -426,7 +426,7 @@
     <li>Contact in Cycles: with nothing below the floor, the part of an object sunk in the floor is lit from below, because rays leaving it downward reach the sky. A ground or a dark world below the floor hides it. EEVEE is not affected.</li>
     <li>Contact works for one floor per material: two floors sharing a material need their own copies. Objects far apart on one floor share one contact map, so their outlines get coarser. Where a Hewn rock meets a Hewn floor, the outline is less exact at very grazing views.</li>
     <li>Only bulging surfaces break the outline. Where the surface is hollow or saddle-shaped, it behaves like ordinary parallax.</li>
-    <li>Sharp edges between flat faces, such as the edges of a cube, stay straight.</li>
+    <li>Sharp edges between flat faces of one Hewn material (&gt; 30°, up to 4 sharp neighbours per face, no modifiers) break and interlock against neighbour relief since 0.4.5 (with interior edge stretching and Cycles fixes in 0.4.6); other sharp boundaries stay straight.</li>
     <li>The relief is cut at the border of the whole texture square, not at the borders of UV islands inside it.</li>
     <li>Back faces are not drawn. A single-sided plane is invisible from behind.</li>
     <li>Mesh edits are picked up when you leave Edit Mode. Deformation by modifiers or armatures is not: the relief keeps to the base mesh.</li>
@@ -459,7 +459,7 @@
 
 <footer class="colophon">
   <p>Hewn is a Blender add-on by Alan Syarif (Amsy3D). The technique is older: silhouette parallax occlusion mapping goes back to curved relief mapping (Oliveira and Policarpo, 2005), and CryEngine 3 ships it as Silhouette POM. The add-on needs Blender 5.0 or later and is developed on Blender 5.3, on Windows. macOS and Linux have not been tested yet. Licence: GPL.</p>
-  <p>Download: <a href="https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.5">version 0.4.5 on GitHub</a>. Step by step with screenshots: <a href="https://github.com/alanmsyarif/blender-hewn/blob/main/docs/user-guide.md">user guide</a>. How it works, how it is measured and what is still open: <a href="https://github.com/alanmsyarif/blender-hewn/blob/main/docs/development.md">development notes</a>.</p>
+  <p>Download: <a href="https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.6">version 0.4.6 on GitHub</a>. Step by step with screenshots: <a href="https://github.com/alanmsyarif/blender-hewn/blob/main/docs/user-guide.md">user guide</a>. How it works, how it is measured and what is still open: <a href="https://github.com/alanmsyarif/blender-hewn/blob/main/docs/development.md">development notes</a>.</p>
 </footer>
 
 </div>

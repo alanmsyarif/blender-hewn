@@ -50,7 +50,7 @@ whose outline is never seen.
 
 ## 1. Install
 
-1. Download `Hewn-v0.4.5.zip` from the
+1. Download `Hewn-v0.4.6.zip` from the
    [Releases page](https://github.com/alanmsyarif/blender-hewn/releases) (do not unzip it).
 2. **Edit > Preferences > Add-ons**, the drop-down arrow at the top right of the list, **Install from Disk...**, pick the zip.
 3. Tick **Hewn** in the list. Nothing else to install: no Python packages, no model download.
@@ -271,14 +271,15 @@ and the object's own sunk surface shows. Light reaches the sunk part between the
 - AO and the wall map's wall / no-wall decision are baked for the panel Depth. The node's Depth input rescales the
   relief and the wall fold, not the AO: re-run Generate after a large Depth change.
 - A Mapping node's scale is used, its rotation is not.
-- Sharp edges (a cube, a wall's corner; 0.4.5): where two faces of one Hewn material meet at more than 30°, each is
-  also cut by the other's relief, as real displacement carved inward would be: the outline breaks there, and between
-  two faces seen together the joints of one notch the other. Stone tops of two faces still meet in a ridge along
-  the edge (they do with real displacement too; bevel the mesh itself for round corners). Costs render time on
-  these meshes only: about +20 % in EEVEE, +85 % in Cycles on a cube. Not through modifiers (apply them), not across
-  two materials, 4 neighbours per face. Re-run Generate after adding the first sharp edge to a mesh or removing a
-  modifier. With a shallow Depth the break is small: 3 cm on a 2 m cube moves the outline by a few pixels, also
-  with real displacement.
+- Sharp edges (a cube, a wall's corner; 0.4.5, interior edge stretching and Cycles fixes in 0.4.6): where two faces of
+  one Hewn material meet at more than 30°, each is also cut by the other's relief, as real displacement carved inward
+  would be: the outline breaks there, and between two faces seen together rays continue into the neighbour's relief
+  without stretching along the edge. Stone tops of two faces still meet in a ridge along the edge (they do with real
+  displacement too; bevel the mesh itself for round corners). Costs render time on these meshes only: about +20 % in
+  EEVEE, +85 % in Cycles on a cube (Cycles sharp-edge march is capped at 32 steps). Not through modifiers (apply them),
+  not across two materials, 4 neighbours per face. Re-run Generate after adding the first sharp edge to a mesh,
+  removing a modifier, or upgrading a file from 0.4.5. With a shallow Depth the break is small: 3 cm on a 2 m cube
+  moves the outline by a few pixels, also with real displacement.
 - Only the UV square is clipped, not UV island borders inside it.
 - Wall Fix is not clean on every set: on scanned sets with deep relief it also changes rounded stone tops, and sides can
   come out paler than the tops.

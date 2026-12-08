@@ -17,8 +17,9 @@ MAX_STEPS = 128
 # Cycles unrolls the march: Steps above this overflow its SVM stack ('out of SVM stack space' at 128 on 5.3; on 5.0
 # already at 64, material black; 32 works). 5.1 / 5.2 untested: treated like 5.0. Fixed in the graph at Generate.
 CYCLES_MAX_STEPS = 64 if bpy.app.version >= (5, 3, 0) else 32
-# Same for the object march (object map on): 48 fits, 64 overflows (Blender 5.3, any Shadow Steps / Relief Shadows)
+# Same for the object march (object map on) and sharp-edge march (4 neighbours): 32 fits, 48/64 overflow on 5.3
 CYCLES_MAX_OBJECT_STEPS = 32
+CYCLES_MAX_EDGE_STEPS = 32
 # Lowest cosine used for the ray slope: bounds parallax travel at grazing angles
 MIN_COS = 0.05
 # Wall Fix fades in between these wall slopes (tangent of the wall angle)
@@ -65,18 +66,20 @@ def _mesh_arrays(mesh):
 # Sharp edges. The relief is carved inward, so next to a convex sharp edge (a cube's) the solid also ends where the
 # face across the edge is carved: seen past that edge, the outline is the neighbour's relief, which the march of a
 # face never reads (it drew up to the mesh's straight edge). Per material an image holds, per neighbour face, its
-# plane and its UV mapping in object space (3 texels: (-n, n.P0), (du/dP, u0), (dv/dP, v0)); the corner attribute
-# 'pom_edge' holds up to 4 rows of it per face. The group tests the hit against the neighbours that face away
-# (build_group). Neighbours facing the viewer are left alone: there the ray would have to go on to the next surface
-# (the edge between two faces seen together stays straight)
+# plane, UV mapping in object space, and coplanar UV bounds (4 texels: (-n, n.P0), (du/dP, u0), (dv/dP, v0),
+# (u_min, v_min, u_max, v_max)); the corner attribute 'pom_edge' holds up to 4 rows of it per face. The group extends
+# the march past this face's depth while still inside a neighbour's relief slab (bounded by the neighbour's UV extent
+# and MIN_COS), discards rays that never enter the solid and remain outside a neighbour, and shades hits on a
+# neighbour's relief with its texture and frame (build_group).
 EDGE_ANGLE = 30.0  # degrees between the two faces from which an edge is sharp
-EDGE_COLS, EDGE_ROWS = 256, 64  # neighbour faces per image row, rows (fixed: the group addresses texels)
+EDGE_COLS, EDGE_ROWS, EDGE_TEXELS = 256, 64, 4  # neighbour faces per image row, rows, texels per neighbour
+EDGE_CYCLES_NORMAL_PUSH = 0.25  # minimum dot(shading_normal, geometric_normal) in Cycles on sharp-edge meshes
 
 
 def bake_edges(material):
     """Neighbour faces across convex sharp edges, for all meshes using 'material': writes 'pom_edge' on their
     corners and returns the image '<material>_pom_edges', or None if there is none (image and attribute removed)."""
-    rows = [np.array([[0, 0, 0, 1e6], [0, 0, 0, 0], [0, 0, 0, 0]], np.float32)]  # row 0: no neighbour
+    rows = [np.array([[0, 0, 0, 1e6], [0, 0, 0, 0], [0, 0, 0, 0], [-1e6, -1e6, 1e6, 1e6]], np.float32)]  # row 0: none
     meshes = {}
     for obj in bpy.data.objects:
         # ponytail: not through modifiers (they blend corner values and move the faces): bake on the evaluated
@@ -104,8 +107,16 @@ def bake_edges(material):
             first = np.flatnonzero(np.r_[True, edge_sorted[1:] != edge_sorted[:-1]])
             two = first[np.diff(np.r_[first, n_loop]) == 2]  # edges between exactly two faces
             a, b = loop_poly[order[two]], loop_poly[order[two + 1]]
-            sharp = (np.sum(normal[a] * normal[b], 1) < np.cos(np.radians(EDGE_ANGLE))) & ours[a] & ours[b]
+            cos_ab = np.sum(normal[a] * normal[b], 1)
+            sharp = (cos_ab < np.cos(np.radians(EDGE_ANGLE))) & ours[a] & ours[b]
             sharp &= np.sum((center[b] - center[a]) * normal[a], 1) < 0  # convex
+            # Coplanar adjacency: merges subdivided faces on one side without spanning gaps between separate islands
+            flat = (cos_ab > 0.999) & ours[a] & ours[b]
+            copl_adj = {}
+            for fa, fb in zip(a[flat].tolist(), b[flat].tolist()):
+                copl_adj.setdefault(fa, []).append(fb)
+                copl_adj.setdefault(fb, []).append(fa)
+            comp_verts = {}
             a, b = np.r_[a[sharp], b[sharp]], np.r_[b[sharp], a[sharp]]  # face, its neighbour
             row_of = {}
             count = np.zeros(n_poly, np.int32)
@@ -120,9 +131,25 @@ def bake_edges(material):
                     if abs(np.linalg.det(frame)) < 1e-12:
                         continue
                     grad = np.linalg.solve(frame, np.stack([UV[1] - UV[0], UV[2] - UV[0], np.zeros(2)])).T  # 2 x 3
+                    u0, v0 = UV[0, 0] - grad[0] @ P[0], UV[0, 1] - grad[1] @ P[0]
+                    verts = comp_verts.get(other)
+                    if verts is None:
+                        seen, stack = {other}, [other]
+                        while stack:
+                            cur = stack.pop()
+                            for nb in copl_adj.get(cur, ()):
+                                if nb not in seen and abs((center[nb] - P[0]) @ n) < 1e-4:
+                                    seen.add(nb)
+                                    stack.append(nb)
+                        verts = np.unique(np.concatenate([loop_vert[start[f]:start[f] + total[f]] for f in seen]))
+                        for f in seen:
+                            comp_verts[f] = verts
+                    pts = co[verts]
+                    us, vs = pts @ grad[0] + u0, pts @ grad[1] + v0
+                    pu, pv = max((us.max() - us.min()) * 1e-3, 1e-4), max((vs.max() - vs.min()) * 1e-3, 1e-4)
                     row_of[other] = (len(rows) + len(row_of), np.array([
-                        [*(-n), n @ P[0]], [*grad[0], UV[0, 0] - grad[0] @ P[0]], [*grad[1], UV[0, 1] - grad[1] @ P[0]]],
-                        np.float32))
+                        [*(-n), n @ P[0]], [*grad[0], u0], [*grad[1], v0],
+                        [us.min() - pu, vs.min() - pv, us.max() + pu, vs.max() + pv]], np.float32))
                 values[start[face]:start[face] + total[face], count[face]] = row_of[other][0]
                 count[face] += 1
             rows += [data for _, data in sorted(row_of.values(), key=lambda item: item[0])]
@@ -141,11 +168,15 @@ def bake_edges(material):
         if image is not None and image.users == 0:
             bpy.data.images.remove(image)
         return None if image is None or image.users == 0 else image
+    width = EDGE_COLS * EDGE_TEXELS
     if image is None:
-        image = bpy.data.images.new(name, EDGE_COLS * 3, EDGE_ROWS, alpha=True, float_buffer=True, is_data=True)
+        image = bpy.data.images.new(name, width, EDGE_ROWS, alpha=True, float_buffer=True, is_data=True)
         image.alpha_mode = 'CHANNEL_PACKED'
-    pixels = np.zeros((EDGE_ROWS * EDGE_COLS, 3, 4), np.float32)
+    elif image.size[0] != width or image.size[1] != EDGE_ROWS:
+        image.scale(width, EDGE_ROWS)
+    pixels = np.zeros((EDGE_ROWS * EDGE_COLS, EDGE_TEXELS, 4), np.float32)
     pixels[:, 0, 3] = 1e6
+    pixels[:, 3] = (-1e6, -1e6, 1e6, 1e6)
     pixels[:len(rows)] = np.stack(rows)
     image.pixels.foreach_set(pixels.ravel())
     image.pack()
@@ -425,9 +456,15 @@ def _linear(t, ray, steps, count, jitter, init, per_pixel=False):
     jittered march UV (a mip of about one step length: blurred relief at grazing views), Closest reads the full
     resolution, and is cheaper (cobble plane 82 deg: edge 0.28 -> 0.18 px, 5.75 -> 4.87 ms)"""
     state, zone = t.repeat(count, **init)
-    s = t.math('ADD', t.math('DIVIDE', t.math('ADD', state['Iteration'], 1.0), steps), jitter)
+    # min(jitter, Found) = jitter (<= 0; Found in {0, 1}), tied to the loop state so Cycles compiles the unrolled
+    # steps sequentially instead of holding every step's march UVs & edge reads on the SVM stack at once
+    tied = jitter if per_pixel else t.math('MINIMUM', jitter, state['Found'])
+    s = t.math('ADD', t.math('DIVIDE', t.math('ADD', state['Iteration'], 1.0), steps), tied)
     if per_pixel:
         s = t.math('MINIMUM', s, 1.0)
+    if ray.get('Warp') is not None:  # extended sharp-edge march: denser steps near [0, t_base], linear when Warp = 0
+        w = ray['Warp']
+        s = t.math('MULTIPLY', s, t.math('MULTIPLY_ADD', w, s, t.math('SUBTRACT', 1.0, w)))
     f = _ray_f(t, ray, s, 'SPOM Per Pixel March' if per_pixel else 'SPOM March', 'Closest' if per_pixel else 'Linear')
     found = t.math('MAXIMUM', state['Found'], t.math('GREATER_THAN', f, 0.0))
     t.set(zone.inputs['Found'], found)
@@ -602,8 +639,81 @@ def build_group(name, color_img, images, shadow, relief_shadows=False):
     t_bottom = t.math('DIVIDE', t.math('MULTIPLY', depth, 2.0), t.math('ADD', c, t.math('SQRT', disc)))
     # Select with products, not a lerp : t_exit can be huge when q ~ 0 (inf - inf = NaN)
     t_exit = t.math('MINIMUM', t.math('DIVIDE', t.math('MULTIPLY', c, 2.0), q), 1e4)
-    t_max = t.math('MULTIPLY_ADD', t_bottom, reaches_bottom,
-                   t.math('MULTIPLY', t_exit, t.math('SUBTRACT', 1.0, reaches_bottom)))
+    t_base = t.math('MULTIPLY_ADD', t_bottom, reaches_bottom,
+                    t.math('MULTIPLY', t_exit, t.math('SUBTRACT', 1.0, reaches_bottom)))
+    t_max = t_base
+    mesh_uv = t.node('ShaderNodeTexCoord').outputs['UV']
+
+    # Sharp edges (bake_edges): read neighbour planes & UV maps before computing march travel so rays entering inside
+    # a neighbour's relief slab can march on until they leave that slab (bounded by the neighbour's UV extent, away-
+    # facing exits and Depth / MIN_COS) instead of stopping at this face's depth and stretching a 1D band along the edge
+    raw_edges = []
+    if images.get('edges') is not None:
+        to_object = dict(convert_from='WORLD', convert_to='OBJECT')
+        p_obj = t.named('ShaderNodeVectorTransform', {'Vector': geo['Position']}, vector_type='POINT', **to_object).outputs[0]
+        dir_obj = t.named('ShaderNodeVectorTransform', {'Vector': t.scale(view, -1.0)},
+                          vector_type='VECTOR', **to_object).outputs[0]
+        rows = t.node('ShaderNodeAttribute', attribute_name='pom_edge').outputs
+        t_cap = t.math('DIVIDE', depth, MIN_COS)
+        t_curve_cap = t.lerp(1e4, t_exit, t.math('GREATER_THAN', q, 1e-6))
+        t_need = t_base
+        t_out_min = t_curve_cap
+        for row in list(t.node('ShaderNodeSeparateXYZ', rows['Color']).outputs) + [rows['Alpha']]:
+            whole = t.math('ROUND', row)
+            valid = t.math('MULTIPLY', t.math('GREATER_THAN', whole, 0.5),  # (a blend of rows: none)
+                           t.math('LESS_THAN', t.math('ABSOLUTE', t.math('SUBTRACT', row, whole)), 0.01))
+            y = t.math('FLOOR', t.math('DIVIDE', t.math('ADD', whole, 0.5), EDGE_COLS))
+            x = t.math('MULTIPLY_ADD', y, -EDGE_COLS, whole)
+            plane, to_u, to_v, bnd = (t.named('ShaderNodeTexImage', {'Vector': t.node(
+                'ShaderNodeCombineXYZ', t.math('DIVIDE', t.math('MULTIPLY_ADD', x, float(EDGE_TEXELS), k + 0.5),
+                                               float(EDGE_COLS * EDGE_TEXELS)),
+                t.math('DIVIDE', t.math('ADD', y, 0.5), float(EDGE_ROWS)), 0.0).outputs[0]}, image=images['edges'],
+                interpolation='Closest', extension='EXTEND').outputs for k in range(EDGE_TEXELS))
+            per_depth = t.math('DIVIDE', t.vmath('LENGTH', t.named(  # object units along its normal -> Depth units
+                'ShaderNodeVectorTransform', {'Vector': plane['Color']}, vector_type='VECTOR',
+                convert_from='OBJECT', convert_to='WORLD').outputs[0]), depth)
+            under = t.math('MULTIPLY', t.math('ADD', t.vmath('DOT_PRODUCT', p_obj, plane['Color']), plane['Alpha']), per_depth)
+            c_edge = t.math('MULTIPLY', t.vmath('DOT_PRODUCT', dir_obj, plane['Color']), per_depth)
+            u_at = t.math('ADD', t.vmath('DOT_PRODUCT', p_obj, to_u['Color']), to_u['Alpha'])
+            v_at = t.math('ADD', t.vmath('DOT_PRODUCT', p_obj, to_v['Color']), to_v['Alpha'])
+            du = t.vmath('DOT_PRODUCT', dir_obj, to_u['Color'])
+            dv = t.vmath('DOT_PRODUCT', dir_obj, to_v['Color'])
+            there = t.node('ShaderNodeCombineXYZ', u_at, v_at, 0.0).outputs[0]
+            vel_dir = t.node('ShaderNodeCombineXYZ', du, dv, 0.0).outputs[0]
+            # Distance along the ray until (u, v) exits the neighbour's coplanar UV box (prevents phantom hits past thin walls)
+            b_rgb = t.node('ShaderNodeSeparateXYZ', bnd['Color']).outputs
+            u_dist = t.math('MAXIMUM', t.lerp(t.math('SUBTRACT', u_at, b_rgb[0]), t.math('SUBTRACT', b_rgb[2], u_at),
+                                              t.math('GREATER_THAN', du, 0.0)), 0.0)
+            v_dist = t.math('MAXIMUM', t.lerp(t.math('SUBTRACT', v_at, b_rgb[1]), t.math('SUBTRACT', bnd['Alpha'], v_at),
+                                              t.math('GREATER_THAN', dv, 0.0)), 0.0)
+            t_box = t.math('MINIMUM', t.math('DIVIDE', u_dist, t.math('MAXIMUM', t.math('ABSOLUTE', du), 1e-6)),
+                           t.math('DIVIDE', v_dist, t.math('MAXIMUM', t.math('ABSOLUTE', dv), 1e-6)))
+            # Its frame in world space (unit dP/du, dP/dv and normal), to shade what its relief shows
+            to_world_kw = dict(convert_from='OBJECT', convert_to='WORLD')
+            n_there = t.scale(plane['Color'], -1.0)
+            along_u, along_v = t.vmath('CROSS_PRODUCT', to_v['Color'], n_there), t.vmath('CROSS_PRODUCT', n_there, to_u['Color'])
+            frame = [t.vmath('NORMALIZE', t.named('ShaderNodeVectorTransform', {'Vector': vector}, vector_type=kind,
+                                                **to_world_kw).outputs[0])
+                     for vector, kind in ((t.scale(along_u, t.vmath('DOT_PRODUCT', along_u, to_u['Color'])), 'VECTOR'),
+                                          (t.scale(along_v, t.vmath('DOT_PRODUCT', along_v, to_v['Color'])), 'VECTOR'),
+                                          (n_there, 'NORMAL'))]
+            is_away = t.math('LESS_THAN', c_edge, 0.0)
+            in_front = t.math('MULTIPLY', t.math('SUBTRACT', 1.0, is_away), t.math('LESS_THAN', under, 1.0))
+            in_away = t.math('MULTIPLY', is_away, t.math('LESS_THAN', t.math('MULTIPLY_ADD', c_edge, t_base, under), 1.0))
+            t_front = t.math('MINIMUM', t.math('DIVIDE', t.math('MAXIMUM', t.math('SUBTRACT', 1.002, under), 0.0),
+                                               t.math('MAXIMUM', c_edge, 1e-6)), t_cap)
+            t_away_exit = t.math('DIVIDE', t.math('MAXIMUM', under, 0.0),
+                                 t.math('MAXIMUM', t.math('MULTIPLY', c_edge, -1.0), 1e-6))
+            t_away = t.math('MINIMUM', t_away_exit, t_cap)
+            t_e = t.math('MULTIPLY', valid, t.math('MINIMUM', t_box, t.math(
+                'MULTIPLY_ADD', t_front, in_front, t.math('MULTIPLY', t_away, in_away))))
+            t_need = t.math('MAXIMUM', t_need, t_e)
+            t_out_min = t.math('MINIMUM', t_out_min, t.lerp(1e4, t_away_exit, t.math('MULTIPLY', valid, is_away)))
+            raw_edges.append(dict(valid=valid, under=under, c_edge=c_edge, there=there, vel_dir=vel_dir,
+                                  frame=frame, is_away=is_away,
+                                  active=t.math('MULTIPLY', valid, t.math('MAXIMUM', in_front, in_away))))
+        t_max = t.lerp(t_base, t.math('MAXIMUM', t_base, t.math('MINIMUM', t_need, t_out_min)), reaches_bottom)
+
     # In ray fraction s = t / t_max, depth fraction r(s) = s (A + NB s)
     A = t.math('DIVIDE', t.math('MULTIPLY', c, t_max), depth)
     NB = t.math('DIVIDE', t.math('MULTIPLY', t.math('MULTIPLY', t_max, t_max), q),
@@ -612,58 +722,24 @@ def build_group(name, color_img, images, shadow, relief_shadows=False):
     vel_tex = t.vmath('MULTIPLY', vel_mesh, i['UV Scale'])
 
     # Object map in mesh UV, box (origin, size) set by set_objects: uv -> (uv - origin) / size
-    mesh_uv = t.node('ShaderNodeTexCoord').outputs['UV']
     obj_map = t.node('ShaderNodeVectorMath', mesh_uv, operation='MULTIPLY_ADD')
     obj_map.name = OBJECTS + ' Map'
     obj_scale = t.node('ShaderNodeVectorMath', vel_mesh, operation='MULTIPLY')
     obj_scale.name = OBJECTS + ' Scale'
-    # Sharp edges (bake_edges): per neighbour face of this one, along the ray, its texture coordinate (UV + Vel s) and
-    # the ray's depth under it in Depth units minus 1 (Under + Rate s), as 'UV', 'Vel' and _below are for this face.
-    # The march stops under all of them (_ray_f): the solid is what lies under every face's relief
+    # Per neighbour face, along the ray over s = 0 .. 1: texture coordinate (UV + Vel s) and depth minus 1 (Under + Rate s)
     edges = []
-    if images.get('edges') is not None:
-        to_object = dict(convert_from='WORLD', convert_to='OBJECT')
-        p_obj = t.named('ShaderNodeVectorTransform', {'Vector': geo['Position']}, vector_type='POINT', **to_object).outputs[0]
-        run = t.named('ShaderNodeVectorTransform', {'Vector': t.scale(view, t.math('MULTIPLY', t_max, -1.0))},
-                      vector_type='VECTOR', **to_object).outputs[0]  # the ray over s = 0 .. 1
-        rows = t.node('ShaderNodeAttribute', attribute_name='pom_edge').outputs
-        for row in list(t.node('ShaderNodeSeparateXYZ', rows['Color']).outputs) + [rows['Alpha']]:
-            whole = t.math('ROUND', row)
-            valid = t.math('MULTIPLY', t.math('GREATER_THAN', whole, 0.5),  # (a blend of rows: none)
-                           t.math('LESS_THAN', t.math('ABSOLUTE', t.math('SUBTRACT', row, whole)), 0.01))
-            y = t.math('FLOOR', t.math('DIVIDE', t.math('ADD', whole, 0.5), EDGE_COLS))
-            x = t.math('MULTIPLY_ADD', y, -EDGE_COLS, whole)
-            plane, to_u, to_v = (t.named('ShaderNodeTexImage', {'Vector': t.node(
-                'ShaderNodeCombineXYZ', t.math('DIVIDE', t.math('MULTIPLY_ADD', x, 3.0, k + 0.5), EDGE_COLS * 3.0),
-                t.math('DIVIDE', t.math('ADD', y, 0.5), float(EDGE_ROWS)), 0.0).outputs[0]}, image=images['edges'],
-                interpolation='Closest', extension='EXTEND').outputs for k in range(3))
-            per_depth = t.math('DIVIDE', t.vmath('LENGTH', t.named(  # object units along its normal -> Depth units
-                'ShaderNodeVectorTransform', {'Vector': plane['Color']}, vector_type='VECTOR',
-                convert_from='OBJECT', convert_to='WORLD').outputs[0]), i['Depth'])
-            under = t.math('MULTIPLY', t.math('ADD', t.vmath('DOT_PRODUCT', p_obj, plane['Color']), plane['Alpha']), per_depth)
-            rate = t.math('MULTIPLY', t.vmath('DOT_PRODUCT', run, plane['Color']), per_depth)
-            there = t.node('ShaderNodeCombineXYZ',
-                           t.math('ADD', t.vmath('DOT_PRODUCT', p_obj, to_u['Color']), to_u['Alpha']),
-                           t.math('ADD', t.vmath('DOT_PRODUCT', p_obj, to_v['Color']), to_v['Alpha']), 0.0).outputs[0]
-            vel_there = t.node('ShaderNodeCombineXYZ', t.vmath('DOT_PRODUCT', run, to_u['Color']),
-                               t.vmath('DOT_PRODUCT', run, to_v['Color']), 0.0).outputs[0]
-            # Its frame in world space (unit dP/du, dP/dv and normal), to shade what its relief shows
-            to_world = dict(convert_from='OBJECT', convert_to='WORLD')
-            n_there = t.scale(plane['Color'], -1.0)
-            along_u, along_v = t.vmath('CROSS_PRODUCT', to_v['Color'], n_there), t.vmath('CROSS_PRODUCT', n_there, to_u['Color'])
-            frame = [t.vmath('NORMALIZE', t.named('ShaderNodeVectorTransform', {'Vector': vector}, vector_type=kind,
-                                                **to_world).outputs[0])
-                     for vector, kind in ((t.scale(along_u, t.vmath('DOT_PRODUCT', along_u, to_u['Color'])), 'VECTOR'),
-                                          (t.scale(along_v, t.vmath('DOT_PRODUCT', along_v, to_v['Color'])), 'VECTOR'),
-                                          (n_there, 'NORMAL'))]
-            edges.append(dict(
-                Frame=frame,
-                UV=t.vmath('MULTIPLY_ADD', t.vmath('SUBTRACT', there, mesh_uv), i['UV Scale'], i['Vector']),
-                Vel=t.vmath('MULTIPLY', vel_there, i['UV Scale']),
-                Under=t.math('SUBTRACT', t.lerp(10.0, under, valid), 1.0), Rate=t.math('MULTIPLY', rate, valid),
-                Away=t.math('MULTIPLY', valid, t.math('LESS_THAN', rate, 0.0))))
+    for re in raw_edges:
+        edges.append(dict(
+            Frame=re['frame'],
+            UV=t.vmath('MULTIPLY_ADD', t.vmath('SUBTRACT', re['there'], mesh_uv), i['UV Scale'], i['Vector']),
+            Vel=t.vmath('MULTIPLY', t.scale(re['vel_dir'], t_max), i['UV Scale']),
+            Under=t.math('SUBTRACT', t.lerp(10.0, re['under'], re['valid']), 1.0),
+            Rate=t.math('MULTIPLY', t.math('MULTIPLY', re['c_edge'], t_max), re['valid']),
+            Away=t.math('MULTIPLY', re['valid'], re['is_away']),
+            Active=re['active'], Valid=re['valid']))
+    warp = t.math('SUBTRACT', 1.0, t.math('DIVIDE', t_base, t_max, clamp=True)) if edges else None
     ray = dict(height=images['height'], UV=i['Vector'], Vel=vel_tex, A=A, NB=NB, ObjUV=obj_map.outputs['Vector'],
-               Edges=edges,
+               Edges=edges, Warp=warp,
                ObjVel=obj_scale.outputs['Vector'], ObjGate=obj_gate,
                ObjOff=t.math('MULTIPLY', t.math('SUBTRACT', obj_gate, 1.0), 1000.0))
     # Per pixel random start (changes every render sample) : turns step banding into noise
@@ -673,7 +749,7 @@ def build_group(name, color_img, images, shadow, relief_shadows=False):
     eevee = _is_eevee(t)
     cycles_max = lambda n: t.math('MULTIPLY_ADD', i['Steps'], eevee, t.math(  # noqa: E731
         'MULTIPLY', t.math('MINIMUM', i['Steps'], n), t.math('SUBTRACT', 1.0, eevee)))
-    steps = cycles_max(CYCLES_MAX_STEPS)
+    steps = cycles_max(CYCLES_MAX_EDGE_STEPS if edges else CYCLES_MAX_STEPS)
     jitter = t.math('DIVIDE', dither, t.math('MULTIPLY', steps, -1.0))
     obj_steps = cycles_max(CYCLES_MAX_OBJECT_STEPS)
     # Step Texels > 0, EEVEE: as many steps as the ray crosses texels of the height map / Step Texels (grazing rays
@@ -682,6 +758,10 @@ def build_group(name, color_img, images, shadow, relief_shadows=False):
     # wall (plane FLIP .0732 at 4, .0638 at 16 = Steps of the preset, ~+0.2 ms; nothing changes at 82 deg)
     per_pixel = t.math('MULTIPLY', eevee, t.math('GREATER_THAN', i['Step Texels'], 0.0))
     texels = t.vmath('LENGTH', t.vmath('MULTIPLY', vel_tex, (*images['height'].size, 0.0)))
+    for edge in edges:  # edge rays travel mostly along the neighbour's UV: scale EEVEE's adaptive step count to match
+        e_texels = t.math('MULTIPLY', t.vmath('LENGTH', t.vmath('MULTIPLY', edge['Vel'], (*images['height'].size, 0.0))),
+                          edge['Active'])
+        texels = t.math('MAXIMUM', texels, e_texels)
     n_px = t.math('MINIMUM', t.math('MAXIMUM', t.math('DIVIDE', texels, i['Step Texels']), i['Steps']), i['Max Steps'])
     # Object march counts: Cycles runs constant min(Steps, CYCLES_MAX_OBJECT_STEPS) in Zone 1 and skips Zone 2;
     # EEVEE (Step Texels > 0) skips Zone 1 and runs Zone 2 only on rays crossing the object box [0,1]^2, at >= 0.5
@@ -712,14 +792,19 @@ def build_group(name, color_img, images, shadow, relief_shadows=False):
     least = t.math('ADD', t.tex(images['height'], uv), _below(t, ray, s))
     frame_here = [t.vmath('NORMALIZE', tu), t.vmath('NORMALIZE', tv), t.vmath('NORMALIZE', normal)]
     frame_hit = frame_here
+    hit_depth = t.math('MULTIPLY', s, t.math('MULTIPLY_ADD', NB, s, A))
+    edge_fs = []
     for edge in ray['Edges']:
         uv_there = t.vmath('MULTIPLY_ADD', edge['Vel'], s, edge['UV'])
-        f_there = t.math('ADD', t.tex(images['height'], uv_there), t.math('MULTIPLY_ADD', edge['Rate'], s, edge['Under']))
+        d_there_m1 = t.math('MULTIPLY_ADD', edge['Rate'], s, edge['Under'])
+        f_there = t.math('ADD', t.tex(images['height'], uv_there), d_there_m1)
+        edge_fs.append((f_there, edge))
         theirs = t.math('LESS_THAN', f_there, least)
         least = t.math('MINIMUM', least, f_there)
         uv = _vlerp(t, uv, uv_there, theirs)
         frame_hit = [_vlerp(t, a, b, theirs) for a, b in zip(frame_hit, edge['Frame'])]
-    uv_mesh = t.vmath('MULTIPLY_ADD', vel_mesh, s, t.node('ShaderNodeTexCoord').outputs['UV'])
+        hit_depth = t.lerp(hit_depth, t.math('ADD', d_there_m1, 1.0, clamp=True), theirs)
+    uv_mesh = t.vmath('MULTIPLY_ADD', vel_mesh, s, mesh_uv)
     # Marched world hit point on the carved relief surface (Position - view * s * t_max) for SPOM-on-SPOM contact blend
     t_hit = t.math('MULTIPLY', s, t_max)
     hit_pos = t.vmath('MULTIPLY_ADD', view, t.math('MULTIPLY', t_hit, -1.0), geo['Position'])
@@ -732,12 +817,13 @@ def build_group(name, color_img, images, shadow, relief_shadows=False):
     inside = t.math('LESS_THAN', t.math('MAXIMUM', centered[0], centered[1]),
                     t.math('SUBTRACT', 0.5, i['Clip Margin']))
     alpha = t.math('MULTIPLY', t.math('MAXIMUM', found, reaches_bottom), t.lerp(inside, 1.0, i['Tile']))
-    # Sharp edges: a ray that never got under a neighbour's relief left the solid through it -> transparent, if that
-    # neighbour faces away (one that faces the viewer: the ray is under this face's deepest level, drawn as such)
-    for edge in ray['Edges']:
-        open_there = t.math('LESS_THAN', t.math('ADD', t.tex(images['height'], t.vmath(
-            'MULTIPLY_ADD', edge['Vel'], s, edge['UV'])), t.math('MULTIPLY_ADD', edge['Rate'], s, edge['Under'])), 0.0)
-        alpha = t.math('MULTIPLY', alpha, t.math('SUBTRACT', 1.0, t.math('MULTIPLY', open_there, edge['Away'])))
+    # Sharp edges: discard rays that never entered the solid and ended open outside any neighbour (away-facing exits,
+    # or grazing front-facing neighbours that ran past the neighbour's UV box or t_cap)
+    missed = t.math('SUBTRACT', 1.0, found)
+    for f_there, edge in edge_fs:
+        open_there = t.math('LESS_THAN', f_there, -1e-4)
+        discard = t.math('MULTIPLY', open_there, t.math('MAXIMUM', t.math('MULTIPLY', missed, edge['Valid']), edge['Away']))
+        alpha = t.math('MULTIPLY', alpha, t.math('SUBTRACT', 1.0, discard))
     hit_height = t.tex(images['height'], uv)
     t.set(o['Cavity'], t.math('SUBTRACT', 1.0, hit_height, clamp=True))
     keep = t.math('SUBTRACT', 1.0, t.math('LESS_THAN', hit_height, i['Floor Cut']))
@@ -775,13 +861,14 @@ def build_group(name, color_img, images, shadow, relief_shadows=False):
     shading_normal = t.named('ShaderNodeNormalMap', {'Strength': i['Normal Strength'],
                                                      'Color': t.tex(images['normal'], uv)}).outputs['Normal']
     color = t.tex(color_img, uv)
-    hit_depth = t.math('MULTIPLY', s, t.math('MULTIPLY_ADD', NB, s, A))
 
     if 'wall' in images:
         # Steep walls cover a few photo texels, stretched into streaks. Fold the plateau over the
         # wall's top edge : the grain comes from the plateau, as far beyond the edge as the hit is
         # below it, the tone from the blurred photo at the hit (dark mortar stays dark)
-        wall = t.node('ShaderNodeSeparateXYZ', t.tex(images['wall'], uv)).outputs
+        wall_tex = t.named('ShaderNodeTexImage', {'Vector': uv}, image=images['wall'],
+                           interpolation='Closest' if ray['Edges'] else 'Linear').outputs['Color']
+        wall = t.node('ShaderNodeSeparateXYZ', wall_tex).outputs
         to_edge = t.node('ShaderNodeCombineXYZ', t.math('MULTIPLY_ADD', wall[0], 2.0 * WALL_RANGE, -WALL_RANGE),
                          t.math('MULTIPLY_ADD', wall[1], 2.0 * WALL_RANGE, -WALL_RANGE), 0.0).outputs[0]
         length = t.vmath('LENGTH', to_edge)
@@ -834,6 +921,12 @@ def build_group(name, color_img, images, shadow, relief_shadows=False):
         shading_normal = t.vmath('NORMALIZE', t.vmath('ADD', t.vmath('ADD', *(
             t.scale(b, t.vmath('DOT_PRODUCT', shading_normal, a)) for a, b in zip(frame_here[:2], frame_hit[:2]))),
             t.scale(frame_hit[2], t.vmath('DOT_PRODUCT', shading_normal, frame_here[2]))))
+        # Cycles turns BSDFs black when a rotated neighbour normal tilts behind this face's geometric normal; lift it
+        # slightly into the front hemisphere in Cycles only (EEVEE shades seamlessly at 90 deg)
+        push = t.math('MULTIPLY', t.math('MAXIMUM', t.math(
+            'SUBTRACT', EDGE_CYCLES_NORMAL_PUSH, t.vmath('DOT_PRODUCT', shading_normal, normal)), 0.0),
+            t.math('SUBTRACT', 1.0, eevee))
+        shading_normal = t.vmath('NORMALIZE', t.vmath('MULTIPLY_ADD', normal, push, shading_normal))
     t.set(o['Normal'], shading_normal)
     t.set(o['Base Color'], t.scale(color, occlusion))
     set_objects(t.nt, images.get('objects'))

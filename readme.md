@@ -6,7 +6,7 @@
 
 <sub>Cycles, Blender 5.3, 768 samples, lit by the CC0 HDRI Spiaggia di Mondello. Top: Poly Haven `rustic_stone_wall_02` at 8K on a post 0.48 m across, 54 mm relief, 64 steps; true displacement takes 20,979,708 triangles, Hewn 8,316. Bottom: Poly Haven `wine_barrel_01` on `cobblestone_floor_08`, 60 mm relief. Right column: the same height map as real geometry. A plane hidden from the camera sits under the floor: in Cycles, Contact needs something below the floor (see Limits).</sub>
 
-**[Download v0.4.5](https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.5)** · [User guide](docs/user-guide.md) · [How it works and how it is measured](docs/development.md)
+**[Download v0.4.6](https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.6)** · [User guide](docs/user-guide.md) · [How it works and how it is measured](docs/development.md)
 
 Blender 5.0 or newer, EEVEE and Cycles. Tested on Blender 5.0 and 5.3, Windows.
 
@@ -14,9 +14,9 @@ Blender 5.0 or newer, EEVEE and Cycles. Tested on Blender 5.0 and 5.3, Windows.
 
 **Install**
 
-1. Download `Hewn-v0.4.5.zip` from [Releases](https://github.com/alanmsyarif/blender-hewn/releases). Do not unzip it.
+1. Download `Hewn-v0.4.6.zip` from [Releases](https://github.com/alanmsyarif/blender-hewn/releases). Do not unzip it.
 2. **Edit > Preferences > Add-ons**, drop-down arrow at the top right, **Install from Disk...**, pick the zip, tick **Hewn**. No Python packages to install.
-3. If an older copy was installed, restart Blender once. Hewn was called Silhouette POM up to 0.3.1: install 0.4.5 over it (same add-on); files made with 0.3.x / 0.4.0 keep working, their node groups are upgraded in-place when opened or blended.
+3. If an older copy was installed, restart Blender once. Hewn was called Silhouette POM up to 0.3.1: install 0.4.6 over it (same add-on); files made with 0.3.x / 0.4.0 keep working, their node groups are upgraded in-place when opened or blended.
 
 **Generate**
 
@@ -58,7 +58,7 @@ The Object Map adds no triangles and about 16 % to the EEVEE frame time over Hew
 ## Features
 
 - **Uses your maps.** Height, normal, roughness and AO are read from the material or from files named like the colour image (Poly Haven, ambientCG, common names). 8-bit, 16-bit and float heights; OpenGL or DirectX normals. A missing AO or normal is derived from the height, a missing height from the normal map. Roughness is never invented.
-- **Outline breaks on curved meshes** (spheres, cylinders, organic shapes): rays that come back out of the relief miss. On open meshes the relief is also cut at the texture's border.
+- **Outline breaks on curved meshes and convex sharp edges** (spheres, cylinders, cubes, wall corners, organic shapes): rays that come back out of the relief or exit through a sharp neighbour face miss, and adjacent visible faces march into each other's relief cleanly without stretching across the corner. On open meshes the relief is also cut at the texture's border.
 - **Depth in scene units**, object scale respected. With a Displacement node, Depth = its Scale x the height range.
 - **Contact**: objects sink into the relief and the stones in front cover their base. Object Map: no geometry, follows moved, scaled and animated objects, including Render Animation, and handles mirrored/inverted meshes, thin vertical sheets, slab floors, non-square floors, UV seams, grazing views and **3+ overlapping Hewn meshes** (direct per-texel height blending for coplanar SPOM patches with zero border sky holes, coarse-first 3D relief budget, and rotation-invariant floor-vs-prop ranking). An object with its own Hewn material (a POM rock or cobblestone patch on a POM floor) meets the floor with its relief, not its flat mesh, so no gap opens under it. Optional **Loose floor (blend)** adds organic banked sediment collars, domain-warped clustered angular grains (auto-sized `3–18 mm`), micro contact-AO rims, SPOM `Cavity` crevice trapping, and dielectric `Metallic`/`Coat` suppression right above the carved floor relief — with automatic 16-bit Floor Surface Maps on curved/non-rectangular/UV-seamed floors, `Floor Cut` gating, `< 1 ms` live sliders, order-independent multi-floor chaining via `Hit Position` and `Base Normal`, per-instance isolation, and exact restoration on **Remove**. (The dense Contact Patch of 0.2.x is gone; files that use it get an Object Map when opened.)
 - **Self-shadows** toward a light you pick (moving it updates them), **Floor Cut** (the low parts turn transparent so the ground below shows, as sand between pebbles), optional **Relief Shadows** (the cast shadow follows the relief), **Wall Fix** (steep stone sides take their grain from the top instead of a few stretched texels).
@@ -72,7 +72,7 @@ The Object Map adds no triangles and about 16 % to the EEVEE frame time over Hew
 ## Known limits
 
 - The relief is carved below the mesh: it cuts into the outline, never extends past it. The object looks slightly smaller than with true displacement.
-- Only bulging surfaces break the outline. Sharp edges between flat faces (a cube) stay straight. Only the UV square is clipped, not island borders inside it.
+- Convex sharp edges between faces of one Hewn material (> 30°, up to 4 sharp neighbours per face, no modifiers) break and interlock against neighbour relief (0.4.5; interior edge stretching and Cycles shading/SVM fixes in 0.4.6). Only the UV square is clipped, not island borders inside it.
 - POM writes no depth: intersections with other objects follow the mesh (Contact fixes it where objects touch the floor). Cast shadows follow the mesh unless Relief Shadows is on.
 - Contact: the shadow of an object's part above the floor lands on the flat floor surface, not on the stones. One contact floor per material. Where a Hewn object meets a Hewn floor, the outline is less exact at very grazing views.
 - In Cycles, an object's sunk band can read lighter than real geometry when nothing is below the floor; a ground or a dark world below hides it.

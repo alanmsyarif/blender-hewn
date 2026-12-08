@@ -3,7 +3,7 @@ bl_info = {
     'description': 'Parallax relief with real outlines: a parallax occlusion material whose relief breaks the '
                    'silhouette, from a PBR texture set',
     'author': 'Amsy3D',
-    'version': (0, 4, 5),
+    'version': (0, 4, 6),
     'blender': (5, 0, 0),
     'location': 'Shader Editor > Sidebar > Hewn',
     'category': 'Material',
