@@ -6,7 +6,7 @@
 
 <sub>Cycles, Blender 5.3, 768 samples, lit by the CC0 HDRI Spiaggia di Mondello. Top: Poly Haven `rustic_stone_wall_02` at 8K on a post 0.48 m across, 54 mm relief, 64 steps; true displacement takes 20,979,708 triangles, Hewn 8,316. Bottom: Poly Haven `wine_barrel_01` on `cobblestone_floor_08`, 60 mm relief. Right column: the same height map as real geometry. A plane hidden from the camera sits under the floor: in Cycles, Contact needs something below the floor (see Limits).</sub>
 
-**[Download v0.4.4](https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.4)** · [User guide](docs/user-guide.md) · [How it works and how it is measured](docs/development.md)
+**[Download v0.4.5](https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.5)** · [User guide](docs/user-guide.md) · [How it works and how it is measured](docs/development.md)
 
 Blender 5.0 or newer, EEVEE and Cycles. Tested on Blender 5.0 and 5.3, Windows.
 
@@ -14,9 +14,9 @@ Blender 5.0 or newer, EEVEE and Cycles. Tested on Blender 5.0 and 5.3, Windows.
 
 **Install**
 
-1. Download `Hewn-v0.4.4.zip` from [Releases](https://github.com/alanmsyarif/blender-hewn/releases). Do not unzip it.
+1. Download `Hewn-v0.4.5.zip` from [Releases](https://github.com/alanmsyarif/blender-hewn/releases). Do not unzip it.
 2. **Edit > Preferences > Add-ons**, drop-down arrow at the top right, **Install from Disk...**, pick the zip, tick **Hewn**. No Python packages to install.
-3. If an older copy was installed, restart Blender once. Hewn was called Silhouette POM up to 0.3.1: install 0.4.4 over it (same add-on); files made with 0.3.x / 0.4.0 keep working, their node groups are upgraded in-place when opened or blended.
+3. If an older copy was installed, restart Blender once. Hewn was called Silhouette POM up to 0.3.1: install 0.4.5 over it (same add-on); files made with 0.3.x / 0.4.0 keep working, their node groups are upgraded in-place when opened or blended.
 
 **Generate**
 

@@ -88,11 +88,27 @@ def texture_size(obj, color_node):
     return size
 
 
+def sync_uv_scale(material):
+    """Copies the Scale of the Mapping feeding the Hewn node into its unlinked 'UV Scale', as Generate does (the
+    Mapping scaled since: the march would shear the relief against its texture). True if it changed."""
+    pom = find_node(material.node_tree)
+    source = upstream(pom.inputs['Vector']) if pom is not None else None
+    if source is None or source.node.bl_idname != 'ShaderNodeMapping' or pom.inputs['UV Scale'].is_linked:
+        return False
+    scale_in = source.node.inputs['Scale']
+    if scale_in.is_linked or tuple(scale_in.default_value) == tuple(pom.inputs['UV Scale'].default_value):
+        return False
+    pom.inputs['UV Scale'].default_value = scale_in.default_value
+    return True
+
+
 def bake_surface_attributes(mesh):
     """Stores per corner, in object space : 'pom_dPdu', 'pom_dPdv' (position derivatives
     w.r.t. the active render UV map) and 'pom_II' = (L, 2M, N), the second fundamental form
     in UV coordinates (how fast the surface bends away below its tangent plane)."""
     tri_loops, loop_vert, co, uv, nrm = _mesh_arrays(mesh)
+    if not len(loop_vert):  # mesh without faces (all geometry deleted): nothing to bake
+        return
     # Per triangle : solve [du dv] @ [dX/du ; dX/dv] = dX along two edges, for X = P, N
     P, N, UV = co[loop_vert[tri_loops]], nrm[tri_loops], uv[tri_loops]
     dP, dN, dUV = P[:, 1:] - P[:, :1], N[:, 1:] - N[:, :1], UV[:, 1:] - UV[:, :1]
@@ -744,6 +760,8 @@ def set_objects(group, image):
         elif node.label == OBJECTS + ' Mask':
             node.image = image
             node.interpolation = 'Closest'
+            # Coplanar sheets: nothing outside the map. Guard of a Hewn contact (module_contact): as at the map's border
+            node.extension = 'EXTEND' if image is not None and image.get('spom_guard') else 'CLIP'
         elif node.label == OBJECTS + ' Refine':
             node.inputs['Iterations'].default_value = OBJECT_REFINES if image is not None else 0
         elif node.label == OBJECTS + ' March':  # fixed count (Cycles: at most CYCLES_MAX_OBJECT_STEPS; EEVEE: 0 when per-pixel)

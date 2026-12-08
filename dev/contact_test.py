@@ -181,14 +181,22 @@ SCENES = {'pole': (None, 1.5, 1.0, None, 'v70,v82'),
           'box': ('cobblestone_floor_08', 4.0, 2.0, 0.06, 'v78'),
           # A sphere with its own Hewn material (rustic_stone_wall_02) sunk in the floor: map baked from its
           # relief ('map') vs from its flat mesh ('flat', module_contact.RELIEF off); ground truth = both displaced
-          'spom': ('cobblestone_floor_08', 4.0, 2.0, 0.06, 'v45,v70,v82,c80')}
+          'spom': ('cobblestone_floor_08', 4.0, 2.0, 0.06, 'v45,v70,v82,c80'),
+          # An upright sheet with its own deep Hewn relief (a cliff face) standing in the floor. Its relief is carved
+          # behind its mesh, so the floor must show in that gap: 'flat' = the floor's map only (straight cut where the
+          # two meshes cross), 'map' = each maps the other (demos/cliff-demos.blend, 2026-12-08)
+          'wall': ('cobblestone_floor_08', 4.0, 2.0, 0.06, 'v45,v70,v82')}
 SPOM_BLACK = 150  # spom scene (5.3): black px (ground truth lit) of the map at most POM only's + this. Map baked from the
 # rock's flat mesh: 1339-11129 px more at v70 / v82 / c80 (floor transparent where the rock's shader carves: a hole)
 SPOM_ROCK = ('rustic_stone_wall_02', 0.3, 0.035, 0.06, (2.0, 1.0))  # set, radius m, sunk m, Displacement scale, Mapping
+SPOM_WALL = ('rustic_stone_wall_02', 1.2, 0.35, (1.0, 1.0), 0.1)  # set, edge m, Displacement scale, Mapping, y
+WALL_WRONG = 0.5  # wall scene (5.3): pixels showing the wall where the ground truth shows the floor (the gap behind
+# the wall's mesh), mutual at most this x one way
 USER_CAMERA = ((0.6, -4.2, 0.55), (0.0, -0.8, 0.1))
 # Ground truth region (x0, x1, y0, y1) and grid step (m) of the large floors
 GT_REGION = {'suzanne': ((-2.2, 2.2, -2.7, 2.0), 0.003), 'gravel': ((-0.75, 0.75, -0.75, 0.75), 0.001),
-             'box': ((-0.8, 0.8, -1.3, -0.3), 0.0025), 'spom': ((-0.6, 0.6, -0.75, 0.45), 0.0025)}
+             'box': ((-0.8, 0.8, -1.3, -0.3), 0.0025), 'spom': ((-0.6, 0.6, -0.75, 0.45), 0.0025),
+             'wall': ((-0.9, 0.9, -1.0, 0.5), 0.0025)}
 FRINGE_MAX = 1000  # box scene, map: object pixels > 0.25 darker than ground truth (dark fringe of the floor's shadow on
 # the object's sunk face); Blender 5.3: 4396 before the outline-entry bisection (module_pom._object_march), 142 after.
 # Not asserted on 5.0-5.2: EEVEE 5.0 shades the whole sunk band of the face grey (known quirk, 2172 px with the fix)
@@ -251,6 +259,9 @@ def build_scene(args, kind, ctx, files, sun):
     elif kind == 'spom':
         objects = [spom_rock(args, ctx)]
         floor['spom_no_contact'] = True  # the rock (a Hewn floor too) takes no map of this floor
+    elif kind == 'wall':
+        objects = [spom_wall(args, ctx)]
+        floor['spom_no_contact'] = True  # one way first; the Contact operator on the wall brings the floor in
     elif kind == 'box':
         objects = [solid('box', 'cube', (1.0,), (0.0, 0.0, -0.03), (0.8, 0.8, 0.8))]
         H.aim_light(sun, (-0.35, -0.75, 0.6))
@@ -289,6 +300,49 @@ def spom_rock(args, ctx):
     log(f'spom rock: radius {radius} m, sunk {sunk} m, depth '
         f'{mat.node_tree.nodes[module_pom.NODE_NAME].inputs["Depth"].default_value * 1000:.1f} mm')
     return rock
+
+
+def spom_wall(args, ctx):
+    """Upright harness plane facing the camera (-y) with its own Hewn material, sunk in the floor up to its most
+    deeply carved course (lowest mean height of a texture row in its lower part): the widest gap behind its mesh."""
+    set_name, size, scale, uv_scale, y = SPOM_WALL
+    files = M.set_files(glob.glob(os.path.join(os.path.dirname(args.set), set_name, '*_diff_*'))[0])
+    saved = H.SHAPES['plane']
+    H.SHAPES['plane'] = (False, False, uv_scale, True)
+    wall = H.make_object('wall', 'plane', 1, 1, (size, size))
+    H.SHAPES['plane'] = saved
+    wall.rotation_euler = (math.pi / 2, 0, 0)
+    color_img = bpy.data.images.load(files['color'], check_existing=True)
+    values = M.file_values(files['height'], (color_img.size[1], color_img.size[0]))
+    _, lo, hi = module_pbr_maps.height_from_file(values, True)
+    scene = bpy.context.scene
+    scene.spom.tile_bool, scene.spom.depth = True, scale * (hi - lo)
+    mat = M.make_material('wall', files, 'linked', scale, uv_scale)
+    wall.data.materials.append(mat)
+    M.generate(ctx, wall, mat)
+    rows = module_pom.read_image(bpy.data.images[f'{mat.name}_pom_height'], 0).mean(1)[::-1]  # bottom row first
+    k = np.arange(len(rows))
+    sunk = (np.argmin(np.where((k > 0.05 * len(rows)) & (k < 0.4 * len(rows)), rows, 2.0)) + 0.5) / len(rows) * size
+    wall.location = (0.0, y, size / 2 - sunk)
+    log(f'spom wall: {size} m, sunk {sunk:.3f} m, depth '
+        f'{mat.node_tree.nodes[module_pom.NODE_NAME].inputs["Depth"].default_value * 1000:.1f} mm')
+    return wall
+
+
+def gt_wall(wall):
+    """The wall as a dense harness plane displaced inward by its own height image and Depth."""
+    mat = wall.data.materials[0]
+    _, size, _, uv_scale, _ = SPOM_WALL
+    height = module_pom.read_image(bpy.data.images[f'{mat.name}_pom_height'], 0)
+    depth = mat.node_tree.nodes[module_pom.NODE_NAME].inputs['Depth'].default_value
+    saved = H.SHAPES['plane']
+    H.SHAPES['plane'] = (False, False, uv_scale, True)
+    gt = H.make_object('wall_gt', 'plane', 1024, 1024, (size, size), height, depth)
+    H.SHAPES['plane'] = saved
+    gt.matrix_world = wall.matrix_world
+    gt.data.materials.append(gt_material(mat))
+    module_pom.bake_surface_attributes(gt.data)
+    return gt
 
 
 def gt_rock(rock):
@@ -405,6 +459,10 @@ def views_for(args, kind, objects, normal):
             if kind == 'box':
                 out.append((obj, view, elevation, 0.6, front_contact(obj), front_contact(obj)))
                 continue
+            if kind == 'wall':  # where the wall's mesh crosses the floor plane
+                seam = Vector((obj.location.x, obj.location.y, 0.0))
+                out.append((obj, view, elevation, 1.2, seam, seam))
+                continue
             if kind == 'gravel':
                 base = front_contact(obj) + Vector((0, 0.1, 0))
                 out.append((obj, view, elevation, 1.3, base, front_contact(obj)))
@@ -514,8 +572,18 @@ def main():
             render_all('flat')
             render_all('flat', [floor])
             addon.RELIEF = True
+        if kind == 'wall':  # before: the floor's map of the wall only
+            # The mask renders swap the floor's material for a holdout copy without maps of its own: an automatic
+            # rebuild would bake the wall's map from the floor's flat mesh. Keep the maps the operator built
+            scene.spom.contact_auto_bool = False
+            info['flat'] = (0, contact_op(ctx, floor, objects, False))
+            render_all('flat')
+            render_all('flat', [floor])
         if 'map' in args.methods:
             info['map'] = (0, contact_op(ctx, floor, objects, False))
+            if kind == 'wall':  # and the wall's map of the floor
+                contact_op(ctx, objects[0], [floor], False)
+                assert module_contact.contacts(objects[0]) == [floor] and module_contact.contacts(floor) == objects
             if args.check and kind == args.scenes.split(',')[0]:
                 check_map(args, ctx, floor, mat, objects, frames, views, cam, normal)
             render_all('map')
@@ -523,7 +591,7 @@ def main():
 
         if not args.no_gt:
             gt = gt_floor(floor, mat, spec)
-            rocks = [(o, gt_rock(o)) for o in objects if kind == 'spom']
+            rocks = [(o, gt_rock(o) if kind == 'spom' else gt_wall(o)) for o in objects if kind in ('spom', 'wall')]
             for o, g in rocks:
                 o.hide_render = True
             floor.hide_render = True
@@ -534,6 +602,7 @@ def main():
             for o, g in rocks:
                 o.hide_render, g.hide_render = False, True
         report(args, kind, views, frames, cam, info, results, normal)
+        scene.spom.contact_auto_bool = True
         if module_contact.contacts(floor):
             remove_op(ctx, floor)
         for o in list(bpy.data.objects):
@@ -573,7 +642,7 @@ def report(args, kind, views, frames, cam, info, results, normal):
         line = f'{kind} {obj.name} {view} {args.engine} depth {depth * 1000:.1f}mm:'
         cut = lambda a, c: crop(a, c, size)  # noqa: E731
         if 'gt' in img:
-            edges = {}
+            edges, wrongs = {}, {}
             lum = lambda a: H.on_black(a)[..., :3].mean(-1)  # noqa: E731
             for x in ('pom', 'flat', 'map'):
                 if x not in img:
@@ -583,6 +652,7 @@ def report(args, kind, views, frames, cam, info, results, normal):
                 black = int(((lum(img[x]) < 0.03) & (lum(img['gt']) > 0.1)).sum())
                 edges[x] = black
                 wrong = int(((f[x + '_mask'][0][..., 3] > 0.5) ^ (f['gt_mask'][0][..., 3] > 0.5)).sum())
+                wrongs[x] = int(((f[x + '_mask'][0][..., 3] > 0.5) & ~(f['gt_mask'][0][..., 3] > 0.5)).sum())
                 # Object seen in both, much darker than in the ground truth: its sunk part wrongly shadowed by the floor
                 dark = int(((f[x + '_mask'][0][..., 3] > 0.5) & (f['gt_mask'][0][..., 3] > 0.5)
                             & (lum(img['gt']) - lum(img[x]) > 0.25)).sum())
@@ -592,6 +662,10 @@ def report(args, kind, views, frames, cam, info, results, normal):
                     assert dark < FRINGE_MAX, f'box: dark fringe on the object, {dark} px'
             if kind == 'spom' and bpy.app.version >= (5, 3, 0):  # the rock's relief baked: no hole at its carved base
                 assert edges['map'] <= edges['pom'] + SPOM_BLACK, f'spom {view}: black {edges["map"]} px (pom {edges["pom"]})'
+            if kind == 'wall' and bpy.app.version >= (5, 3, 0):  # mutual maps: floor in the wall's carved gap, no hole
+                assert edges['map'] <= edges['flat'] + SPOM_BLACK, f'wall {view}: black {edges["map"]} px (one way {edges["flat"]})'
+                # (seen from above: grazing rays do not reach down into the gap, there the two must only not differ)
+                assert wrongs['map'] <= (WALL_WRONG if view == 'v45' else 1.0) * wrongs['flat'], f'wall {view}: wall over the floor {wrongs["map"]} px (one way {wrongs["flat"]})'
         line += ' render ' + ' '.join(f'{x} {f[x][1]:.2f}s' for x in variants) + ' | ' + \
             ', '.join(f'{x} {tris:,} tris op {op:.3f}s' for x, (tris, op) in info.items() if x != 'pom')
         log('METRIC', line)
