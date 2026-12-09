@@ -94,7 +94,7 @@ flowchart LR
 | Mesh bake, images, node group, wiring | `module_pom.py` | `generate(obj, material, color_node, maps, depth, quality, tile, light, relief_shadows)` |
 | UI | `__init__.py` | operator `spom.generate`, properties `scene.spom` |
 
-The add-on has no dependency beyond what Blender ships. The zip is 0.109 MB.
+The add-on has no dependency beyond what Blender ships. The zip is 0.112 MB.
 
 ## Maps
 

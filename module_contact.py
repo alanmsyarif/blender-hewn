@@ -620,7 +620,7 @@ def _relief_texel(verts, tris, corner_uv, rid, reliefs):
     return min(sizes) if sizes else None
 
 
-def _relief_surface(verts, tris, owner, extra, band, edge_min):
+def _relief_surface(verts, tris, owner, extra, band, edge_min, near_box=None):
     """The objects' triangles with their own relief, split where they reach 'band' (lo, hi along the floor's mean
     normal n: (n, lo, hi)) until edges are under 'edge_min' (or RELIEF_MAX_TRIANGLES), and displaced to the relief.
     Returns verts, tris, owner (per triangle), the number of split levels."""
@@ -635,6 +635,11 @@ def _relief_surface(verts, tris, owner, extra, band, edge_min):
         h = moved[tris] @ n
         edges = np.linalg.norm(verts[tris] - verts[np.roll(tris, 1, 1)], axis=2).max(1)
         split = (rid >= 0) & (edges > target) & (h.max(1) >= lo - 2 * edges) & (h.min(1) <= hi + 2 * edges)
+        if near_box is not None:
+            pad = 2 * edges[:, None]
+            P0, P1 = verts[tris], moved[tris]
+            split &= np.all((np.maximum(P0.max(1), P1.max(1)) >= near_box[0] - pad)
+                            & (np.minimum(P0.min(1), P1.min(1)) <= near_box[1] + pad), 1)
         if not split.any():
             return moved, tris, owner, level
         budget = (RELIEF_MAX_TRIANGLES - len(tris)) // 3
@@ -776,6 +781,37 @@ def _side(points, verts, tris, reach):
             signed[k] = (p[0] - loc[0]) * normal[0] + (p[1] - loc[1]) * normal[1] + (p[2] - loc[2]) * normal[2]
             dist[k] = d
     return signed, dist
+
+
+def _behind_relief(points, flat_verts, flat_tris, rel_verts, rel_tris, carve, reach):
+    """Boolean mask of world points (N,3) that lie behind a Hewn sheet's carved relief surface. Uses outward-normal
+    raycasting inside the carve band so steep stone side-walls never flip nearest-point normal signs."""
+    behind = np.zeros(len(points), bool)
+    if not len(points) or not len(flat_tris):
+        return behind
+    f_used, f_inv = np.unique(flat_tris, return_inverse=True)
+    FV = flat_verts[f_used]
+    near = np.nonzero(np.all((points >= FV.min(0) - reach) & (points <= FV.max(0) + reach), 1))[0]
+    if not len(near):
+        return behind
+    bvh_flat = BVHTree.FromPolygons(FV.tolist(), f_inv.reshape(-1, 3).tolist())
+    bvh_rel = None
+    if len(rel_tris):
+        r_used, r_inv = np.unique(rel_tris, return_inverse=True)
+        bvh_rel = BVHTree.FromPolygons(rel_verts[r_used].tolist(), r_inv.reshape(-1, 3).tolist())
+    eps = max(1e-4, 0.005 * carve)
+    for k, p in zip(near.tolist(), points[near].tolist()):
+        loc, normal, _, d = bvh_flat.find_nearest(p)
+        if loc is None:
+            continue
+        s = (p[0] - loc[0]) * normal[0] + (p[1] - loc[1]) * normal[1] + (p[2] - loc[2]) * normal[2]
+        if s >= 0 or -s <= 0.7 * d:
+            continue
+        if d > carve or bvh_rel is None:
+            behind[k] = True
+        else:
+            behind[k] = bvh_rel.ray_cast(p, normal, d + eps)[0] is not None
+    return behind
 
 
 def _stamp_vertical_sheets(slab_obj, origin, step, shape, depth):
@@ -991,15 +1027,35 @@ def _bake(surface, relief, objects, depsgraph=None):
         h = near.reshape(-1, 3) @ n
         scale = np.maximum(np.abs(np.array(relief.mapping[2][:2])), 1e-9)
         floor_texel = float(np.min(wpu_xy / (np.array(relief.image.size) * scale)))
+        # Open Hewn sheets (meshes with boundary edges, e.g. floor planes or upright single-sided walls) cannot use
+        # closed cross-section winding: mark everything behind their relief solid via _side below.
+        open_hewn = set()
+        for k in np.unique(owner[rid >= 0]):
+            ft = full_tris[full_owner == int(k)]
+            if len(ft):
+                fe = np.sort(np.stack([ft, np.roll(ft, -1, 1)], 2).reshape(-1, 2), 1)
+                _, ec = np.unique(fe[:, 0].astype(np.int64) * (int(fe.max()) + 1) + fe[:, 1], return_counts=True)
+                if (ec == 1).any():
+                    open_hewn.add(int(k))
         # Open Hewn sheets that outrank this floor (the ground a wall or rock stands in): solid behind their relief
         ground = {int(k) for k in np.unique(owner[rid >= 0])
-                  if outranks(objects[k].dimensions, surface.floor.dimensions, objects[k].name, surface.floor.name)}
-        sink = GUARD_SINK * max(float((obj_box[1] - obj_box[0]).max()) / MAP_MAX, floor_texel * TEXEL_MIN)
+                  if outranks(objects[k].dimensions, surface.floor.dimensions, objects[k].name, surface.floor.name)} | open_hewn
+        near_pts = near.reshape(-1, 3)
+        inter_lo = np.maximum(obj_box[0], near_pts.min(0) - depth)
+        inter_hi = np.minimum(obj_box[1], near_pts.max(0) + depth)
+        inter_span = float(np.maximum(inter_hi - inter_lo, 0.0).max()) or float((obj_box[1] - obj_box[0]).max())
+        est_span = inter_span + 2.0 * (carve + GUARD_PAD * depth)
+        sink = GUARD_SINK * max(est_span / MAP_MAX, floor_texel * TEXEL_MIN)
         mutual = [k for k in np.unique(rid[rid >= 0]) if surface.floor in contacts(objects[owner[rid == k][0]])]
         for k in mutual:
-            reliefs[k].sink = sink
+            obj_k = objects[owner[rid == k][0]]
+            if outranks(obj_k.dimensions, surface.floor.dimensions, obj_k.name, surface.floor.name):
+                # Carry the pair's full guard margin (2 * GUARD_SINK) on the outranked object alone so the host floor
+                # keeps exact silhouette accuracy (sink = 0) while the mesh-crossing line never opens partial sky holes.
+                reliefs[k].sink = 2.0 * sink
+        near_box = (near_pts.min(0) - depth - carve, near_pts.max(0) + depth + carve)
         verts, tris, owner, splits = _relief_surface(verts, tris, owner, (corner_uv, corner_n, rid, reliefs),
-                                                     (n, h.min() - depth, h.max()), floor_texel * TEXEL_MIN)
+                                                     (n, h.min() - depth, h.max()), floor_texel * TEXEL_MIN, near_box)
     if len(tris):
         coords, orient, curved = _floor_coords(surface, verts, *box, obj_box=obj_box, depth=depth + carve)
         d = coords[tris, 2]
@@ -1184,14 +1240,12 @@ def _bake(surface, relief, objects, depsgraph=None):
         thin_top = np.zeros((H, W), np.float64)
         thin_bot = np.ones((H, W), np.float64)
         for obj_id in np.unique(slab_owner):
-            if int(obj_id) in ground:  # not a thin ridge the march steps over: everything below the ground
+            if int(obj_id) in ground:  # not a thin ridge the march steps over: everything behind the relief
                 ii, jj, P_w = texels()
-                carve_k = _object_relief(objects[obj_id]).depth
-                signed, dist = _side(P_w, full_verts, full_tris[full_owner == obj_id], reach)
-                behind = (signed < 0) & (-signed > 0.7 * dist)  # under it, not past its edge
-                band = np.nonzero(behind & (dist <= carve_k))[0]  # above its deepest relief: ask the relief
-                if len(band):
-                    behind[band] = _side(P_w[band], verts, tris[owner == obj_id], reach)[0] < 0
+                rel_k = next((reliefs[int(r)] for r in np.unique(full_rid[full_owner == obj_id]) if r >= 0), None)
+                carve_k = (rel_k.depth + rel_k.sink) if rel_k is not None else _object_relief(objects[obj_id]).depth
+                behind = _behind_relief(P_w, full_verts, full_tris[full_owner == obj_id],
+                                        verts, tris[owner == obj_id], carve_k, reach)
                 inside[ii[behind], jj[behind]] = True
                 continue
             obj_slab = slab[slab_owner == obj_id]
@@ -1748,6 +1802,8 @@ def _bake_blend_surface(surface, relief, near_idx, obj_lo, obj_hi, P_c, t1, t2, 
         v_min=v_min, v_span=v_span,
         has_uv_seam=has_uv_seam,
         shape=(H, W),
+        z_grid=np.where(valid, z_grid, z_min).astype(np.float32),
+        valid=valid,
     )
 
 
@@ -2188,16 +2244,26 @@ def _build_blend_group(floor_material, proj, maps):
     # Smooth: the colour goes SMOOTH_COLOR of the way only (a light floor on a dark rock would read as a painted
     # band), darkened towards the seam (dirt and occlusion gather in a junction); roughness and specular all the way
     col_mask = t.math('MULTIPLY', mask, t.lerp(1.0, SMOOTH_COLOR, i['Smooth']))
-    fl_col = t.scale(fl_col, t.math('MULTIPLY_ADD', t.math('MULTIPLY', mask, i['Smooth']), -SMOOTH_DARKEN, 1.0))
-    t.set(o['Base Color'], module_pom._vlerp(t, obj_col, fl_col, col_mask))
+    blended_col = module_pom._vlerp(t, obj_col, fl_col, col_mask)
+    smooth_dim = t.math('MULTIPLY_ADD', t.math('MULTIPLY', mask, i['Smooth']), -0.5 * SMOOTH_DARKEN, 1.0)
+    t.set(o['Base Color'], t.scale(blended_col, smooth_dim))
     t.set(o['Roughness'], t.lerp(i['Roughness'], fl_rough, mask))
     t.set(o['Specular'], t.lerp(obj_spec, fl_spec, mask))
     t.set(o['Metallic'], t.lerp(i['Metallic'], 0.0, mask))
     t.set(o['Coat Weight'], t.lerp(i['Coat Weight'], 0.0, mask))
     # Smooth: the seam shows by its light before its colour (an upright face against a lit floor), so towards it
     # the object is lit as the floor: its face's normal swapped for the floor's, its relief (shading normal against
-    # the face's) kept on top
-    n_lit = t.vmath('ADD', n_in, t.scale(t.vmath('SUBTRACT', n_floor, geo_n), mask))
+    # the face's) kept on top, clamped strictly inside the geometric front hemisphere so Cycles never blacks out.
+    nf_dot = t.vmath('DOT_PRODUCT', n_floor, geo_n)
+    nf_push = t.math('MAXIMUM', t.math('SUBTRACT', 0.25, nf_dot), 0.0)
+    n_target = t.vmath('NORMALIZE', t.vmath('MULTIPLY_ADD', geo_n, nf_push, n_floor))
+    n_in_tan = t.vmath('SUBTRACT', n_in, t.scale(geo_n, t.vmath('DOT_PRODUCT', n_in, geo_n)))
+    d_proj = t.scale(t.vmath('SUBTRACT', n_in_tan, t.scale(n_target, t.vmath('DOT_PRODUCT', n_in_tan, n_target))),
+                     t.math('MULTIPLY_ADD', mask, -0.45, 1.0))
+    n_goal = t.vmath('NORMALIZE', t.vmath('ADD', n_target, d_proj))
+    n_mix = t.vmath('NORMALIZE', module_pom._vlerp(t, n_in, n_goal, mask))
+    n_push = t.math('MAXIMUM', t.math('SUBTRACT', 0.20, t.vmath('DOT_PRODUCT', n_mix, geo_n)), 0.0)
+    n_lit = t.vmath('NORMALIZE', t.vmath('MULTIPLY_ADD', geo_n, n_push, n_mix))
     t.set(o['Normal'], t.vmath('NORMALIZE', module_pom._vlerp(
         t, module_pom._vlerp(t, n_in, n_grain, mask), n_lit, i['Smooth'])))
     t.nt.update_tag()
@@ -2454,8 +2520,6 @@ def _material_still_blended(material, floor_material=None, exclude=()):
 def update_blend_params(floor, height=None, coverage=None, grain_size=None, slope_min=None):
     """Fast live parameter update: writes Blend Height / Coverage / Grain Size / Slope Min directly to existing
     Contact Blend sockets with zero mesh eval, zero 4K height read, zero FFT, and zero shader recompile."""
-    if floor.get('spom_blend_smooth'):  # ponytail: its floor half bakes Blend Height (field reach): rebuild
-        return 0
     floor_mat = bpy.data.materials.get(floor.get('spom_blend_mat', '')) or pom_material(floor)
     if floor_mat is None:
         return False
@@ -2475,6 +2539,13 @@ def update_blend_params(floor, height=None, coverage=None, grain_size=None, slop
     if slope_min is not None:
         settings['slope_min'] = float(slope_min)
         floor['spom_blend_slope'] = settings['slope_min']
+    # Smooth blend stays live while Blend Height fits inside the baked distance-field envelope
+    fl_node = None
+    if floor.get('spom_blend_smooth'):
+        fl_node = floor_mat.node_tree.nodes.get(FLOOR_BLEND) if floor_mat.node_tree else None
+        field_reach = float(floor.get('spom_blend_field_reach', 0.0))
+        if settings['height'] > 1e-5 and (fl_node is None or 4.0 * settings['height'] > field_reach + 1e-6):
+            return 0
     grain_val = (settings['grain_size'] if settings['grain_size'] > 0
                  else grp.interface.items_tree['Grain Size'].default_value)
     updated = 0
@@ -2499,6 +2570,10 @@ def update_blend_params(floor, height=None, coverage=None, grain_size=None, slop
             updated += 1
         mat.node_tree.update_tag()
         mat.update_tag()
+    if fl_node is not None and 'Blend Height' in fl_node.inputs:
+        fl_node.inputs['Blend Height'].default_value = settings['height']
+        floor_mat.node_tree.update_tag()
+        floor_mat.update_tag()
     return updated > 0
 
 
@@ -2564,6 +2639,86 @@ def apply_blend(floor, objects, height=None, coverage=None, grain_size=None, slo
     return dict(proj=proj, blended=[o.name for o in blended], group=group.name, two_sided=two_sided)
 
 
+def _image_mean_linear(img):
+    """Subsampled mean linear RGB of a Blender image, cached on the image datablock."""
+    if not _image_ok(img):
+        return None
+    w, h, ch = img.size[0], img.size[1], img.channels
+    cs = getattr(img.colorspace_settings, 'name', 'sRGB')
+    cache_key = f'{w}x{h}:{cs}'
+    if img.get('spom_fill_key') == cache_key and 'spom_fill_col' in img:
+        return tuple(float(c) for c in img['spom_fill_col'][:3])
+    try:
+        buf = np.empty(w * h * ch, np.float32)
+        img.pixels.foreach_get(buf)
+        arr = buf.reshape(h, w, ch)[..., :3]
+        ny, nx = min(128, h), min(128, w)
+        sub = arr[np.ix_(np.linspace(0, h - 1, ny).astype(np.int64),
+                         np.linspace(0, w - 1, nx).astype(np.int64))].reshape(-1, 3).astype(np.float64)
+        if cs == 'sRGB':
+            sub = np.where(sub <= 0.04045, sub / 12.92, np.power(np.clip((sub + 0.055) / 1.055, 0.0, 1.0), 2.4))
+        col = tuple(float(np.clip(c, 0.0, 10.0)) for c in sub.mean(0))
+    except Exception:
+        return None
+    img['spom_fill_key'] = cache_key
+    img['spom_fill_col'] = list(col)
+    return col
+
+
+def _eval_color_input(inp, depth=0):
+    """Best-effort mean linear RGB of a Base Color input socket (unwrapping Contact Blend and simple colour ops)."""
+    if inp is None or depth > 8:
+        return None
+    seen = set()
+    while inp.is_linked:
+        src = module_pom.upstream(inp)
+        if src is None or src.node.name in seen:
+            return None
+        seen.add(src.node.name)
+        if _is_blend_node(src.node) and 'Base Color' in src.node.inputs:
+            inp = src.node.inputs['Base Color']
+            continue
+        node = src.node
+        bt = node.bl_idname
+        if bt == 'ShaderNodeTexImage':
+            return _image_mean_linear(node.image)
+        if bt == 'ShaderNodeRGB':
+            return tuple(float(c) for c in node.outputs[0].default_value[:3])
+        if bt == 'ShaderNodeHueSaturation':
+            col = _eval_color_input(node.inputs.get('Color'), depth + 1)
+            if col is None:
+                return None
+            val = float(node.inputs['Value'].default_value) if not node.inputs['Value'].is_linked else 1.0
+            sat = float(node.inputs['Saturation'].default_value) if not node.inputs['Saturation'].is_linked else 1.0
+            luma = 0.2126 * col[0] + 0.7152 * col[1] + 0.0722 * col[2]
+            return tuple(float(max(0.0, (luma + (c - luma) * sat) * val)) for c in col)
+        if bt == 'ShaderNodeBrightContrast':
+            col = _eval_color_input(node.inputs.get('Color'), depth + 1)
+            if col is None:
+                return None
+            br = float(node.inputs['Bright'].default_value) if not node.inputs['Bright'].is_linked else 0.0
+            return tuple(float(max(0.0, c + br)) for c in col)
+        if bt == 'ShaderNodeGamma':
+            col = _eval_color_input(node.inputs.get('Color'), depth + 1)
+            if col is None:
+                return None
+            gam = float(node.inputs['Gamma'].default_value) if not node.inputs['Gamma'].is_linked else 1.0
+            return tuple(float(max(0.0, c) ** gam) for c in col)
+        if bt == 'ShaderNodeMix' and getattr(node, 'data_type', None) == 'RGBA':
+            a = _eval_color_input(node.inputs.get('A'), depth + 1)
+            b = _eval_color_input(node.inputs.get('B'), depth + 1)
+            fac = float(node.inputs['Factor'].default_value) if not node.inputs['Factor'].is_linked else 0.5
+            if a is not None and b is not None:
+                if node.blend_type == 'MULTIPLY':
+                    return tuple(float((1.0 - fac) * ca + fac * ca * cb) for ca, cb in zip(a, b))
+                if node.blend_type == 'MIX':
+                    return tuple(float((1.0 - fac) * ca + fac * cb) for ca, cb in zip(a, b))
+            return a if a is not None else b
+        return None
+    val = inp.default_value
+    return tuple(float(c) for c in val[:3]) if hasattr(val, '__len__') and len(val) >= 3 else None
+
+
 def _material_fill(material):
     """Linear RGB a material reads as from afar: its Hewn colour map's mean, else its Base Color value."""
     if material is not None and material.node_tree is not None:
@@ -2572,8 +2727,10 @@ def _material_fill(material):
             if col is not None:
                 return tuple(float(c) for c in col[:3])
         bsdf = _find_object_bsdf(material)
-        if bsdf is not None and not bsdf.inputs['Base Color'].is_linked:
-            return tuple(float(c) for c in bsdf.inputs['Base Color'].default_value[:3])
+        if bsdf is not None and 'Base Color' in bsdf.inputs:
+            col = _eval_color_input(bsdf.inputs['Base Color'])
+            if col is not None:
+                return col
     return (0.18, 0.18, 0.18)  # ponytail: textured, not Hewn: a mid grey, mean of its colour image if it shows
 
 
@@ -2607,14 +2764,33 @@ def _floor_side(floor, material, proj, objects, settings, depsgraph=None):
     pom = module_pom.find_node(material.node_tree)
     # ponytail: flat floors only (analytic world -> UV); curved floors keep the one-sided blend, bake in the
     # 'surf_map' frame if they need it
-    if not settings.get('smooth') or settings['height'] <= 1e-5 or proj.get('surf_map') is not None or not objects:
+    if not settings.get('smooth') or settings['height'] <= 1e-5 or not objects:
+        if 'spom_blend_field_reach' in floor:
+            del floor['spom_blend_field_reach']
         return False
     depsgraph = depsgraph or bpy.context.evaluated_depsgraph_get()
-    reach = 4.0 * settings['height']
-    mu, mv, n = (np.array(proj[k], np.float64) for k in ('mu_vec', 'mv_vec', 'n_floor'))
-    to_uv = np.stack([mu, mv, n])
-    offset = np.array([proj['mu_off'], proj['mv_off'], proj['n_off']])
-    trees, colors, corners = [], [], []
+    # Envelope reach >= 0.40 m so dragging Blend Height up to 10 cm updates live without rebaking the distance field
+    reach = max(0.40, 4.0 * settings['height'])
+    surf = proj.get('surf_map')
+    n = np.array(proj['n_floor'], np.float64)
+    if surf is not None:
+        ax_u = np.array(proj['t1'], np.float64)
+        ax_v = np.array(proj['t2'], np.float64)
+        P_c = np.array(proj['P_c'], np.float64)
+        o_u, o_v, o_n = float(-np.dot(P_c, ax_u)), float(-np.dot(P_c, ax_v)), float(-np.dot(P_c, n))
+        box_lo = np.array(surf['origin'], np.float64)
+        box_hi = box_lo + 1.0 / np.array(surf['inv_size'], np.float64)
+        ax_scale = np.array([1.0, 1.0], np.float64)
+    else:
+        ax_u = np.array(proj['mu_vec'], np.float64)
+        ax_v = np.array(proj['mv_vec'], np.float64)
+        o_u, o_v, o_n = float(proj['mu_off']), float(proj['mv_off']), float(proj['n_off'])
+        box_lo = np.array(proj['uv_lo'], np.float64)
+        box_hi = np.array(proj['uv_hi'], np.float64)
+        ax_scale = np.array([np.linalg.norm(ax_u), np.linalg.norm(ax_v)], np.float64)
+    to_uv = np.stack([ax_u, ax_v, n])
+    offset = np.array([o_u, o_v, o_n])
+    trees, colors, corners, obj_boxes = [], [], [], []
     for obj in objects:
         ev = obj.evaluated_get(depsgraph)
         mesh = ev.to_mesh()
@@ -2629,25 +2805,48 @@ def _floor_side(floor, material, proj, objects, settings, depsgraph=None):
         world = verts.reshape(-1, 3) @ np.array(ev.matrix_world.to_3x3()).T + np.array(ev.matrix_world.translation)
         trees.append(BVHTree.FromPolygons(world.tolist(), tris.reshape(-1, 3).tolist()))
         colors.append(_fill_color(obj))
-        near = world[np.abs(world @ n + offset[2]) < reach + proj['depth']]  # its part at the floor
-        corners.append((near if len(near) else world) @ to_uv[:2].T + offset[:2])
+        if surf is not None:
+            near = world
+        else:
+            near = world[np.abs(world @ n + o_n) < reach + proj['depth']]  # its part at the floor
+        uv_pts = (near if len(near) else world) @ to_uv[:2].T + offset[:2]
+        corners.append(uv_pts)
+        obj_boxes.append((uv_pts.min(0) - reach * ax_scale, uv_pts.max(0) + reach * ax_scale))
     if not trees:
         return False
-    pad = reach * np.linalg.norm(to_uv[:2], axis=1)
+    pad = reach * ax_scale
     pts = np.concatenate(corners)
-    lo = np.maximum(pts.min(0) - pad, np.array(proj['uv_lo']))
-    hi = np.minimum(pts.max(0) + pad, np.array(proj['uv_hi']))
+    lo = np.maximum(pts.min(0) - pad, box_lo)
+    hi = np.minimum(pts.max(0) + pad, box_hi)
     if (hi - lo).min() <= 0:
         return False
-    span = (hi - lo) / np.linalg.norm(to_uv[:2], axis=1)  # world size of the box
+    span = (hi - lo) / np.maximum(ax_scale, 1e-9)  # world size of the box
     W, H = np.maximum(np.round(span / span.max() * FLOOR_FIELD_MAX), 4).astype(int)
-    u, v = np.meshgrid(lo[0] + (np.arange(W) + 0.5) / W * (hi[0] - lo[0]), lo[1] + (np.arange(H) + 0.5) / H * (hi[1] - lo[1]))
-    world = (np.stack([u.ravel(), v.ravel(), np.zeros(u.size)], 1) - offset) @ np.linalg.inv(to_uv).T
+    u, v = np.meshgrid(lo[0] + (np.arange(W) + 0.5) / W * (hi[0] - lo[0]),
+                       lo[1] + (np.arange(H) + 0.5) / H * (hi[1] - lo[1]))
+    if surf is not None:
+        # Lift each (x1, x2) cell onto the curved floor mesh via surf_map's rasterized z_grid
+        sh, sw = surf['shape']
+        sx = np.clip((u - surf['origin'][0]) * surf['inv_size'][0] * sw - 0.5, 0.0, sw - 1.0)
+        sy = np.clip((v - surf['origin'][1]) * surf['inv_size'][1] * sh - 0.5, 0.0, sh - 1.0)
+        x0, y0 = np.floor(sx).astype(np.int64), np.floor(sy).astype(np.int64)
+        x1, y1 = np.minimum(x0 + 1, sw - 1), np.minimum(y0 + 1, sh - 1)
+        fx, fy = sx - x0, sy - y0
+        zg = surf['z_grid']
+        z_surf = ((1 - fy) * ((1 - fx) * zg[y0, x0] + fx * zg[y0, x1])
+                  + fy * ((1 - fx) * zg[y1, x0] + fx * zg[y1, x1]))
+        world = P_c[None] + u.ravel()[:, None] * ax_u[None] + v.ravel()[:, None] * ax_v[None] + z_surf.ravel()[:, None] * n[None]
+    else:
+        world = (np.stack([u.ravel(), v.ravel(), np.zeros(u.size)], 1) - offset) @ np.linalg.inv(to_uv).T
+    uv_flat = np.stack([u.ravel(), v.ravel()], 1)
     data = np.zeros((4, H * W))
     best = np.full(H * W, np.inf)
     # ponytail: one BVH query per texel and object (~1 s per object at 512 x 512), vectorize or coarsen if felt
-    for tree, color in zip(trees, colors):
-        for k, p in enumerate(world.tolist()):
+    for tree, color, (blo, bhi) in zip(trees, colors, obj_boxes):
+        cand = np.nonzero((uv_flat[:, 0] >= blo[0]) & (uv_flat[:, 0] <= bhi[0])
+                          & (uv_flat[:, 1] >= blo[1]) & (uv_flat[:, 1] <= bhi[1]))[0]
+        for k in cand.tolist():
+            p = world[k].tolist()
             loc, normal, _, dist = tree.find_nearest(p, reach)
             if dist is None:
                 continue
@@ -2659,6 +2858,7 @@ def _floor_side(floor, material, proj, objects, settings, depsgraph=None):
                 data[:3, k] = color
     data[3] = np.clip(1.0 - best / reach, 0.0, 1.0)
     image = module_pom.new_image(f'{material.name}_pom_blend_field', data.reshape(4, H, W)[:, ::-1], is_float=True)
+    floor['spom_blend_field_reach'] = float(reach)
 
     name = f'{FLOOR_BLEND} {material.name}'
     old = bpy.data.node_groups.get(name)
@@ -2671,8 +2871,8 @@ def _floor_side(floor, material, proj, objects, settings, depsgraph=None):
         bpy.data.node_groups.remove(old)
     P = i['Position']
     uv = t.node('ShaderNodeCombineXYZ',
-                t.math('DIVIDE', t.math('ADD', t.vmath('DOT_PRODUCT', P, tuple(mu)), float(offset[0] - lo[0])), float(hi[0] - lo[0])),
-                t.math('DIVIDE', t.math('ADD', t.vmath('DOT_PRODUCT', P, tuple(mv)), float(offset[1] - lo[1])), float(hi[1] - lo[1])),
+                t.math('DIVIDE', t.math('ADD', t.vmath('DOT_PRODUCT', P, tuple(ax_u)), float(o_u - lo[0])), float(hi[0] - lo[0])),
+                t.math('DIVIDE', t.math('ADD', t.vmath('DOT_PRODUCT', P, tuple(ax_v)), float(o_v - lo[1])), float(hi[1] - lo[1])),
                 0.0).outputs[0]
     field = t.named('ShaderNodeTexImage', {'Vector': uv}, image=image, extension='CLIP', interpolation='Linear')
     noise = t.named('ShaderNodeTexNoise', {'Vector': P, 'Scale': 14.0, 'Detail': 3.0, 'Roughness': 0.6},
@@ -2685,13 +2885,18 @@ def _floor_side(floor, material, proj, objects, settings, depsgraph=None):
     out = t.math('MULTIPLY', out, t.lerp(1.8, 0.6, i['Cavity']))
     fade = t.named('ShaderNodeMapRange', {'Value': out, 'From Min': 0.3, 'From Max': 1.0, 'To Min': 1.0, 'To Max': 0.0},
                    interpolation_type='SMOOTHSTEP', clamp=True).outputs['Result']
-    weight = t.math('MULTIPLY', t.math('MULTIPLY', fade, SMOOTH_COLOR), t.math('GREATER_THAN', field.outputs['Alpha'], 0.0))
-    # (its own texture kept, brought to the object's colour: fill against fill)
+    in_field = t.math('MULTIPLY', t.math('GREATER_THAN', field.outputs['Alpha'], 0.0),
+                      t.math('GREATER_THAN', i['Blend Height'], 1e-5))
+    fade_ok = t.math('MULTIPLY', fade, in_field)
+    weight = t.math('MULTIPLY', fade_ok, SMOOTH_COLOR)
+    # (its own texture kept, brought to the object's colour: fill against fill, symmetric darkening with object side)
     floor_fill = _floor_maps(material).get('mean_col') or (0.35, 0.32, 0.28)
     ratio = t.vmath('MULTIPLY', field.outputs['Color'], tuple(1.0 / max(float(c), 0.02) for c in floor_fill[:3]))
-    ratio = t.vmath('MINIMUM', t.vmath('MAXIMUM', ratio, (0.15,) * 3), (2.0,) * 3)
-    tint = t.scale(t.vmath('MULTIPLY', i['Base Color'], ratio), t.math('MULTIPLY_ADD', fade, -SMOOTH_DARKEN, 1.0))
-    t.set(o['Base Color'], module_pom._vlerp(t, i['Base Color'], tint, weight))
+    ratio = t.vmath('MINIMUM', t.vmath('MAXIMUM', ratio, (0.04,) * 3), (4.0,) * 3)
+    tint = t.vmath('MULTIPLY', i['Base Color'], ratio)
+    blended_fl = module_pom._vlerp(t, i['Base Color'], tint, weight)
+    fl_dim = t.math('MULTIPLY_ADD', fade_ok, -0.5 * SMOOTH_DARKEN, 1.0)
+    t.set(o['Base Color'], t.scale(blended_fl, fl_dim))
 
     nt = material.node_tree
     module_pom.ensure_hit_position(pom)
@@ -2717,6 +2922,8 @@ def remove_blend(floor, objects=(), clear_floor_flag=True, reset_params=False):
     floor_mat = bpy.data.materials.get(floor.get('spom_blend_mat', '')) or pom_material(floor)
     if floor_mat is not None and not objects:
         _remove_floor_side(floor_mat)
+        if 'spom_blend_field_reach' in floor:
+            del floor['spom_blend_field_reach']
     attr = _blend_attr(floor_mat) if floor_mat is not None else None
     all_blended = _alive_key(floor, 'spom_blend_objects')
     targets = list(objects) if objects else all_blended
@@ -2805,18 +3012,22 @@ def build_map(floor, objects, settle=False, depsgraph=None, auto=False, pair=Tru
     image['spom_planar'] = 1 if info.get('relief_planar', 0) > 0 or info.get('guard') else 0  # alpha: entry mask
     # ponytail: a coplanar patch and a guarded object in one map: Clip wins, rays entering outside the box do not give way
     image['spom_guard'] = 1 if info.get('guard') and not info.get('relief_planar', 0) else 0
-    image['spom_mutual'] = 1 if info.get('mutual') else 0
+    has_hits = bool(info['touching'])
+    active_contacts = info['touching'] or objects
+    has_ground_contact = any(outranks(o.dimensions, floor.dimensions, o.name, floor.name) for o in active_contacts)
+    image['spom_shadow_guard'] = 1 if (image['spom_guard'] and not has_ground_contact) else 0
+    image['spom_mutual'] = 1 if (has_hits and info.get('mutual')) else 0
     module_pom.set_objects(module_pom.find_node(material.node_tree).node_tree, image)
     floor['spom_objects'] = 1.0
-    active_contacts = info['touching'] or objects
-    floor['spom_contacts'] = {str(k): o for k, o in enumerate(active_contacts)}
+    floor['spom_contacts'] = {str(k): o for k, o in enumerate(info['touching'])} if has_hits else {}
     material.use_transparent_shadow = True  # light reaches the objects' sunk part between the stones
     if floor.get('spom_blend'):
         apply_blend(floor, active_contacts, depsgraph=depsgraph)
     result = dict(info, bake=t1 - t0, image=time.perf_counter() - t1, triangles=0, drops=drops)
-    for o in active_contacts if pair else ():  # a Hewn object that mapped this floor first: again, as a pair (once)
+    for o in (info['touching'] if (pair and has_hits) else ()):  # a Hewn object that mapped this floor first: again, as a pair (once)
         other = bpy.data.images.get(f'{pom_material(o).name}_pom_objects') if pom_material(o) else None
-        if other is not None and floor in contacts(o) and not other.get('spom_mutual'):
+        if (other is not None and floor in contacts(o) and not other.get('spom_mutual')
+                and outranks(floor.dimensions, o.dimensions, floor.name, o.name)):
             build_map(o, contacts(o), depsgraph=depsgraph, auto=auto, pair=False)
     return result
 

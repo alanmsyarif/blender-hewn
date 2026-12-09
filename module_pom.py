@@ -847,6 +847,16 @@ def build_group(name, color_img, images, shadow, relief_shadows=False):
     # with its own march), so the floor lets a light ray through once it reaches an object's outline before the stones,
     # whatever its depth there: a thin 'ray meets the object' band would be lost in the shadow map's texels (EEVEE)
     clear = t.math('SUBTRACT', 1.0, t.math('LESS_THAN', s_in, s))
+    # Guarded Hewn contacts: the neighbour's baked relief sits behind its flat mesh (where EEVEE shades its sunk
+    # surface). If the shadow ray crossed behind that mesh (Mask Alpha = 0) before hitting a floor stone at s, let
+    # light through so the floor does not cast a black band across the sunk relief.
+    obj_as = t.named('ShaderNodeTexImage', {'Vector': _obj_uv(t, ray, s)}, extension='CLIP', interpolation='Closest')
+    obj_as.label = OBJECTS + ' Mask'
+    guard_val = t.node('ShaderNodeValue')
+    guard_val.name = OBJECTS + ' Guard'
+    guard_val.outputs[0].default_value = 0.0
+    clear = t.math('MULTIPLY', clear, t.lerp(1.0, t.math('GREATER_THAN', obj_as.outputs['Alpha'], 0.25),
+                                             guard_val.outputs[0]))
     # Shadow rays (transparent shadows on): the relief casts (Relief Shadows) or the mesh does
     shadow_alpha = t.math('MULTIPLY', alpha, clear) if relief_shadows else clear
     t.set(o['Alpha'], t.lerp(alpha, shadow_alpha, is_shadow))
@@ -927,6 +937,15 @@ def build_group(name, color_img, images, shadow, relief_shadows=False):
             'SUBTRACT', EDGE_CYCLES_NORMAL_PUSH, t.vmath('DOT_PRODUCT', shading_normal, normal)), 0.0),
             t.math('SUBTRACT', 1.0, eevee))
         shading_normal = t.vmath('NORMALIZE', t.vmath('MULTIPLY_ADD', normal, push, shading_normal))
+    if relief_shadows and shadow:
+        # EEVEE does not reject direct light when N_geom . L <= 0; carving the shadow-map rim with Relief Shadows
+        # lets sun leak onto normal-mapped flanks past the terminator. Project N_shading into N . L <= 0 there
+        # (EEVEE only; Cycles enforces the geometric hemisphere natively).
+        geom_n = frame_hit[2] if ray['Edges'] else normal
+        clip = t.math('MULTIPLY', t.math('MAXIMUM', t.vmath('DOT_PRODUCT', shading_normal, light), 0.0),
+                      t.math('MULTIPLY', eevee, t.math('LESS_THAN', t.vmath('DOT_PRODUCT', geom_n, light), 0.0)))
+        shading_normal = t.vmath('NORMALIZE', t.vmath('MULTIPLY_ADD', light, t.math('MULTIPLY', clip, -1.0),
+                                                      shading_normal))
     t.set(o['Normal'], shading_normal)
     t.set(o['Base Color'], t.scale(color, occlusion))
     set_objects(t.nt, images.get('objects'))
@@ -1009,6 +1028,7 @@ def set_objects(group, image):
         size = (float(image.size[0]), float(image.size[1]), 0.0)
     else:
         size = (0.0, 0.0, 0.0)
+    guard_flag = 1.0 if image is not None and image.get('spom_shadow_guard') else 0.0
     for node in group.nodes:
         if node.label == OBJECTS:
             node.image = image
@@ -1040,6 +1060,8 @@ def set_objects(group, image):
                 group.links.new(px.outputs[0], node.inputs['Iterations'])
         elif node.name == OBJECTS_TEXELS:
             node.inputs[1].default_value = size
+        elif node.name == OBJECTS + ' Guard':
+            node.outputs[0].default_value = guard_flag
         elif node.name.startswith(OBJECTS + ' Scale'):
             node.inputs[1].default_value = (1 / box[2], 1 / box[3], 0.0)
         elif node.name == OBJECTS + ' Map':
