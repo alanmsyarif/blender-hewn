@@ -150,7 +150,7 @@
 <header>
   <div class="runhead">
     <span><a href="index.html">Hewn project page</a></span>
-    <span>Preview 0.4.6, free: <a href="https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.6">download from GitHub</a></span>
+    <span>Preview 0.4.8, free: <a href="https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.8">download from GitHub</a></span>
   </div>
   <h1>Hewn: Parallax Relief with Real Outlines</h1>
   <p class="authors"><b>Alan Syarif</b> (Amsy3D), independent</p>
@@ -181,7 +181,7 @@
 </div>
 <div class="meta">
   <p><b>Additional key words:</b> parallax occlusion mapping, relief mapping, silhouettes, contact, Blender, EEVEE, Cycles.</p>
-  <p><b>Availability:</b> version 0.4.6, free, GPL: <a href="https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.6">GitHub release</a>. Step by step with screenshots: <a href="https://github.com/alanmsyarif/blender-hewn/blob/main/docs/user-guide.md">user guide</a>. How it works and how it is measured: <a href="https://github.com/alanmsyarif/blender-hewn/blob/main/docs/development.md">development notes</a>.</p>
+  <p><b>Availability:</b> version 0.4.8, free, GPL: <a href="https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.8">GitHub release</a>. Step by step with screenshots: <a href="https://github.com/alanmsyarif/blender-hewn/blob/main/docs/user-guide.md">user guide</a>. How it works and how it is measured: <a href="https://github.com/alanmsyarif/blender-hewn/blob/main/docs/development.md">development notes</a>.</p>
 </div>
 
 <section id="intro">
@@ -439,7 +439,7 @@
     <li>The relief is cut at the border of the whole texture square, not at the borders of UV islands inside it.</li>
     <li>Back faces are not drawn. A single-sided plane is invisible from behind.</li>
     <li>Mesh edits are picked up when you leave Edit Mode. Deformation by modifiers or armatures is not: the relief keeps to the base mesh.</li>
-    <li>The scale of a Mapping node is used. Its rotation is not.</li>
+    <li>A Mapping node's scale and Z rotation are used (since 0.4.8); 3D X/Y UV rotations are not.</li>
   </ul>
 </section>
 
@@ -468,7 +468,7 @@
 
 <footer class="colophon">
   <p>Hewn is a Blender add-on by Alan Syarif (Amsy3D). The technique is older: silhouette parallax occlusion mapping goes back to curved relief mapping (Oliveira and Policarpo, 2005), and CryEngine 3 ships it as Silhouette POM. The add-on needs Blender 5.0 or later and is developed on Blender 5.3, on Windows. macOS and Linux have not been tested yet. Licence: GPL.</p>
-  <p>Download: <a href="https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.6">version 0.4.6 on GitHub</a>. Step by step with screenshots: <a href="https://github.com/alanmsyarif/blender-hewn/blob/main/docs/user-guide.md">user guide</a>. How it works, how it is measured and what is still open: <a href="https://github.com/alanmsyarif/blender-hewn/blob/main/docs/development.md">development notes</a>.</p>
+  <p>Download: <a href="https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.8">version 0.4.8 on GitHub</a>. Step by step with screenshots: <a href="https://github.com/alanmsyarif/blender-hewn/blob/main/docs/user-guide.md">user guide</a>. How it works, how it is measured and what is still open: <a href="https://github.com/alanmsyarif/blender-hewn/blob/main/docs/development.md">development notes</a>.</p>
 </footer>
 
 </div>

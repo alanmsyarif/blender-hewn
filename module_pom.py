@@ -206,22 +206,41 @@ def texture_size(obj, color_node):
             sy = float(upstream(src_s.node.inputs['Y']).default_value) if src_s.node.inputs['Y'].is_linked and upstream(src_s.node.inputs['Y']).node.bl_idname == 'ShaderNodeValue' else float(src_s.node.inputs['Y'].default_value)
         else:
             sx, sy = scale_in.default_value[0], scale_in.default_value[1]
-        size /= max(0.5 * (abs(sx) + abs(sy)), 1e-6)
+        factor = max(0.5 * (abs(sx) + abs(sy)), 1e-6)
+        size = size * factor if source.node.vector_type == 'TEXTURE' else size / factor
     return size
 
 
+def _effective_scale(scale, vector_type):
+    if vector_type == 'TEXTURE':
+        return tuple(1.0 / v if abs(v) > 1e-9 else 1.0 for v in scale)
+    return tuple(scale)
+
+
 def sync_uv_scale(material):
-    """Copies the Scale of the Mapping feeding the Hewn node into its unlinked 'UV Scale', as Generate does (the
-    Mapping scaled since: the march would shear the relief against its texture). True if it changed."""
+    """Copies the Scale and Z Rotation of the Mapping feeding the Hewn node into its unlinked 'UV Scale' and
+    'UV Rotation', as Generate does (the Mapping changed since: the march would shear or misalign the relief
+    against its texture). True if either changed."""
     pom = find_node(material.node_tree)
     source = upstream(pom.inputs['Vector']) if pom is not None else None
-    if source is None or source.node.bl_idname != 'ShaderNodeMapping' or pom.inputs['UV Scale'].is_linked:
+    if source is None or source.node.bl_idname != 'ShaderNodeMapping':
         return False
-    scale_in = source.node.inputs['Scale']
-    if scale_in.is_linked or tuple(scale_in.default_value) == tuple(pom.inputs['UV Scale'].default_value):
-        return False
-    pom.inputs['UV Scale'].default_value = scale_in.default_value
-    return True
+    changed = False
+    map_node = source.node
+    scale_in = map_node.inputs['Scale']
+    if not pom.inputs['UV Scale'].is_linked and not scale_in.is_linked:
+        eff = _effective_scale(scale_in.default_value, map_node.vector_type)
+        if tuple(round(v, 7) for v in eff) != tuple(round(v, 7) for v in pom.inputs['UV Scale'].default_value):
+            pom.inputs['UV Scale'].default_value = eff
+            changed = True
+    if 'UV Rotation' in pom.inputs and not pom.inputs['UV Rotation'].is_linked:
+        rot_in = map_node.inputs['Rotation']
+        if not rot_in.is_linked:
+            rz = float(rot_in.default_value[2])
+            if abs(rz - float(pom.inputs['UV Rotation'].default_value)) > 1e-7:
+                pom.inputs['UV Rotation'].default_value = rz
+                changed = True
+    return changed
 
 
 def bake_surface_attributes(mesh):
@@ -566,14 +585,14 @@ def _is_eevee(t):
     return zone.outputs['Eevee']
 
 
-def build_group(name, color_img, images, shadow, relief_shadows=False):
+def build_group(name, color_img, images, shadow, relief_shadows=False, mapping_type='POINT'):
     """Builds (or rebuilds) the POM node group 'name'. 'images' holds Blender images for 'height',
     'normal' and optionally 'ao', 'roughness' & 'wall' (with 'base' & 'detail'). 'relief_shadows' : shadow
     rays reaching a back face run the march too, seen from the front (see generate)."""
     steps, refines, shadow_steps, step_texels = QUALITY_PRESETS['MEDIUM']
     inputs = [('Vector', 'Vector'), ('Depth', 'Float', 0.03), ('UV Scale', 'Vector', (1.0, 1.0, 1.0)),
-              ('Tile', 'Float', 0.0), ('Clip Margin', 'Float', 0.0), ('Steps', 'Int', steps),
-              ('Refine Steps', 'Int', refines), ('Normal Strength', 'Float', 1.0),
+              ('UV Rotation', 'Float', 0.0), ('Tile', 'Float', 0.0), ('Clip Margin', 'Float', 0.0),
+              ('Steps', 'Int', steps), ('Refine Steps', 'Int', refines), ('Normal Strength', 'Float', 1.0),
               ('AO Strength', 'Float', 1.0), ('Dither', 'Float', 1.0), ('Wall Fix', 'Float', 1.0),
               ('Floor Cut', 'Float', 0.0), ('Step Texels', 'Float', step_texels), ('Max Steps', 'Int', MAX_STEPS)]
     if shadow:
@@ -583,8 +602,32 @@ def build_group(name, color_img, images, shadow, relief_shadows=False):
                ('Normal', 'Vector'), ('Alpha', 'Float'), ('Hit Position', 'Vector'),
                ('Cavity', 'Float')]
     t, i, o = _new_group(name, inputs, outputs)
+    t.nt.interface.items_tree['UV Rotation'].subtype = 'ANGLE'
     floor_cut = t.nt.interface.items_tree['Floor Cut']
     floor_cut.min_value, floor_cut.max_value = 0.0, 1.0
+
+    # Linear Jacobian of the upstream Mapping node (2D mesh UV delta <-> texture UV delta):
+    # POINT/VECTOR: dt = R(+rot) * (scale * du); TEXTURE: dt = (1/scale) * (R(-rot) * du) with 1/scale in UV Scale.
+    neg_rot = t.math('MULTIPLY', i['UV Rotation'], -1.0)
+    is_tex_map = mapping_type == 'TEXTURE'
+
+    def map_vec(v):
+        if is_tex_map:
+            rot_v = t.named('ShaderNodeVectorRotate', {'Vector': v, 'Angle': neg_rot},
+                            rotation_type='Z_AXIS').outputs['Vector']
+            return t.vmath('MULTIPLY', rot_v, i['UV Scale'])
+        return t.named('ShaderNodeVectorRotate', {'Vector': t.vmath('MULTIPLY', v, i['UV Scale']),
+                                                  'Angle': i['UV Rotation']},
+                       rotation_type='Z_AXIS').outputs['Vector']
+
+    def unmap_vec(v):
+        if is_tex_map:
+            return t.named('ShaderNodeVectorRotate', {'Vector': t.vmath('DIVIDE', v, i['UV Scale']),
+                                                      'Angle': i['UV Rotation']},
+                           rotation_type='Z_AXIS').outputs['Vector']
+        rot_v = t.named('ShaderNodeVectorRotate', {'Vector': v, 'Angle': neg_rot},
+                        rotation_type='Z_AXIS').outputs['Vector']
+        return t.vmath('DIVIDE', rot_v, i['UV Scale'])
 
     # World space frame : UV derivatives (baked) & shading normal
     geo = t.node('ShaderNodeNewGeometry').outputs
@@ -719,7 +762,7 @@ def build_group(name, color_img, images, shadow, relief_shadows=False):
     NB = t.math('DIVIDE', t.math('MULTIPLY', t.math('MULTIPLY', t_max, t_max), q),
                 t.math('MULTIPLY', depth, -2.0))
     vel_mesh = t.scale(vel, t_max)
-    vel_tex = t.vmath('MULTIPLY', vel_mesh, i['UV Scale'])
+    vel_tex = map_vec(vel_mesh)
 
     # Object map in mesh UV, box (origin, size) set by set_objects: uv -> (uv - origin) / size
     obj_map = t.node('ShaderNodeVectorMath', mesh_uv, operation='MULTIPLY_ADD')
@@ -731,8 +774,8 @@ def build_group(name, color_img, images, shadow, relief_shadows=False):
     for re in raw_edges:
         edges.append(dict(
             Frame=re['frame'],
-            UV=t.vmath('MULTIPLY_ADD', t.vmath('SUBTRACT', re['there'], mesh_uv), i['UV Scale'], i['Vector']),
-            Vel=t.vmath('MULTIPLY', t.scale(re['vel_dir'], t_max), i['UV Scale']),
+            UV=t.vmath('ADD', map_vec(t.vmath('SUBTRACT', re['there'], mesh_uv)), i['Vector']),
+            Vel=map_vec(t.scale(re['vel_dir'], t_max)),
             Under=t.math('SUBTRACT', t.lerp(10.0, re['under'], re['valid']), 1.0),
             Rate=t.math('MULTIPLY', t.math('MULTIPLY', re['c_edge'], t_max), re['valid']),
             Away=t.math('MULTIPLY', re['valid'], re['is_away']),
@@ -847,6 +890,16 @@ def build_group(name, color_img, images, shadow, relief_shadows=False):
     # with its own march), so the floor lets a light ray through once it reaches an object's outline before the stones,
     # whatever its depth there: a thin 'ray meets the object' band would be lost in the shadow map's texels (EEVEE)
     clear = t.math('SUBTRACT', 1.0, t.math('LESS_THAN', s_in, s))
+    # Guarded Hewn contacts: the neighbour's baked relief sits behind its flat mesh (where EEVEE shades its sunk
+    # surface). If the shadow ray crossed behind that mesh (Mask Alpha = 0) before hitting a floor stone at s, let
+    # light through so the floor does not cast a black band across the sunk relief.
+    obj_as = t.named('ShaderNodeTexImage', {'Vector': _obj_uv(t, ray, s)}, extension='CLIP', interpolation='Closest')
+    obj_as.label = OBJECTS + ' Mask'
+    guard_val = t.node('ShaderNodeValue')
+    guard_val.name = OBJECTS + ' Guard'
+    guard_val.outputs[0].default_value = 0.0
+    clear = t.math('MULTIPLY', clear, t.lerp(1.0, t.math('GREATER_THAN', obj_as.outputs['Alpha'], 0.25),
+                                             guard_val.outputs[0]))
     # Shadow rays (transparent shadows on): the relief casts (Relief Shadows) or the mesh does
     shadow_alpha = t.math('MULTIPLY', alpha, clear) if relief_shadows else clear
     t.set(o['Alpha'], t.lerp(alpha, shadow_alpha, is_shadow))
@@ -858,8 +911,24 @@ def build_group(name, color_img, images, shadow, relief_shadows=False):
     t.set(o['Specular'], t.math('MULTIPLY', occlusion, 0.5))
     if 'roughness' in images:
         t.set(o['Roughness'], t.tex(images['roughness'], uv))
+    # Rotate tangent-space normal XY by J^T (R(-rot) for POINT/VECTOR, R(+rot) for TEXTURE) and preserve negative
+    # scale sign flips so lighting matches rotated/flipped textures in mesh tangent space (identity at rot=0, scale>0).
+    n_raw = t.tex(images['normal'], uv)
+    n_dec = t.vmath('MULTIPLY_ADD', n_raw, (2.0, 2.0, 2.0), (-1.0, -1.0, -1.0))
+    sc_xyz = t.node('ShaderNodeSeparateXYZ', i['UV Scale']).outputs
+    n_sign = t.node('ShaderNodeCombineXYZ',
+                    t.math('MULTIPLY_ADD', t.math('LESS_THAN', sc_xyz[0], 0.0), -2.0, 1.0),
+                    t.math('MULTIPLY_ADD', t.math('LESS_THAN', sc_xyz[1], 0.0), -2.0, 1.0), 1.0).outputs[0]
+    if is_tex_map:
+        n_rot = t.named('ShaderNodeVectorRotate', {'Vector': t.vmath('MULTIPLY', n_dec, n_sign),
+                                                   'Angle': i['UV Rotation']},
+                        rotation_type='Z_AXIS').outputs['Vector']
+    else:
+        n_rot = t.vmath('MULTIPLY', t.named('ShaderNodeVectorRotate', {'Vector': n_dec, 'Angle': neg_rot},
+                                            rotation_type='Z_AXIS').outputs['Vector'], n_sign)
+    n_enc = t.vmath('MULTIPLY_ADD', n_rot, (0.5, 0.5, 0.5), (0.5, 0.5, 0.5))
     shading_normal = t.named('ShaderNodeNormalMap', {'Strength': i['Normal Strength'],
-                                                     'Color': t.tex(images['normal'], uv)}).outputs['Normal']
+                                                     'Color': n_enc}).outputs['Normal']
     color = t.tex(color_img, uv)
 
     if 'wall' in images:
@@ -876,7 +945,7 @@ def build_group(name, color_img, images, shadow, relief_shadows=False):
         # One pixel uphill in texture space & in world space
         up_tex = t.vmath('DIVIDE', t.scale(to_edge, t.math('DIVIDE', 1.0, t.math('MAXIMUM', length, 1e-3))),
                          (*color_img.size, 1.0))
-        up_mesh = t.node('ShaderNodeSeparateXYZ', t.vmath('DIVIDE', up_tex, i['UV Scale'])).outputs
+        up_mesh = t.node('ShaderNodeSeparateXYZ', unmap_vec(up_tex)).outputs
         up_world = t.vmath('MULTIPLY_ADD', tu, up_mesh[0], t.scale(tv, up_mesh[1]))
         texel = t.math('MAXIMUM', t.vmath('LENGTH', up_world), 1e-9)
         # Pixels below the plateau (map, not the ray depth: the march's error would ripple the fold)
@@ -902,7 +971,7 @@ def build_group(name, color_img, images, shadow, relief_shadows=False):
         la, lb, lc = decompose(light)
         travel = t.math('DIVIDE', t.math('MULTIPLY', hit_depth, depth), t.math('MAXIMUM', lc, MIN_COS))
         light_mesh = t.scale(t.node('ShaderNodeCombineXYZ', la, lb, 0.0).outputs[0], travel)
-        light_vel = t.vmath('MULTIPLY', light_mesh, i['UV Scale'])
+        light_vel = map_vec(light_mesh)
         # Sample at fraction f of the way up, occlusion weighted by g = 1 - f (near occluders: harder). Objects in the
         # relief layer (object map) are not occluders here: their cast shadow (EEVEE / Cycles) already removes the
         # light, and this darkening scales the base colour, so it would remove the sky light too (black where true
@@ -927,6 +996,15 @@ def build_group(name, color_img, images, shadow, relief_shadows=False):
             'SUBTRACT', EDGE_CYCLES_NORMAL_PUSH, t.vmath('DOT_PRODUCT', shading_normal, normal)), 0.0),
             t.math('SUBTRACT', 1.0, eevee))
         shading_normal = t.vmath('NORMALIZE', t.vmath('MULTIPLY_ADD', normal, push, shading_normal))
+    if relief_shadows and shadow:
+        # EEVEE does not reject direct light when N_geom . L <= 0; carving the shadow-map rim with Relief Shadows
+        # lets sun leak onto normal-mapped flanks past the terminator. Project N_shading into N . L <= 0 there
+        # (EEVEE only; Cycles enforces the geometric hemisphere natively).
+        geom_n = frame_hit[2] if ray['Edges'] else normal
+        clip = t.math('MULTIPLY', t.math('MAXIMUM', t.vmath('DOT_PRODUCT', shading_normal, light), 0.0),
+                      t.math('MULTIPLY', eevee, t.math('LESS_THAN', t.vmath('DOT_PRODUCT', geom_n, light), 0.0)))
+        shading_normal = t.vmath('NORMALIZE', t.vmath('MULTIPLY_ADD', light, t.math('MULTIPLY', clip, -1.0),
+                                                      shading_normal))
     t.set(o['Normal'], shading_normal)
     t.set(o['Base Color'], t.scale(color, occlusion))
     set_objects(t.nt, images.get('objects'))
@@ -1009,6 +1087,7 @@ def set_objects(group, image):
         size = (float(image.size[0]), float(image.size[1]), 0.0)
     else:
         size = (0.0, 0.0, 0.0)
+    guard_flag = 1.0 if image is not None and image.get('spom_shadow_guard') else 0.0
     for node in group.nodes:
         if node.label == OBJECTS:
             node.image = image
@@ -1040,6 +1119,8 @@ def set_objects(group, image):
                 group.links.new(px.outputs[0], node.inputs['Iterations'])
         elif node.name == OBJECTS_TEXELS:
             node.inputs[1].default_value = size
+        elif node.name == OBJECTS + ' Guard':
+            node.outputs[0].default_value = guard_flag
         elif node.name.startswith(OBJECTS + ' Scale'):
             node.inputs[1].default_value = (1 / box[2], 1 / box[3], 0.0)
         elif node.name == OBJECTS + ' Map':
@@ -1405,9 +1486,12 @@ def generate(obj, material, color_node, maps, depth=0.03, quality='MEDIUM', tile
     edges = bake_edges(material)
     if edges is not None:
         images['edges'] = edges
+    source = upstream(color_node.inputs['Vector'])
+    map_node = source.node if source is not None and source.node.bl_idname == 'ShaderNodeMapping' else None
+    mapping_type = map_node.vector_type if map_node is not None else 'POINT'
     # One group per material : rebuilding a group drops the output links of all its users
     group = build_group(f'{NODE_NAME} {material.name}', color_node.image, images, shadow=light is not None,
-                        relief_shadows=relief_shadows)
+                        relief_shadows=relief_shadows, mapping_type=mapping_type)
 
     if node_tree.animation_data is not None:
         for fcurve in list(node_tree.animation_data.drivers):
@@ -1429,23 +1513,58 @@ def generate(obj, material, color_node, maps, depth=0.03, quality='MEDIUM', tile
             pom.inputs[name].default_value = value
     pom.inputs['Tile'].default_value = float(tile)
 
-    # Same texture coordinates as the color image (e.g. from a Mapping node, whose scale is used, including linked Scale)
-    for lk in list(pom.inputs['UV Scale'].links):
-        links.remove(lk)
+    # Same texture coordinates as the color image (e.g. from a Mapping node, whose scale and Z rotation are used)
+    for sock_name in ('UV Scale', 'UV Rotation'):
+        for lk in list(pom.inputs[sock_name].links):
+            links.remove(lk)
     pom.inputs['UV Scale'].default_value = (1.0, 1.0, 1.0)
-    source = upstream(color_node.inputs['Vector'])
-    if source is not None:
-        if source.node.bl_idname == 'ShaderNodeMapping':
-            scale_in = source.node.inputs['Scale']
-            if scale_in.is_linked:
-                links.new(upstream(scale_in), pom.inputs['UV Scale'])
+    pom.inputs['UV Rotation'].default_value = 0.0
+    used_helpers = set()
+    if map_node is not None:
+        scale_in = map_node.inputs['Scale']
+        if scale_in.is_linked:
+            if mapping_type == 'TEXTURE':
+                inv_name = NODE_NAME + ' UV Scale Inv'
+                inv_node = nodes.get(inv_name) or nodes.new('ShaderNodeVectorMath')
+                inv_node.name = inv_node.label = inv_name
+                inv_node.operation = 'DIVIDE'
+                inv_node.inputs[0].default_value = (1.0, 1.0, 1.0)
+                inv_node.location = (pom.location[0] - 180, pom.location[1] - 120)
+                links.new(upstream(scale_in), inv_node.inputs[1])
+                links.new(inv_node.outputs['Vector'], pom.inputs['UV Scale'])
+                used_helpers.add(inv_name)
             else:
-                pom.inputs['UV Scale'].default_value = scale_in.default_value
-    else:
+                links.new(upstream(scale_in), pom.inputs['UV Scale'])
+        else:
+            pom.inputs['UV Scale'].default_value = _effective_scale(scale_in.default_value, mapping_type)
+        rot_in = map_node.inputs['Rotation']
+        if rot_in.is_linked:
+            src_r = upstream(rot_in)
+            if src_r.node.bl_idname == 'ShaderNodeCombineXYZ':
+                z_in = src_r.node.inputs['Z']
+                if z_in.is_linked:
+                    links.new(upstream(z_in), pom.inputs['UV Rotation'])
+                else:
+                    pom.inputs['UV Rotation'].default_value = z_in.default_value
+            else:
+                rot_name = NODE_NAME + ' UV Rot'
+                rot_node = nodes.get(rot_name) or nodes.new('ShaderNodeSeparateXYZ')
+                rot_node.name = rot_node.label = rot_name
+                rot_node.location = (pom.location[0] - 180, pom.location[1] - 240)
+                links.new(src_r, rot_node.inputs['Vector'])
+                links.new(rot_node.outputs['Z'], pom.inputs['UV Rotation'])
+                used_helpers.add(rot_name)
+        else:
+            pom.inputs['UV Rotation'].default_value = rot_in.default_value[2]
+    elif source is None:
         uv_node = nodes.get(NODE_NAME + ' UV') or nodes.new('ShaderNodeTexCoord')
         uv_node.name = uv_node.label = NODE_NAME + ' UV'
         uv_node.location = (color_node.location[0] - 200, color_node.location[1])
         source = uv_node.outputs['UV']
+    for helper_name in (NODE_NAME + ' UV Scale Inv', NODE_NAME + ' UV Rot'):
+        if helper_name not in used_helpers and helper_name in nodes:
+            nodes.remove(nodes[helper_name])
+    pom['spom_mapping_type'] = mapping_type
     links.new(source, pom.inputs['Vector'])
 
     if bsdf is None:

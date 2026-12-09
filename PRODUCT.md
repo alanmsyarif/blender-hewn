@@ -17,9 +17,9 @@ Static HTML, CSS, and vanilla JavaScript served directly from `docs/` on GitHub 
 
 ## Product Purpose
 
-**Hewn** (v0.4.6, GPL-3.0, by Alan Syarif / Amsy3D) turns an existing PBR texture set into a silhouette parallax occlusion material for Blender 5.0+ (EEVEE and Cycles) in one click. The GitHub Pages site serves both as a detailed landing page demonstrating real rendered proof and as full browsable HTML documentation (`index.html`, `guide.html`, `reference.html`), while keeping the companion academic paper (`paper.html`) intact.
+**Hewn** (v0.4.8, GPL-3.0, by Alan Syarif / Amsy3D) turns an existing PBR texture set into a silhouette parallax occlusion material for Blender 5.0+ (EEVEE and Cycles) in one click. The GitHub Pages site serves both as a detailed landing page demonstrating real rendered proof and as full browsable HTML documentation (`index.html`, `guide.html`, `reference.html`), while keeping the companion academic paper (`paper.html`) intact.
 
-Success means a visitor can verify the silhouette and contact results visually in seconds, download `Hewn-v0.4.6.zip`, and complete installation, material generation, node tweaking, Contact / Blend setup, and troubleshooting directly on the site without hunting through raw GitHub Markdown files.
+Success means a visitor can verify the silhouette and contact results visually in seconds, download `Hewn-v0.4.8.zip`, and complete installation, material generation, node tweaking, Contact / Blend setup, and troubleshooting directly on the site without hunting through raw GitHub Markdown files.
 
 ## Positioning
 
@@ -33,9 +33,9 @@ Unlike plain parallax shaders (which keep smooth mesh outlines and flat straight
 
 ## Capabilities and Constraints
 
-- **Current release:** `v0.4.6` (`Hewn-v0.4.6.zip`, `0.109 MB`, zero external Python dependencies).
+- **Current release:** `v0.4.8` (`Hewn-v0.4.8.zip`, `0.113 MB`, zero external Python dependencies).
 - **Core features:** 1-click Generate from wired or sibling PBR maps (Poly Haven, ambientCG, common names; 8/16-bit/float heights; OpenGL/DirectX normals; derived missing normal/AO/height, never invents roughness); silhouette breaking on curved meshes (spheres, cylinders, organic forms) and convex sharp edges (> 30°, up to 4 sharp neighbours per face, interior edge march and Cycles fixes in 0.4.6); per-pixel adaptive `Step Texels` in EEVEE; self-shadows toward a driven Light; optional `Relief Shadows`; `Floor Cut`; `Wall Fix`; automatic Object Map `Contact` with `Settle objects`, `Auto update`, mutual Hewn-on-Hewn contact, 3+ overlapping Hewn surfaces, and per-floor `Blend into floor` (loose-floor sediment/grains with `Blend Height` 10–55 mm auto-scaled / 0–1 m range, `Coverage` 0.50, `Slope Min` 0.35, `< 1 ms` live sliders, 16-bit Floor Surface Maps on curved/seamed floors, `Floor Cut` gating, plus experimental `Smooth` mode).
-- **Known limits (must be stated honestly):** Relief carves inward only (never extends past mesh); Cycles caps at 64 steps on 5.3 / 32 on older 5.x (32 for sharp edges and object map); no modifier/armature deformation; single-sided back faces discarded; Mapping scale supported, rotation not; UV square clipped, not inner island borders; `Wall Fix` not clean on every scanned set; Cycles contact needs ground or dark world beneath the floor; macOS/Linux untested.
+- **Known limits (must be stated honestly):** Relief carves inward only (never extends past mesh); Cycles caps at 64 steps on 5.3 / 32 on older 5.x (32 for sharp edges and object map); no modifier/armature deformation; single-sided back faces discarded; Mapping scale and Z rotation supported (3D X/Y rotation not); UV square clipped, not inner island borders; `Wall Fix` not clean on every scanned set; Cycles contact needs ground or dark world beneath the floor; macOS/Linux untested.
 - **Hard constraints:** Zero fabricated benchmarks, testimonials, or features; preserve exact Blender UI labels (`Generate Hewn Material`, `Seamless (tile)`, `Invert relief`, `Normal Map`, `Relief Shadows`, `Settle objects`, `Auto update`, `Blend into floor`, `Smooth`, `Blend Height`, `Coverage`, `Slope Min`, `Contact`, `Remove`); keep `docs/paper.html` intact.
 
 ## Brand Commitments

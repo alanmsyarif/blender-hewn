@@ -50,7 +50,7 @@ whose outline is never seen.
 
 ## 1. Install
 
-1. Download `Hewn-v0.4.6.zip` from the
+1. Download `Hewn-v0.4.8.zip` from the
    [Releases page](https://github.com/alanmsyarif/blender-hewn/releases) (do not unzip it).
 2. **Edit > Preferences > Add-ons**, the drop-down arrow at the top right of the list, **Install from Disk...**, pick the zip.
 3. Tick **Hewn** in the list. Nothing else to install: no Python packages, no model download.
@@ -270,7 +270,7 @@ and the object's own sunk surface shows. Light reaches the sunk part between the
   is on the base mesh).
 - AO and the wall map's wall / no-wall decision are baked for the panel Depth. The node's Depth input rescales the
   relief and the wall fold, not the AO: re-run Generate after a large Depth change.
-- A Mapping node's scale is used, its rotation is not.
+- A Mapping node's scale and Z rotation are used (`POINT`, `VECTOR`, `TEXTURE`, since 0.4.8); 3D X/Y UV rotations are not.
 - Sharp edges (a cube, a wall's corner; 0.4.5, interior edge stretching and Cycles fixes in 0.4.6): where two faces of
   one Hewn material meet at more than 30°, each is also cut by the other's relief, as real displacement carved inward
   would be: the outline breaks there, and between two faces seen together rays continue into the neighbour's relief
