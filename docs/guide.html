@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>User Guide — Hewn for Blender 5</title>
-<meta name="description" content="Complete Blender 5 user guide for Hewn v0.4.7: installation, PBR map detection, panel settings, live node inputs, Contact, Blend into floor, Smooth mode, limits, and troubleshooting.">
+<meta name="description" content="Complete Blender 5 user guide for Hewn v0.4.8: installation, PBR map detection, panel settings, live node inputs, Contact, Blend into floor, Smooth mode, limits, and troubleshooting.">
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="stylesheet" href="assets/site.css">
 </head>
@@ -15,7 +15,7 @@
   <div class="topbar-inner">
     <a class="brand" href="index.html">
       <span class="brand-name">Hewn</span>
-      <span class="brand-ver">v0.4.7 · Blender 5.0+</span>
+      <span class="brand-ver">v0.4.8 · Blender 5.0+</span>
     </a>
     <button class="menu-btn" id="menu-btn" type="button" aria-expanded="false" aria-controls="nav-links">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
@@ -29,9 +29,9 @@
         <li><a href="paper.html">Paper</a></li>
         <li><a href="https://github.com/alanmsyarif/blender-hewn">GitHub</a></li>
         <li>
-          <a class="nav-dl" href="https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.7">
+          <a class="nav-dl" href="https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.8">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>
-            <span>Download v0.4.7</span>
+            <span>Download v0.4.8</span>
           </a>
         </li>
       </ul>
@@ -46,7 +46,7 @@
       <p>Step-by-step instructions for installing Hewn, generating parallax materials with broken outlines, configuring Contact and loose-floor blending, and resolving common messages in Blender 5.</p>
     </div>
     <div class="doc-masthead-meta">
-      Version 0.4.7 · EEVEE &amp; Cycles<br>
+      Version 0.4.8 · EEVEE &amp; Cycles<br>
       Tested on Blender 5.0 &amp; 5.3 (Windows)
     </div>
   </div>
@@ -87,7 +87,7 @@
         <strong>Screenshot note:</strong> Hewn was called <em>Silhouette POM</em> up to version 0.3.1, and the workspace captures below predate the rename. They show the tab <strong>SPOM</strong>, node <strong>Silhouette POM</strong>, and button <strong>Generate Silhouette POM Material</strong>, which are now <strong>Hewn</strong>, <strong>Hewn</strong>, and <strong>Generate Hewn Material</strong>.
       </div>
       <ol>
-        <li>Download <code>Hewn-v0.4.7.zip</code> (0.112 MB) from <a href="https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.7">GitHub Releases</a>. Do not unzip it.</li>
+        <li>Download <code>Hewn-v0.4.8.zip</code> (0.113 MB) from <a href="https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.8">GitHub Releases</a>. Do not unzip it.</li>
         <li>In Blender 5.0+, open <strong>Edit &gt; Preferences &gt; Add-ons</strong>, click the drop-down arrow at the top right of the list, choose <strong>Install from Disk...</strong>, and select the zip.</li>
         <li>Tick <strong>Hewn</strong> in the list. No Python packages or external downloads are needed.</li>
         <li>If an older copy (or Silhouette POM 0.3.x) was installed, restart Blender once. Existing 0.3.x and 0.4.0 files keep working; their node groups upgrade in-place when opened or blended.</li>
@@ -289,7 +289,7 @@ Material Output Displacement link muted (unmute it to go back to true displaceme
         <li><strong>Cycles Contact lighting from below:</strong> with nothing under the floor, bounce rays going downward from a sunk base hit the sky. Add a ground plane or dark world below the floor. (EEVEE is unaffected.)</li>
         <li><strong>Blender 5.0 EEVEE sunk band:</strong> the thin sunk band of a contact object can vary slightly in shading between renders on 5.0; 5.3 is consistent.</li>
         <li><strong>Sharp edges (0.4.5 / 0.4.6):</strong> convex edges (&gt; 30°, one Hewn material, up to 4 sharp neighbours per face, no modifiers) break and interlock without edge stretching. Stone tops still meet in a ridge along the corner (as with inward displacement—bevel the mesh for rounded corners). Adds ~20% EEVEE / ~85% Cycles render time on sharp-edged meshes only. Re-run Generate after adding the first sharp edge, removing a modifier, or upgrading from 0.4.5.</li>
-        <li><strong>Other mesh/UV limits:</strong> back faces discarded; no modifier/armature deformation; Mapping scale used, rotation ignored; only the outer UV square clips, not inner island borders; Wall Fix can pale or soften deep scanned stone flanks; Windows tested (macOS &amp; Linux untested).</li>
+        <li><strong>Other mesh/UV limits:</strong> back faces discarded; no modifier/armature deformation; Mapping scale and Z rotation supported (3D X/Y rotation not); only the outer UV square clips, not inner island borders; Wall Fix can pale or soften deep scanned stone flanks; Windows tested (macOS &amp; Linux untested).</li>
       </ul>
     </section>
 
@@ -358,7 +358,7 @@ Material Output Displacement link muted (unmute it to go back to true displaceme
     <div>
       <p class="footer-heading">Project</p>
       <ul>
-        <li><a href="https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.7">Download v0.4.7</a></li>
+        <li><a href="https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.8">Download v0.4.8</a></li>
         <li><a href="https://github.com/alanmsyarif/blender-hewn">GitHub Repository</a></li>
         <li><a href="https://github.com/alanmsyarif/blender-hewn/issues">Issues</a></li>
       </ul>

@@ -186,7 +186,8 @@ def _object_relief(obj):
 def relief_key(obj):
     """What an object's own relief depends on (contact fingerprint), None without one."""
     relief = _object_relief(obj)
-    return relief and (relief.material.name, relief.depth, relief.mapping, relief.pom.inputs['Tile'].default_value)
+    return relief and (relief.material.name, relief.depth, relief.mapping, relief.mapping_type,
+                       relief.pom.inputs['Tile'].default_value)
 
 
 def _object_mesh(objects, depsgraph=None, relief=False):
@@ -317,6 +318,11 @@ class Relief:
         self.sink = 0.0  # m: baked this much deeper than the shader carves it (_bake, GUARD_SINK)
         self._height = None
 
+    @property
+    def uv_scale(self):
+        s = np.maximum(np.abs(np.array(self.mapping[2][:2], np.float64)), 1e-9)
+        return (1.0 / s) if self.mapping_type == 'TEXTURE' else s
+
     def height(self, uv):
         """Relief height (0..1, 1 = floor surface) at mesh UVs (N,2)."""
         if self._height is None:
@@ -330,9 +336,9 @@ def _grid(relief, box, spacing):
     Returns origin, step and shape covering box."""
     loc, rot, scale = relief.mapping
     size = np.array(relief.image.size, np.float64)
-    texel = 1.0 / (size * np.maximum(np.abs(scale[:2]), 1e-9))  # one height texel in mesh UV
+    texel = 1.0 / (size * relief.uv_scale)  # one height texel in mesh UV
     step = texel * spacing
-    if any(rot):
+    if any(rot) or relief.mapping_type == 'TEXTURE':
         step[:] = step.min()
         origin = box[0]
     else:
@@ -615,8 +621,7 @@ def _relief_texel(verts, tris, corner_uv, rid, reliefs):
         e1, e2 = UV[:, 1] - UV[:, 0], UV[:, 2] - UV[:, 0]
         uv_area = np.abs(e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]).sum()
         if uv_area > 0:
-            scale = np.maximum(np.abs(np.array(relief.mapping[2][:2])), 1e-9)
-            sizes.append(math.sqrt(area / uv_area) / (np.array(relief.image.size) * scale).max())
+            sizes.append(math.sqrt(area / uv_area) / (np.array(relief.image.size) * relief.uv_scale).max())
     return min(sizes) if sizes else None
 
 
@@ -1025,8 +1030,7 @@ def _bake(surface, relief, objects, depsgraph=None):
         # Objects with their own relief: their relief surface, finely split in the floor's layer
         n = _unit(_surface_world_normals(surface, near_idx).reshape(-1, 3).mean(0))
         h = near.reshape(-1, 3) @ n
-        scale = np.maximum(np.abs(np.array(relief.mapping[2][:2])), 1e-9)
-        floor_texel = float(np.min(wpu_xy / (np.array(relief.image.size) * scale)))
+        floor_texel = float(np.min(wpu_xy / (np.array(relief.image.size) * relief.uv_scale)))
         # Open Hewn sheets (meshes with boundary edges, e.g. floor planes or upright single-sided walls) cannot use
         # closed cross-section winding: mark everything behind their relief solid via _side below.
         open_hewn = set()
@@ -1126,8 +1130,7 @@ def _bake(surface, relief, objects, depsgraph=None):
     if not len(pts):
         return empty[0], empty[1], dict(info, shape=(4, 4))
     # Texel: MAP_MAX over the footprint, not finer than TEXEL_MIN height texels; square in world units (per axis)
-    scale = np.maximum(np.abs(np.array(relief.mapping[2][:2])), 1e-9)
-    height_texel = float(np.min(wpu_xy / (np.array(relief.image.size) * scale)))
+    height_texel = float(np.min(wpu_xy / (np.array(relief.image.size) * relief.uv_scale)))
     lo, hi = pts.min(0), pts.max(0)
     world_span = float(np.max((hi - lo) * wpu_xy))
     texel = max(world_span / (MAP_MAX - 4), height_texel * TEXEL_MIN)
@@ -1622,8 +1625,7 @@ def _estimate_grain_size(surface, relief):
     """Estimates the floor's characteristic loose grain diameter (world metres) via height-gradient autocorrelation
     around ~1 mm/px, cached on the height image by world texel size to avoid 4K reads / FFTs on live updates."""
     wpu_xy = _world_per_uv_xy(surface)
-    scale = np.maximum(np.abs(np.array(relief.mapping[2][:2])), 1e-9)
-    texel = float(np.mean(wpu_xy / (np.array(relief.image.size) * scale)))
+    texel = float(np.mean(wpu_xy / (np.array(relief.image.size) * relief.uv_scale)))
     cache_key = f'{texel:.6f}'
     if relief.image.get('spom_grain_key') == cache_key and 'spom_grain_val' in relief.image:
         return float(relief.image['spom_grain_val'])

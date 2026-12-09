@@ -94,7 +94,7 @@ flowchart LR
 | Mesh bake, images, node group, wiring | `module_pom.py` | `generate(obj, material, color_node, maps, depth, quality, tile, light, relief_shadows)` |
 | UI | `__init__.py` | operator `spom.generate`, properties `scene.spom` |
 
-The add-on has no dependency beyond what Blender ships. The zip is 0.112 MB.
+The add-on has no dependency beyond what Blender ships. The zip is 0.113 MB.
 
 ## Maps
 
@@ -372,7 +372,7 @@ Scripts under `dev/` are documented in `dev/README.md`.
 - Cycles marches at most 64 steps (the object-map test 32); more overflows the SVM stack. On Blender 5.0 the ceiling is lower (Steps 64 overflows, the material renders black; 32 works; 48 not tested), so `CYCLES_MAX_STEPS` is 32 below 5.3 (5.1 / 5.2 untested). The cap is fixed in the graph at Generate.
 - The relief can only cut into the silhouette, never extend it.
 - Back faces are discarded : a single-sided plane is invisible from behind.
-- A Mapping node's scale is used, its rotation is not.
+- A Mapping node's scale and Z rotation are used (`POINT`, `VECTOR`, `TEXTURE`, since 0.4.8); 3D X/Y UV rotations are not.
 - Only the UV square is clipped, not island borders inside it. Convex sharp edges (> 30°, same Hewn material, up to 4 sharp neighbours per face, no modifiers) break since 0.4.5 (with interior edge stretching and Cycles fixes in 0.4.6); other sharp boundaries stay straight.
 - UV sphere poles pinch as the texture does; non-seamless textures show their tile seam.
 - Self-shadow darkens the base colour, so it also darkens ambient light slightly. Turning the shading normal away from the light instead was tried and was no closer to ground truth.
@@ -517,7 +517,7 @@ Before blending the floor's material onto objects that stand in it, we measured 
 - **Performance.** Interactive 1-sample viewport FPS not measured (live EEVEE viewport vs F12 parity is verified). Not built : cone stepping (simulated, no gain at 82°, 31–33 s precompute per 4K map), an early exit (the Repeat zone has none).
 - **Figures.** `dev/compare.py` only renders the wall-fix comparison. The photo figures are not reproducible from the repo and should be redone on scanned sets : limb close-ups, reference shader (its panel is a Blender 4.4 render), quality presets, EEVEE against Cycles, Wall Fix.
 - Not tested : normal-only sets at 4K, macOS and Linux.
-- Mapping rotation, UV island border clipping.
+- UV island border clipping.
 
 ## Credits
 

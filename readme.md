@@ -6,7 +6,7 @@
 
 <sub>Cycles, Blender 5.3, 768 samples, lit by the CC0 HDRI Spiaggia di Mondello. Top: Poly Haven `rustic_stone_wall_02` at 8K on a post 0.48 m across, 54 mm relief, 64 steps; true displacement takes 20,979,708 triangles, Hewn 8,316. Bottom: Poly Haven `wine_barrel_01` on `cobblestone_floor_08`, 60 mm relief. Right column: the same height map as real geometry. A plane hidden from the camera sits under the floor: in Cycles, Contact needs something below the floor (see Limits).</sub>
 
-**[Download v0.4.7](https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.7)** · [User guide](docs/user-guide.md) · [How it works and how it is measured](docs/development.md)
+**[Download v0.4.8](https://github.com/alanmsyarif/blender-hewn/releases/tag/v0.4.8)** · [User guide](docs/user-guide.md) · [How it works and how it is measured](docs/development.md)
 
 Blender 5.0 or newer, EEVEE and Cycles. Tested on Blender 5.0 and 5.3, Windows.
 
@@ -14,9 +14,9 @@ Blender 5.0 or newer, EEVEE and Cycles. Tested on Blender 5.0 and 5.3, Windows.
 
 **Install**
 
-1. Download `Hewn-v0.4.7.zip` from [Releases](https://github.com/alanmsyarif/blender-hewn/releases). Do not unzip it.
+1. Download `Hewn-v0.4.8.zip` from [Releases](https://github.com/alanmsyarif/blender-hewn/releases). Do not unzip it.
 2. **Edit > Preferences > Add-ons**, drop-down arrow at the top right, **Install from Disk...**, pick the zip, tick **Hewn**. No Python packages to install.
-3. If an older copy was installed, restart Blender once. Hewn was called Silhouette POM up to 0.3.1: install 0.4.7 over it (same add-on); files made with 0.3.x / 0.4.0 keep working, their node groups are upgraded in-place when opened or blended.
+3. If an older copy was installed, restart Blender once. Hewn was called Silhouette POM up to 0.3.1: install 0.4.8 over it (same add-on); files made with 0.3.x / 0.4.0 keep working, their node groups are upgraded in-place when opened or blended.
 
 **Generate**
 
@@ -76,7 +76,7 @@ The Object Map adds no triangles and about 16 % to the EEVEE frame time over Hew
 - In Cycles, an object's sunk band can read lighter than real geometry when nothing is below the floor; a ground or a dark world below hides it.
 - Blender 5.0, EEVEE: the thin sunk band of a contact object can shade differently between renders. 5.3 is consistent.
 - Back faces are discarded: a single-sided plane is invisible from behind.
-- A Mapping node's scale is used, its rotation is not.
+- A Mapping node's scale and Z rotation are used (`POINT`, `VECTOR`, `TEXTURE`, including linked inputs, since 0.4.8); 3D X/Y UV rotations are not.
 - Deformation by modifiers or armatures is not followed (the bake is on the base mesh).
 - Wall Fix is not clean on every scanned set: with deep relief it also changes rounded stone tops, and sides can come out paler than the tops.
 - Deep relief seen edge-on: EEVEE adds steps on grazing rays by itself (Step Texels); in Cycles raise Steps to 32–64. Cycles marches at most 64 steps on Blender 5.3, 32 on older 5.x.
