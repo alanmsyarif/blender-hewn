@@ -1975,299 +1975,312 @@ def _build_blend_group(floor_material, proj, maps):
 
     P = i['Position']
     n_floor = proj['n_floor']
-    # Per-floor per-instance isolation: only objects touching THIS floor receive this floor's blending
-    gate = t.node('ShaderNodeAttribute', attribute_type='OBJECT',
-                  attribute_name=_blend_attr(floor_material)).outputs['Fac']
+    with t.section('1. Floor Projection & Height', col=0, row=0, color='setup'):
+        # Per-floor per-instance isolation: only objects touching THIS floor receive this floor's blending
+        gate = t.node('ShaderNodeAttribute', attribute_type='OBJECT',
+                      attribute_name=_blend_attr(floor_material)).outputs['Fac']
 
-    # World -> floor texture UV, exact normal distance d_mesh, and exact floor footprint mask
-    surf = proj.get('surf_map')
-    if surf is not None:
-        dp = t.vmath('SUBTRACT', P, proj['P_c'])
-        x1 = t.vmath('DOT_PRODUCT', dp, proj['t1'])
-        x2 = t.vmath('DOT_PRODUCT', dp, proj['t2'])
-        z_p = t.vmath('DOT_PRODUCT', dp, n_floor)
-        sx = t.math('MULTIPLY', t.math('SUBTRACT', x1, surf['origin'][0]), surf['inv_size'][0])
-        sy = t.math('MULTIPLY', t.math('SUBTRACT', x2, surf['origin'][1]), surf['inv_size'][1])
-        uv_surf = t.node('ShaderNodeCombineXYZ', sx, sy, 0.0).outputs[0]
-        surf_lin = t.named('ShaderNodeTexImage', {'Vector': uv_surf},
-                           image=surf['image'], extension='CLIP', interpolation='Linear')
-        s_rgb = t.node('ShaderNodeSeparateColor', surf_lin.outputs['Color']).outputs
-        s_alpha = surf_lin.outputs['Alpha']
-        z_mesh = t.math('MULTIPLY_ADD', s_rgb['Red'], surf['z_span'], surf['z_min'])
-        cos_n = t.math('MAXIMUM', s_alpha, 0.25)
-        d_mesh = t.math('MULTIPLY', t.math('SUBTRACT', z_p, z_mesh), cos_n)
-        in_bounds = t.named('ShaderNodeMapRange', {
-            'Value': s_alpha, 'From Min': 0.05, 'From Max': 0.14, 'To Min': 0.0, 'To Max': 1.0,
-        }, interpolation_type='SMOOTHSTEP', clamp=True).outputs['Result']
-        if surf['has_uv_seam']:
-            surf_uv_node = t.named('ShaderNodeTexImage', {'Vector': uv_surf},
-                                   image=surf['image'], extension='CLIP', interpolation='Closest')
-            uv_rgb = t.node('ShaderNodeSeparateColor', surf_uv_node.outputs['Color']).outputs
-        else:
-            uv_rgb = s_rgb
-        u_tex = t.math('MULTIPLY_ADD', uv_rgb['Green'], surf['u_span'], surf['u_min'])
-        v_tex = t.math('MULTIPLY_ADD', uv_rgb['Blue'], surf['v_span'], surf['v_min'])
-        uv_floor = t.node('ShaderNodeCombineXYZ', u_tex, v_tex, 0.0).outputs[0]
-    else:
-        d_mesh = t.math('ADD', t.vmath('DOT_PRODUCT', P, n_floor), proj['n_off'])
-        u_tex = t.math('ADD', t.vmath('DOT_PRODUCT', P, proj['tu_vec']), proj['tu_off'])
-        v_tex = t.math('ADD', t.vmath('DOT_PRODUCT', P, proj['tv_vec']), proj['tv_off'])
-        uv_floor = t.node('ShaderNodeCombineXYZ', u_tex, v_tex, 0.0).outputs[0]
-        pad_u, pad_v = proj.get('uv_pad', (0.005, 0.005))
-        u_m = t.math('ADD', t.vmath('DOT_PRODUCT', P, proj['mu_vec']), proj['mu_off'])
-        v_m = t.math('ADD', t.vmath('DOT_PRODUCT', P, proj['mv_vec']), proj['mv_off'])
-        lo_u, hi_u = proj['uv_lo'][0] - pad_u, proj['uv_hi'][0] + pad_u
-        lo_v, hi_v = proj['uv_lo'][1] - pad_v, proj['uv_hi'][1] + pad_v
-        if not maps['tile']:
-            cm = maps.get('clip_margin', 0.0)
-            lo_u, hi_u = max(lo_u, cm), min(hi_u, 1.0 - cm)
-            lo_v, hi_v = max(lo_v, cm), min(hi_v, 1.0 - cm)
-        in_u = t.math('MULTIPLY', t.math('GREATER_THAN', u_m, lo_u), t.math('LESS_THAN', u_m, hi_u))
-        in_v = t.math('MULTIPLY', t.math('GREATER_THAN', v_m, lo_v), t.math('LESS_THAN', v_m, hi_v))
-        in_bounds = t.math('MULTIPLY', in_u, in_v)
-
-    # Exact height above the floor's carved relief: d_mesh + (1 - h_floor(uv)) * Depth
-    ext = 'REPEAT' if maps['tile'] else 'EXTEND'
-    h_node = t.named('ShaderNodeTexImage', {'Vector': uv_floor}, image=maps['height'], extension=ext)
-    h_floor = h_node.outputs['Color']
-    h_above = t.math('MULTIPLY_ADD', t.math('SUBTRACT', 1.0, h_floor), i['Depth'], d_mesh)
-    t.set(o['Height Above Relief'], h_above)
-
-    # Respect Floor Cut so transparent cutouts never produce ghost blending in open void
-    floor_cut = float(maps.get('floor_cut', 0.0))
-    if floor_cut > 1e-5:
-        cut_ok = t.named('ShaderNodeMapRange', {
-            'Value': h_floor, 'From Min': floor_cut - 0.01, 'From Max': floor_cut + 0.01,
-            'To Min': 0.0, 'To Max': 1.0,
-        }, clamp=True).outputs['Result']
-        in_bounds = t.math('MULTIPLY', in_bounds, cut_ok)
-
-    # Order-independent two-regime slope gating using unmodified Base Normal (+ Cavity boost for steep crevices):
-    # - Smooth vertical POM stone cliffs / glossy vertical posts stay clean at default Slope Min (zero vertical combing!)
-    # - Recessed mortar joints & crevices (Cavity > 0) trap banked fine sediment even on steeper brick/stone flanks
-    # - Overhangs (dot < 0) strictly shed; lowering Slope Min allows wet/sticky sediment on smooth verticals
-    n_in = t.vmath('NORMALIZE', i['Normal'])
-    n_base = t.vmath('NORMALIZE', i['Base Normal'])
-    geo_n = t.vmath('NORMALIZE', t.node('ShaderNodeNewGeometry').outputs['Normal'])
-    n_dot = t.vmath('DOT_PRODUCT', n_base, n_floor)
-    n_dot_eff = t.math('MULTIPLY_ADD', i['Cavity'], 0.30, n_dot)
-    slope_coarse = t.named('ShaderNodeMapRange', {
-        'Value': n_dot_eff,
-        'From Min': t.math('SUBTRACT', i['Slope Min'], 0.15),
-        'From Max': t.math('ADD', i['Slope Min'], 0.25),
-        'To Min': 0.0, 'To Max': 1.0,
-    }, interpolation_type='SMOOTHSTEP', clamp=True).outputs['Result']
-    no_overhang = t.named('ShaderNodeMapRange', {
-        'Value': n_dot,
-        'From Min': t.math('MINIMUM', -0.15, t.math('SUBTRACT', i['Slope Min'], 0.35)),
-        'From Max': t.math('MINIMUM', 0.0, t.math('SUBTRACT', i['Slope Min'], 0.10)),
-        'To Min': 0.0, 'To Max': 1.0,
-    }, interpolation_type='SMOOTHSTEP', clamp=True).outputs['Result']
-    collar_slope_raw = t.named('ShaderNodeMapRange', {
-        'Value': n_dot_eff,
-        'From Min': t.math('SUBTRACT', i['Slope Min'], 0.28),
-        'From Max': t.math('ADD', i['Slope Min'], 0.06),
-        'To Min': 0.0, 'To Max': 1.0,
-    }, interpolation_type='SMOOTHSTEP', clamp=True).outputs['Result']
-    slope_collar = t.math('MULTIPLY', collar_slope_raw, no_overhang)
-
-    # Organic multi-scale breakup + crevice/mortar-joint boost (Cavity from Hewn relief depth)
-    grain_safe = t.math('MAXIMUM', i['Grain Size'], 1e-4)
-    scale_coarse = t.math('DIVIDE', 1.0, grain_safe)
-    n_macro_node = t.named('ShaderNodeTexNoise', {
-        'Vector': P, 'Scale': t.math('MULTIPLY', scale_coarse, 0.22), 'Detail': 3.5, 'Roughness': 0.62,
-    }, noise_dimensions='3D')
-    n_macro = n_macro_node.outputs['Fac']
-    n_micro_node = t.named('ShaderNodeTexNoise', {
-        'Vector': P, 'Scale': t.math('MULTIPLY', scale_coarse, 1.25), 'Detail': 3.0, 'Roughness': 0.65,
-    }, noise_dimensions='3D')
-    n_micro = n_micro_node.outputs['Fac']
-    # Domain-warp Voronoi coordinates for angular crushed-grit shapes instead of uniform polka-dot circles
-    warp_vec = t.scale(t.vmath('SUBTRACT', n_micro_node.outputs['Color'], (0.5, 0.5, 0.5)),
-                       t.math('MULTIPLY', grain_safe, 0.45))
-    P_warp = t.vmath('ADD', P, warp_vec)
-
-    # Effective height (crevices/mortar joints trap loose sand & grit higher than protruding faces)
-    h_eff = t.math('MULTIPLY', t.math('MAXIMUM', i['Blend Height'], 1e-5),
-                   t.math('MULTIPLY_ADD', i['Cavity'], 0.70, 1.0))
-    neg_lim = t.math('MULTIPLY', t.math('MAXIMUM', 0.01, t.math('MULTIPLY', i['Depth'], 0.25)), -1.0)
-    in_h = t.math('MULTIPLY', t.math('GREATER_THAN', h_above, neg_lim),
-                  t.math('GREATER_THAN', i['Blend Height'], 1e-5))
-    h_norm = t.math('DIVIDE', t.math('MAXIMUM', h_above, 0.0), h_eff)
-    # Smooth: height above the level of the floor's stone tops, not above its relief (the limit of the band would
-    # trace each stone and joint under it up the object: arcs, combing along a carved wall whose hits lie at many
-    # depths)
-    h_smooth = t.math('DIVIDE', t.math('MAXIMUM', t.math(
-        'MULTIPLY_ADD', i['Depth'], 1.0 - maps.get('top_h', 1.0), d_mesh), 0.0), h_eff)
-
-    # Regime A: organic banked fine-sediment collar with bold bays & peninsulas (never an even ribbon)
-    cov_on = t.named('ShaderNodeMapRange', {
-        'Value': i['Coverage'], 'From Min': 0.0, 'From Max': 0.08, 'To Min': 0.0, 'To Max': 1.0,
-    }, clamp=True).outputs['Result']
-    macro_bay = t.named('ShaderNodeMapRange', {
-        'Value': n_macro, 'From Min': 0.24, 'From Max': 0.76, 'To Min': 0.18, 'To Max': 1.38,
-    }, interpolation_type='SMOOTHSTEP', clamp=True).outputs['Result']
-    collar_top = t.math('MULTIPLY',
-                        t.math('MULTIPLY', t.math('MULTIPLY_ADD', i['Coverage'], 0.42, 0.24), slope_collar),
-                        t.math('MULTIPLY', macro_bay, t.math('MULTIPLY_ADD', n_micro, 0.55, 0.65)))
-    collar_on = t.named('ShaderNodeMapRange', {
-        'Value': collar_top, 'From Min': 0.0, 'From Max': 0.045, 'To Min': 0.0, 'To Max': 1.0,
-    }, clamp=True).outputs['Result']
-    collar_mask = t.math('MULTIPLY', t.named('ShaderNodeMapRange', {
-        'Value': h_norm,
-        'From Min': t.math('ADD', collar_top, 0.045),
-        'From Max': t.math('SUBTRACT', collar_top, 0.045),
-        'To Min': 0.0, 'To Max': 1.0,
-    }, clamp=True).outputs['Result'], t.math('MULTIPLY', cov_on, collar_on))
-
-    # Regime B: clustered angular coarse loose grains + anti-aliased fine grit + micro contact-AO rim
-    vor = t.named('ShaderNodeTexVoronoi', {'Vector': P_warp, 'Scale': scale_coarse, 'Randomness': 1.0},
-                  voronoi_dimensions='3D', feature='F1', distance='EUCLIDEAN')
-    v_col = t.node('ShaderNodeSeparateColor', vor.outputs['Color']).outputs
-    cid = v_col['Red']
-    r_max = t.lerp(0.42, 0.62, i['Coverage'])
-    grain_disc = t.named('ShaderNodeMapRange', {
-        'Value': vor.outputs['Distance'],
-        'From Min': t.math('SUBTRACT', r_max, 0.028),
-        'From Max': t.math('ADD', r_max, 0.028),
-        'To Min': 1.0, 'To Max': 0.0,
-    }, clamp=True).outputs['Result']
-    cluster = t.named('ShaderNodeMapRange', {
-        'Value': n_macro, 'From Min': 0.22, 'From Max': 0.78, 'To Min': 0.0, 'To Max': 1.0,
-    }, interpolation_type='SMOOTHSTEP', clamp=True).outputs['Result']
-    h_decay = t.named('ShaderNodeMapRange', {
-        'Value': h_norm, 'From Min': 0.0, 'From Max': 1.0, 'To Min': 1.0, 'To Max': 0.0,
-    }, interpolation_type='SMOOTHSTEP', clamp=True).outputs['Result']
-    prob = t.math('MULTIPLY',
-                  t.math('MULTIPLY', t.math('MULTIPLY', i['Coverage'], slope_coarse), h_decay),
-                  t.math('MULTIPLY_ADD', cluster, 2.3, 0.55))
-    grain_alive = t.math('LESS_THAN', cid, prob)
-    grains = t.math('MULTIPLY', grain_disc, grain_alive)
-
-    # Micro contact-AO shadow ring right outside each surviving coarse grain (grounds pebbles onto rock!)
-    ring_outer = t.named('ShaderNodeMapRange', {
-        'Value': vor.outputs['Distance'],
-        'From Min': r_max, 'From Max': t.math('ADD', r_max, 0.14), 'To Min': 1.0, 'To Max': 0.0,
-    }, interpolation_type='SMOOTHSTEP', clamp=True).outputs['Result']
-    grain_ring = t.math('MULTIPLY',
-                        t.math('MULTIPLY', ring_outer, t.math('SUBTRACT', 1.0, grain_disc)),
-                        t.math('MULTIPLY', grain_alive, t.math('MULTIPLY', t.math('MULTIPLY', in_h, in_bounds), gate)),
-                        clamp=True)
-    ring_ao = t.math('MULTIPLY_ADD', grain_ring, -0.38, 1.0)
-
-    # Anti-aliased fine grit (1.8x coarse scale avoids sub-pixel TV-static stippling on 3 mm sand)
-    scale_fine = t.math('MULTIPLY', scale_coarse, 1.8)
-    vor_f = t.named('ShaderNodeTexVoronoi', {'Vector': P_warp, 'Scale': scale_fine, 'Randomness': 1.0},
-                    voronoi_dimensions='3D', feature='F1', distance='EUCLIDEAN')
-    cid_f = t.node('ShaderNodeSeparateColor', vor_f.outputs['Color']).outputs['Red']
-    fine_disc = t.named('ShaderNodeMapRange', {
-        'Value': vor_f.outputs['Distance'], 'From Min': 0.42, 'From Max': 0.52, 'To Min': 1.0, 'To Max': 0.0,
-    }, clamp=True).outputs['Result']
-    h_fine = t.named('ShaderNodeMapRange', {
-        'Value': h_norm, 'From Min': 0.0, 'From Max': 0.65, 'To Min': 1.0, 'To Max': 0.0,
-    }, interpolation_type='SMOOTHSTEP', clamp=True).outputs['Result']
-    slope_fine = t.math('MAXIMUM', slope_coarse, t.math('MULTIPLY', slope_collar, 0.55))
-    prob_f = t.math('MULTIPLY',
-                    t.math('MULTIPLY', t.math('MULTIPLY', i['Coverage'], slope_fine), h_fine),
-                    t.math('MULTIPLY_ADD', cluster, 1.8, 0.50))
-    fines = t.math('MULTIPLY', fine_disc, t.math('LESS_THAN', cid_f, prob_f))
-
-    raw_mask = t.math('MULTIPLY', t.math('MAXIMUM', collar_mask, t.math('MAXIMUM', grains, fines)),
-                      t.math('MULTIPLY', in_h, in_bounds))
-    mask = t.math('MULTIPLY', raw_mask, gate, clamp=True)
-    # Smooth: the floor's material up to Blend Height x (0.3 .. 1.7, noise; h_eff: higher in crevices) above its
-    # relief, then the object's own within the last third: a broken limit, not a gradient. No slope gate, no
-    # Coverage, and no lower limit (the object's sunk part seen between the stones is floor too)
-    reach = t.math('MULTIPLY', h_smooth, t.math('DIVIDE', 1.0, t.math('MULTIPLY_ADD', t.math(
-        'MULTIPLY_ADD', n_micro, 0.3, t.math('MULTIPLY', n_macro, 0.7)), 1.4, 0.3)))
-    reach = t.math('MULTIPLY', reach, t.lerp(1.6, 0.6, i['Cavity']))  # its ridges stand clear, its hollows fill
-    fade = t.named('ShaderNodeMapRange', {
-        'Value': reach, 'From Min': 0.3, 'From Max': 1.0, 'To Min': 1.0, 'To Max': 0.0,
-    }, interpolation_type='SMOOTHSTEP', clamp=True).outputs['Result']
-    smooth_mask = t.math('MULTIPLY', fade, t.math('MULTIPLY', t.math(
-        'MULTIPLY', t.math('GREATER_THAN', i['Blend Height'], 1e-5), in_bounds), gate), clamp=True)
-    mask = t.lerp(mask, smooth_mask, i['Smooth'])
-    t.set(o['Mask'], mask)
-
-    # Coherent multi-channel floor PBR:
-    # Mix toward the floor's interstitial matrix palette over high solid stone/cobble peaks so bright cobbles never
-    # paint white frosting onto dark objects, then apply floor AO and subtle per-grain luminance variation.
-    if maps['color'] is not None:
-        fl_col = t.named('ShaderNodeTexImage', {'Vector': uv_floor}, image=maps['color'], extension=ext).outputs['Color']
-        if maps.get('color_detail') is not None:
-            det = t.named('ShaderNodeTexImage', {'Vector': uv_floor}, image=maps['color_detail'], extension=ext).outputs['Color']
-            fl_col = t.scale(fl_col, t.math('MULTIPLY', det, 2.0))
-        if maps.get('matrix_col') is not None:
-            high_stone = t.named('ShaderNodeMapRange', {
-                'Value': h_floor, 'From Min': 0.55, 'From Max': 0.85, 'To Min': 0.0, 'To Max': 0.65,
+        # World -> floor texture UV, exact normal distance d_mesh, and exact floor footprint mask
+        surf = proj.get('surf_map')
+        if surf is not None:
+            dp = t.vmath('SUBTRACT', P, proj['P_c'])
+            x1 = t.vmath('DOT_PRODUCT', dp, proj['t1'])
+            x2 = t.vmath('DOT_PRODUCT', dp, proj['t2'])
+            z_p = t.vmath('DOT_PRODUCT', dp, n_floor)
+            sx = t.math('MULTIPLY', t.math('SUBTRACT', x1, surf['origin'][0]), surf['inv_size'][0])
+            sy = t.math('MULTIPLY', t.math('SUBTRACT', x2, surf['origin'][1]), surf['inv_size'][1])
+            uv_surf = t.node('ShaderNodeCombineXYZ', sx, sy, 0.0).outputs[0]
+            surf_lin = t.named('ShaderNodeTexImage', {'Vector': uv_surf},
+                               image=surf['image'], extension='CLIP', interpolation='Linear', label='Surface Map')
+            s_rgb = t.node('ShaderNodeSeparateColor', surf_lin.outputs['Color']).outputs
+            s_alpha = surf_lin.outputs['Alpha']
+            z_mesh = t.math('MULTIPLY_ADD', s_rgb['Red'], surf['z_span'], surf['z_min'])
+            cos_n = t.math('MAXIMUM', s_alpha, 0.25)
+            d_mesh = t.math('MULTIPLY', t.math('SUBTRACT', z_p, z_mesh), cos_n)
+            in_bounds = t.named('ShaderNodeMapRange', {
+                'Value': s_alpha, 'From Min': 0.05, 'From Max': 0.14, 'To Min': 0.0, 'To Max': 1.0,
             }, interpolation_type='SMOOTHSTEP', clamp=True).outputs['Result']
-            fl_col = module_pom._vlerp(t, fl_col, maps['matrix_col'][:3], high_stone)
-    else:
-        fl_col = (0.35, 0.32, 0.28, 1.0)
-    fl_ao = 1.0
-    if maps.get('ao') is not None and maps.get('ao_strength', 1.0) > 1e-4:
-        ao_tex = _sample_channel(t, maps['ao'], uv_floor, ext, maps.get('ao_ch'))
-        fl_ao = t.lerp(1.0, ao_tex, maps['ao_strength'])
-        fl_col = t.scale(fl_col, fl_ao)
-    grain_tint = t.math('MULTIPLY_ADD', v_col['Green'], 0.16, 0.92)
-    # Smooth: not the floor's texture (its stones would show through the object as through glass, or smear up a
-    # wall) but its fill colour, carrying the object's own light and dark (Base Color against its Fill Color): the
-    # object reads as dusted with the floor, its detail kept. The floor does the same the other way (_floor_side),
-    # so at SMOOTH_COLOR 0.5 both reach the mean of the two fills at the seam, each with its own detail
-    luma = (0.2126, 0.7152, 0.0722)
-    detail = t.math('DIVIDE', t.vmath('DOT_PRODUCT', i['Base Color'], luma),
-                    t.math('MAXIMUM', t.vmath('DOT_PRODUCT', i['Fill Color'], luma), 1e-3))
-    detail = t.math('MINIMUM', t.math('MAXIMUM', detail, 0.4), 2.0)
-    fl_fill = (maps.get('mean_col') or (0.35, 0.32, 0.28))[:3]
-    fl_col = module_pom._vlerp(t, t.scale(fl_col, grain_tint), t.scale(fl_fill, detail), i['Smooth'])
+            if surf['has_uv_seam']:
+                surf_uv_node = t.named('ShaderNodeTexImage', {'Vector': uv_surf},
+                                       image=surf['image'], extension='CLIP', interpolation='Closest', label='Surface UV')
+                uv_rgb = t.node('ShaderNodeSeparateColor', surf_uv_node.outputs['Color']).outputs
+            else:
+                uv_rgb = s_rgb
+            u_tex = t.math('MULTIPLY_ADD', uv_rgb['Green'], surf['u_span'], surf['u_min'])
+            v_tex = t.math('MULTIPLY_ADD', uv_rgb['Blue'], surf['v_span'], surf['v_min'])
+            uv_floor = t.node('ShaderNodeCombineXYZ', u_tex, v_tex, 0.0).outputs[0]
+        else:
+            d_mesh = t.math('ADD', t.vmath('DOT_PRODUCT', P, n_floor), proj['n_off'])
+            u_tex = t.math('ADD', t.vmath('DOT_PRODUCT', P, proj['tu_vec']), proj['tu_off'])
+            v_tex = t.math('ADD', t.vmath('DOT_PRODUCT', P, proj['tv_vec']), proj['tv_off'])
+            uv_floor = t.node('ShaderNodeCombineXYZ', u_tex, v_tex, 0.0).outputs[0]
+            pad_u, pad_v = proj.get('uv_pad', (0.005, 0.005))
+            u_m = t.math('ADD', t.vmath('DOT_PRODUCT', P, proj['mu_vec']), proj['mu_off'])
+            v_m = t.math('ADD', t.vmath('DOT_PRODUCT', P, proj['mv_vec']), proj['mv_off'])
+            lo_u, hi_u = proj['uv_lo'][0] - pad_u, proj['uv_hi'][0] + pad_u
+            lo_v, hi_v = proj['uv_lo'][1] - pad_v, proj['uv_hi'][1] + pad_v
+            if not maps['tile']:
+                cm = maps.get('clip_margin', 0.0)
+                lo_u, hi_u = max(lo_u, cm), min(hi_u, 1.0 - cm)
+                lo_v, hi_v = max(lo_v, cm), min(hi_v, 1.0 - cm)
+            in_u = t.math('MULTIPLY', t.math('GREATER_THAN', u_m, lo_u), t.math('LESS_THAN', u_m, hi_u))
+            in_v = t.math('MULTIPLY', t.math('GREATER_THAN', v_m, lo_v), t.math('LESS_THAN', v_m, hi_v))
+            in_bounds = t.math('MULTIPLY', in_u, in_v)
 
-    if maps['roughness'] is not None:
-        fl_rough = _sample_channel(t, maps['roughness'], uv_floor, ext, maps.get('rough_ch'))
-    else:
-        fl_rough = maps['rough_val']
-    fl_rough = t.math('ADD', fl_rough, t.lerp(0.04, 0.0, i['Smooth']), clamp=True)
-    fl_spec = t.math('MULTIPLY', fl_ao, t.lerp(0.35, 0.5, i['Smooth']))  # (0.5 x AO: module_pom's own Specular)
+        # Exact height above the floor's carved relief: d_mesh + (1 - h_floor(uv)) * Depth
+        ext = 'REPEAT' if maps['tile'] else 'EXTEND'
+        h_node = t.named('ShaderNodeTexImage', {'Vector': uv_floor}, image=maps['height'], extension=ext, label='Floor Height')
+        h_floor = h_node.outputs['Color']
+        h_above = t.math('MULTIPLY_ADD', t.math('SUBTRACT', 1.0, h_floor), i['Depth'], d_mesh)
+        t.set(o['Height Above Relief'], h_above)
 
-    # Exact local world-space spherical-cap grain normal anchored to Geometry.Normal (NOT tangent-space normal map):
-    # Guarantees 0.0000% backfacing normals even inside deep normal-mapped crevices/mortar joints!
-    d_c = t.scale(t.vmath('SUBTRACT', P_warp, vor.outputs['Position']), scale_coarse)
-    d_f = t.scale(t.vmath('SUBTRACT', P_warp, vor_f.outputs['Position']), scale_fine)
-    d_local = module_pom._vlerp(t, t.scale(d_f, 0.35), t.scale(d_c, 0.58), grains)
-    geo_up = t.math('MAXIMUM', t.vmath('DOT_PRODUCT', geo_n, n_floor), 0.0)
-    n_ref = t.vmath('NORMALIZE', module_pom._vlerp(
-        t, geo_n, n_floor, t.math('MULTIPLY', t.math('MULTIPLY', slope_coarse, geo_up), 0.30)))
-    d_tan = t.vmath('SUBTRACT', d_local, t.scale(n_ref, t.vmath('DOT_PRODUCT', d_local, n_ref)))
-    n_grain = t.vmath('NORMALIZE', t.vmath('ADD', n_ref, d_tan))
+        # Respect Floor Cut so transparent cutouts never produce ghost blending in open void
+        floor_cut = float(maps.get('floor_cut', 0.0))
+        if floor_cut > 1e-5:
+            cut_ok = t.named('ShaderNodeMapRange', {
+                'Value': h_floor, 'From Min': floor_cut - 0.01, 'From Max': floor_cut + 0.01,
+                'To Min': 0.0, 'To Max': 1.0,
+            }, clamp=True).outputs['Result']
+            in_bounds = t.math('MULTIPLY', in_bounds, cut_ok)
 
-    ring_ao = t.lerp(ring_ao, 1.0, i['Smooth'])
-    n_grain = module_pom._vlerp(t, n_grain, n_floor, i['Smooth'])  # smooth: lit as the floor at the seam
-    obj_col = t.scale(i['Base Color'], ring_ao)
-    obj_spec = t.math('MULTIPLY', i['Specular'], ring_ao)
-    # Smooth: the colour goes SMOOTH_COLOR of the way only (a light floor on a dark rock would read as a painted
-    # band), darkened towards the seam (dirt and occlusion gather in a junction); roughness and specular all the way
-    col_mask = t.math('MULTIPLY', mask, t.lerp(1.0, SMOOTH_COLOR, i['Smooth']))
-    blended_col = module_pom._vlerp(t, obj_col, fl_col, col_mask)
-    smooth_dim = t.math('MULTIPLY_ADD', t.math('MULTIPLY', mask, i['Smooth']), -0.5 * SMOOTH_DARKEN, 1.0)
-    t.set(o['Base Color'], t.scale(blended_col, smooth_dim))
-    t.set(o['Roughness'], t.lerp(i['Roughness'], fl_rough, mask))
-    t.set(o['Specular'], t.lerp(obj_spec, fl_spec, mask))
-    t.set(o['Metallic'], t.lerp(i['Metallic'], 0.0, mask))
-    t.set(o['Coat Weight'], t.lerp(i['Coat Weight'], 0.0, mask))
-    # Smooth: the seam shows by its light before its colour (an upright face against a lit floor), so towards it
-    # the object is lit as the floor: its face's normal swapped for the floor's, its relief (shading normal against
-    # the face's) kept on top, clamped strictly inside the geometric front hemisphere so Cycles never blacks out.
-    nf_dot = t.vmath('DOT_PRODUCT', n_floor, geo_n)
-    nf_push = t.math('MAXIMUM', t.math('SUBTRACT', 0.25, nf_dot), 0.0)
-    n_target = t.vmath('NORMALIZE', t.vmath('MULTIPLY_ADD', geo_n, nf_push, n_floor))
-    n_in_tan = t.vmath('SUBTRACT', n_in, t.scale(geo_n, t.vmath('DOT_PRODUCT', n_in, geo_n)))
-    d_proj = t.scale(t.vmath('SUBTRACT', n_in_tan, t.scale(n_target, t.vmath('DOT_PRODUCT', n_in_tan, n_target))),
-                     t.math('MULTIPLY_ADD', mask, -0.45, 1.0))
-    n_goal = t.vmath('NORMALIZE', t.vmath('ADD', n_target, d_proj))
-    n_mix = t.vmath('NORMALIZE', module_pom._vlerp(t, n_in, n_goal, mask))
-    n_push = t.math('MAXIMUM', t.math('SUBTRACT', 0.20, t.vmath('DOT_PRODUCT', n_mix, geo_n)), 0.0)
-    n_lit = t.vmath('NORMALIZE', t.vmath('MULTIPLY_ADD', geo_n, n_push, n_mix))
-    t.set(o['Normal'], t.vmath('NORMALIZE', module_pom._vlerp(
-        t, module_pom._vlerp(t, n_in, n_grain, mask), n_lit, i['Smooth'])))
+    with t.section('2. Slope & Breakup Noise', col=1, row=0, color='ray'):
+        # Order-independent two-regime slope gating using unmodified Base Normal (+ Cavity boost for steep crevices):
+        # - Smooth vertical POM stone cliffs / glossy vertical posts stay clean at default Slope Min (zero vertical combing!)
+        # - Recessed mortar joints & crevices (Cavity > 0) trap banked fine sediment even on steeper brick/stone flanks
+        # - Overhangs (dot < 0) strictly shed; lowering Slope Min allows wet/sticky sediment on smooth verticals
+        n_in = t.vmath('NORMALIZE', i['Normal'])
+        n_base = t.vmath('NORMALIZE', i['Base Normal'])
+        geo_n = t.vmath('NORMALIZE', t.node('ShaderNodeNewGeometry').outputs['Normal'])
+        n_dot = t.vmath('DOT_PRODUCT', n_base, n_floor)
+        n_dot_eff = t.math('MULTIPLY_ADD', i['Cavity'], 0.30, n_dot)
+        slope_coarse = t.named('ShaderNodeMapRange', {
+            'Value': n_dot_eff,
+            'From Min': t.math('SUBTRACT', i['Slope Min'], 0.15),
+            'From Max': t.math('ADD', i['Slope Min'], 0.25),
+            'To Min': 0.0, 'To Max': 1.0,
+        }, interpolation_type='SMOOTHSTEP', clamp=True).outputs['Result']
+        no_overhang = t.named('ShaderNodeMapRange', {
+            'Value': n_dot,
+            'From Min': t.math('MINIMUM', -0.15, t.math('SUBTRACT', i['Slope Min'], 0.35)),
+            'From Max': t.math('MINIMUM', 0.0, t.math('SUBTRACT', i['Slope Min'], 0.10)),
+            'To Min': 0.0, 'To Max': 1.0,
+        }, interpolation_type='SMOOTHSTEP', clamp=True).outputs['Result']
+        collar_slope_raw = t.named('ShaderNodeMapRange', {
+            'Value': n_dot_eff,
+            'From Min': t.math('SUBTRACT', i['Slope Min'], 0.28),
+            'From Max': t.math('ADD', i['Slope Min'], 0.06),
+            'To Min': 0.0, 'To Max': 1.0,
+        }, interpolation_type='SMOOTHSTEP', clamp=True).outputs['Result']
+        slope_collar = t.math('MULTIPLY', collar_slope_raw, no_overhang)
+
+        # Organic multi-scale breakup + crevice/mortar-joint boost (Cavity from Hewn relief depth)
+        grain_safe = t.math('MAXIMUM', i['Grain Size'], 1e-4)
+        scale_coarse = t.math('DIVIDE', 1.0, grain_safe)
+        n_macro_node = t.named('ShaderNodeTexNoise', {
+            'Vector': P, 'Scale': t.math('MULTIPLY', scale_coarse, 0.22), 'Detail': 3.5, 'Roughness': 0.62,
+        }, noise_dimensions='3D')
+        n_macro = n_macro_node.outputs['Fac']
+        n_micro_node = t.named('ShaderNodeTexNoise', {
+            'Vector': P, 'Scale': t.math('MULTIPLY', scale_coarse, 1.25), 'Detail': 3.0, 'Roughness': 0.65,
+        }, noise_dimensions='3D')
+        n_micro = n_micro_node.outputs['Fac']
+        # Domain-warp Voronoi coordinates for angular crushed-grit shapes instead of uniform polka-dot circles
+        warp_vec = t.scale(t.vmath('SUBTRACT', n_micro_node.outputs['Color'], (0.5, 0.5, 0.5)),
+                           t.math('MULTIPLY', grain_safe, 0.45))
+        P_warp = t.vmath('ADD', P, warp_vec)
+
+        # Effective height (crevices/mortar joints trap loose sand & grit higher than protruding faces)
+        h_eff = t.math('MULTIPLY', t.math('MAXIMUM', i['Blend Height'], 1e-5),
+                       t.math('MULTIPLY_ADD', i['Cavity'], 0.70, 1.0))
+        neg_lim = t.math('MULTIPLY', t.math('MAXIMUM', 0.01, t.math('MULTIPLY', i['Depth'], 0.25)), -1.0)
+        in_h = t.math('MULTIPLY', t.math('GREATER_THAN', h_above, neg_lim),
+                      t.math('GREATER_THAN', i['Blend Height'], 1e-5))
+        h_norm = t.math('DIVIDE', t.math('MAXIMUM', h_above, 0.0), h_eff)
+        # Smooth: height above the level of the floor's stone tops, not above its relief (the limit of the band would
+        # trace each stone and joint under it up the object: arcs, combing along a carved wall whose hits lie at many
+        # depths)
+        h_smooth = t.math('DIVIDE', t.math('MAXIMUM', t.math(
+            'MULTIPLY_ADD', i['Depth'], 1.0 - maps.get('top_h', 1.0), d_mesh), 0.0), h_eff)
+
+    with t.section('3. Collar, Grains & Smooth Mask', col=2, row=0, color='contact'):
+        # Regime A: organic banked fine-sediment collar with bold bays & peninsulas (never an even ribbon)
+        cov_on = t.named('ShaderNodeMapRange', {
+            'Value': i['Coverage'], 'From Min': 0.0, 'From Max': 0.08, 'To Min': 0.0, 'To Max': 1.0,
+        }, clamp=True).outputs['Result']
+        macro_bay = t.named('ShaderNodeMapRange', {
+            'Value': n_macro, 'From Min': 0.24, 'From Max': 0.76, 'To Min': 0.18, 'To Max': 1.38,
+        }, interpolation_type='SMOOTHSTEP', clamp=True).outputs['Result']
+        collar_top = t.math('MULTIPLY',
+                            t.math('MULTIPLY', t.math('MULTIPLY_ADD', i['Coverage'], 0.42, 0.24), slope_collar),
+                            t.math('MULTIPLY', macro_bay, t.math('MULTIPLY_ADD', n_micro, 0.55, 0.65)))
+        collar_on = t.named('ShaderNodeMapRange', {
+            'Value': collar_top, 'From Min': 0.0, 'From Max': 0.045, 'To Min': 0.0, 'To Max': 1.0,
+        }, clamp=True).outputs['Result']
+        collar_mask = t.math('MULTIPLY', t.named('ShaderNodeMapRange', {
+            'Value': h_norm,
+            'From Min': t.math('ADD', collar_top, 0.045),
+            'From Max': t.math('SUBTRACT', collar_top, 0.045),
+            'To Min': 0.0, 'To Max': 1.0,
+        }, clamp=True).outputs['Result'], t.math('MULTIPLY', cov_on, collar_on))
+
+        # Regime B: clustered angular coarse loose grains + anti-aliased fine grit + micro contact-AO rim
+        vor = t.named('ShaderNodeTexVoronoi', {'Vector': P_warp, 'Scale': scale_coarse, 'Randomness': 1.0},
+                      voronoi_dimensions='3D', feature='F1', distance='EUCLIDEAN')
+        v_col = t.node('ShaderNodeSeparateColor', vor.outputs['Color']).outputs
+        cid = v_col['Red']
+        r_max = t.lerp(0.42, 0.62, i['Coverage'])
+        grain_disc = t.named('ShaderNodeMapRange', {
+            'Value': vor.outputs['Distance'],
+            'From Min': t.math('SUBTRACT', r_max, 0.028),
+            'From Max': t.math('ADD', r_max, 0.028),
+            'To Min': 1.0, 'To Max': 0.0,
+        }, clamp=True).outputs['Result']
+        cluster = t.named('ShaderNodeMapRange', {
+            'Value': n_macro, 'From Min': 0.22, 'From Max': 0.78, 'To Min': 0.0, 'To Max': 1.0,
+        }, interpolation_type='SMOOTHSTEP', clamp=True).outputs['Result']
+        h_decay = t.named('ShaderNodeMapRange', {
+            'Value': h_norm, 'From Min': 0.0, 'From Max': 1.0, 'To Min': 1.0, 'To Max': 0.0,
+        }, interpolation_type='SMOOTHSTEP', clamp=True).outputs['Result']
+        prob = t.math('MULTIPLY',
+                      t.math('MULTIPLY', t.math('MULTIPLY', i['Coverage'], slope_coarse), h_decay),
+                      t.math('MULTIPLY_ADD', cluster, 2.3, 0.55))
+        grain_alive = t.math('LESS_THAN', cid, prob)
+        grains = t.math('MULTIPLY', grain_disc, grain_alive)
+
+        # Micro contact-AO shadow ring right outside each surviving coarse grain (grounds pebbles onto rock!)
+        ring_outer = t.named('ShaderNodeMapRange', {
+            'Value': vor.outputs['Distance'],
+            'From Min': r_max, 'From Max': t.math('ADD', r_max, 0.14), 'To Min': 1.0, 'To Max': 0.0,
+        }, interpolation_type='SMOOTHSTEP', clamp=True).outputs['Result']
+        grain_ring = t.math('MULTIPLY',
+                            t.math('MULTIPLY', ring_outer, t.math('SUBTRACT', 1.0, grain_disc)),
+                            t.math('MULTIPLY', grain_alive, t.math('MULTIPLY', t.math('MULTIPLY', in_h, in_bounds), gate)),
+                            clamp=True)
+        ring_ao = t.math('MULTIPLY_ADD', grain_ring, -0.38, 1.0)
+
+        # Anti-aliased fine grit (1.8x coarse scale avoids sub-pixel TV-static stippling on 3 mm sand)
+        scale_fine = t.math('MULTIPLY', scale_coarse, 1.8)
+        vor_f = t.named('ShaderNodeTexVoronoi', {'Vector': P_warp, 'Scale': scale_fine, 'Randomness': 1.0},
+                        voronoi_dimensions='3D', feature='F1', distance='EUCLIDEAN')
+        cid_f = t.node('ShaderNodeSeparateColor', vor_f.outputs['Color']).outputs['Red']
+        fine_disc = t.named('ShaderNodeMapRange', {
+            'Value': vor_f.outputs['Distance'], 'From Min': 0.42, 'From Max': 0.52, 'To Min': 1.0, 'To Max': 0.0,
+        }, clamp=True).outputs['Result']
+        h_fine = t.named('ShaderNodeMapRange', {
+            'Value': h_norm, 'From Min': 0.0, 'From Max': 0.65, 'To Min': 1.0, 'To Max': 0.0,
+        }, interpolation_type='SMOOTHSTEP', clamp=True).outputs['Result']
+        slope_fine = t.math('MAXIMUM', slope_coarse, t.math('MULTIPLY', slope_collar, 0.55))
+        prob_f = t.math('MULTIPLY',
+                        t.math('MULTIPLY', t.math('MULTIPLY', i['Coverage'], slope_fine), h_fine),
+                        t.math('MULTIPLY_ADD', cluster, 1.8, 0.50))
+        fines = t.math('MULTIPLY', fine_disc, t.math('LESS_THAN', cid_f, prob_f))
+
+        raw_mask = t.math('MULTIPLY', t.math('MAXIMUM', collar_mask, t.math('MAXIMUM', grains, fines)),
+                          t.math('MULTIPLY', in_h, in_bounds))
+        mask = t.math('MULTIPLY', raw_mask, gate, clamp=True)
+        # Smooth: the floor's material up to Blend Height x (0.3 .. 1.7, noise; h_eff: higher in crevices) above its
+        # relief, then the object's own within the last third: a broken limit, not a gradient. No slope gate, no
+        # Coverage, and no lower limit (the object's sunk part seen between the stones is floor too)
+        reach = t.math('MULTIPLY', h_smooth, t.math('DIVIDE', 1.0, t.math('MULTIPLY_ADD', t.math(
+            'MULTIPLY_ADD', n_micro, 0.3, t.math('MULTIPLY', n_macro, 0.7)), 1.4, 0.3)))
+        reach = t.math('MULTIPLY', reach, t.lerp(1.6, 0.6, i['Cavity']))  # its ridges stand clear, its hollows fill
+        fade = t.named('ShaderNodeMapRange', {
+            'Value': reach, 'From Min': 0.3, 'From Max': 1.0, 'To Min': 1.0, 'To Max': 0.0,
+        }, interpolation_type='SMOOTHSTEP', clamp=True).outputs['Result']
+        smooth_mask = t.math('MULTIPLY', fade, t.math('MULTIPLY', t.math(
+            'MULTIPLY', t.math('GREATER_THAN', i['Blend Height'], 1e-5), in_bounds), gate), clamp=True)
+        mask = t.lerp(mask, smooth_mask, i['Smooth'])
+        t.set(o['Mask'], mask)
+
+    with t.section('4. Floor PBR Sampling', col=3, row=0, color='pbr'):
+        # Coherent multi-channel floor PBR:
+        # Mix toward the floor's interstitial matrix palette over high solid stone/cobble peaks so bright cobbles never
+        # paint white frosting onto dark objects, then apply floor AO and subtle per-grain luminance variation.
+        if maps['color'] is not None:
+            fl_col = t.named('ShaderNodeTexImage', {'Vector': uv_floor}, image=maps['color'], extension=ext,
+                             label='Floor Color').outputs['Color']
+            if maps.get('color_detail') is not None:
+                det = t.named('ShaderNodeTexImage', {'Vector': uv_floor}, image=maps['color_detail'], extension=ext,
+                              label='Floor Detail').outputs['Color']
+                fl_col = t.scale(fl_col, t.math('MULTIPLY', det, 2.0))
+            if maps.get('matrix_col') is not None:
+                high_stone = t.named('ShaderNodeMapRange', {
+                    'Value': h_floor, 'From Min': 0.55, 'From Max': 0.85, 'To Min': 0.0, 'To Max': 0.65,
+                }, interpolation_type='SMOOTHSTEP', clamp=True).outputs['Result']
+                fl_col = module_pom._vlerp(t, fl_col, maps['matrix_col'][:3], high_stone)
+        else:
+            fl_col = (0.35, 0.32, 0.28, 1.0)
+        fl_ao = 1.0
+        if maps.get('ao') is not None and maps.get('ao_strength', 1.0) > 1e-4:
+            ao_tex = _sample_channel(t, maps['ao'], uv_floor, ext, maps.get('ao_ch'))
+            fl_ao = t.lerp(1.0, ao_tex, maps['ao_strength'])
+            fl_col = t.scale(fl_col, fl_ao)
+        grain_tint = t.math('MULTIPLY_ADD', v_col['Green'], 0.16, 0.92)
+        # Smooth: not the floor's texture (its stones would show through the object as through glass, or smear up a
+        # wall) but its fill colour, carrying the object's own light and dark (Base Color against its Fill Color): the
+        # object reads as dusted with the floor, its detail kept. The floor does the same the other way (_floor_side),
+        # so at SMOOTH_COLOR 0.5 both reach the mean of the two fills at the seam, each with its own detail
+        luma = (0.2126, 0.7152, 0.0722)
+        detail = t.math('DIVIDE', t.vmath('DOT_PRODUCT', i['Base Color'], luma),
+                        t.math('MAXIMUM', t.vmath('DOT_PRODUCT', i['Fill Color'], luma), 1e-3))
+        detail = t.math('MINIMUM', t.math('MAXIMUM', detail, 0.4), 2.0)
+        fl_fill = (maps.get('mean_col') or (0.35, 0.32, 0.28))[:3]
+        fl_col = module_pom._vlerp(t, t.scale(fl_col, grain_tint), t.scale(fl_fill, detail), i['Smooth'])
+
+        if maps['roughness'] is not None:
+            fl_rough = _sample_channel(t, maps['roughness'], uv_floor, ext, maps.get('rough_ch'))
+        else:
+            fl_rough = maps['rough_val']
+        fl_rough = t.math('ADD', fl_rough, t.lerp(0.04, 0.0, i['Smooth']), clamp=True)
+        fl_spec = t.math('MULTIPLY', fl_ao, t.lerp(0.35, 0.5, i['Smooth']))  # (0.5 x AO: module_pom's own Specular)
+
+    with t.section('5. Grain & Seam Normals', col=3, row=1, color='edges'):
+        # Exact local world-space spherical-cap grain normal anchored to Geometry.Normal (NOT tangent-space normal map):
+        # Guarantees 0.0000% backfacing normals even inside deep normal-mapped crevices/mortar joints!
+        d_c = t.scale(t.vmath('SUBTRACT', P_warp, vor.outputs['Position']), scale_coarse)
+        d_f = t.scale(t.vmath('SUBTRACT', P_warp, vor_f.outputs['Position']), scale_fine)
+        d_local = module_pom._vlerp(t, t.scale(d_f, 0.35), t.scale(d_c, 0.58), grains)
+        geo_up = t.math('MAXIMUM', t.vmath('DOT_PRODUCT', geo_n, n_floor), 0.0)
+        n_ref = t.vmath('NORMALIZE', module_pom._vlerp(
+            t, geo_n, n_floor, t.math('MULTIPLY', t.math('MULTIPLY', slope_coarse, geo_up), 0.30)))
+        d_tan = t.vmath('SUBTRACT', d_local, t.scale(n_ref, t.vmath('DOT_PRODUCT', d_local, n_ref)))
+        n_grain = t.vmath('NORMALIZE', t.vmath('ADD', n_ref, d_tan))
+
+    with t.section('6. Final Mix & Output', col=4, row=0, color='output'):
+        ring_ao = t.lerp(ring_ao, 1.0, i['Smooth'])
+    with t.section('5. Grain & Seam Normals', col=3, row=1, color='edges'):
+        n_grain = module_pom._vlerp(t, n_grain, n_floor, i['Smooth'])  # smooth: lit as the floor at the seam
+    with t.section('6. Final Mix & Output', col=4, row=0, color='output'):
+        obj_col = t.scale(i['Base Color'], ring_ao)
+        obj_spec = t.math('MULTIPLY', i['Specular'], ring_ao)
+        # Smooth: the colour goes SMOOTH_COLOR of the way only (a light floor on a dark rock would read as a painted
+        # band), darkened towards the seam (dirt and occlusion gather in a junction); roughness and specular all the way
+        col_mask = t.math('MULTIPLY', mask, t.lerp(1.0, SMOOTH_COLOR, i['Smooth']))
+        blended_col = module_pom._vlerp(t, obj_col, fl_col, col_mask)
+        smooth_dim = t.math('MULTIPLY_ADD', t.math('MULTIPLY', mask, i['Smooth']), -0.5 * SMOOTH_DARKEN, 1.0)
+        t.set(o['Base Color'], t.scale(blended_col, smooth_dim))
+        t.set(o['Roughness'], t.lerp(i['Roughness'], fl_rough, mask))
+        t.set(o['Specular'], t.lerp(obj_spec, fl_spec, mask))
+        t.set(o['Metallic'], t.lerp(i['Metallic'], 0.0, mask))
+        t.set(o['Coat Weight'], t.lerp(i['Coat Weight'], 0.0, mask))
+    with t.section('5. Grain & Seam Normals', col=3, row=1, color='edges'):
+        # Smooth: the seam shows by its light before its colour (an upright face against a lit floor), so towards it
+        # the object is lit as the floor: its face's normal swapped for the floor's, its relief (shading normal against
+        # the face's) kept on top, clamped strictly inside the geometric front hemisphere so Cycles never blacks out.
+        nf_dot = t.vmath('DOT_PRODUCT', n_floor, geo_n)
+        nf_push = t.math('MAXIMUM', t.math('SUBTRACT', 0.25, nf_dot), 0.0)
+        n_target = t.vmath('NORMALIZE', t.vmath('MULTIPLY_ADD', geo_n, nf_push, n_floor))
+        n_in_tan = t.vmath('SUBTRACT', n_in, t.scale(geo_n, t.vmath('DOT_PRODUCT', n_in, geo_n)))
+        d_proj = t.scale(t.vmath('SUBTRACT', n_in_tan, t.scale(n_target, t.vmath('DOT_PRODUCT', n_in_tan, n_target))),
+                         t.math('MULTIPLY_ADD', mask, -0.45, 1.0))
+        n_goal = t.vmath('NORMALIZE', t.vmath('ADD', n_target, d_proj))
+        n_mix = t.vmath('NORMALIZE', module_pom._vlerp(t, n_in, n_goal, mask))
+        n_push = t.math('MAXIMUM', t.math('SUBTRACT', 0.20, t.vmath('DOT_PRODUCT', n_mix, geo_n)), 0.0)
+        n_lit = t.vmath('NORMALIZE', t.vmath('MULTIPLY_ADD', geo_n, n_push, n_mix))
+    with t.section('6. Final Mix & Output', col=4, row=0, color='output'):
+        t.set(o['Normal'], t.vmath('NORMALIZE', module_pom._vlerp(
+            t, module_pom._vlerp(t, n_in, n_grain, mask), n_lit, i['Smooth'])))
+    t.layout()
     t.nt.update_tag()
     return t.nt
 
@@ -2872,33 +2885,37 @@ def _floor_side(floor, material, proj, objects, settings, depsgraph=None):
     if old is not None:
         bpy.data.node_groups.remove(old)
     P = i['Position']
-    uv = t.node('ShaderNodeCombineXYZ',
-                t.math('DIVIDE', t.math('ADD', t.vmath('DOT_PRODUCT', P, tuple(ax_u)), float(o_u - lo[0])), float(hi[0] - lo[0])),
-                t.math('DIVIDE', t.math('ADD', t.vmath('DOT_PRODUCT', P, tuple(ax_v)), float(o_v - lo[1])), float(hi[1] - lo[1])),
-                0.0).outputs[0]
-    field = t.named('ShaderNodeTexImage', {'Vector': uv}, image=image, extension='CLIP', interpolation='Linear')
-    noise = t.named('ShaderNodeTexNoise', {'Vector': P, 'Scale': 14.0, 'Detail': 3.0, 'Roughness': 0.6},
-                    noise_dimensions='3D').outputs['Fac']
-    # As far out as 2 Blend Height (it lies flat, seen foreshortened) x (0.3 .. 1.7, noise), farther in its joints
-    # (Cavity), fading over the last 2/3
-    away = t.math('MULTIPLY', t.math('SUBTRACT', 1.0, field.outputs['Alpha']), reach)
-    out = t.math('DIVIDE', t.math('DIVIDE', away, t.math('MAXIMUM', t.math('MULTIPLY', i['Blend Height'], 2.0), 1e-5)),
-                 t.math('MULTIPLY_ADD', noise, 1.4, 0.3))
-    out = t.math('MULTIPLY', out, t.lerp(1.8, 0.6, i['Cavity']))
-    fade = t.named('ShaderNodeMapRange', {'Value': out, 'From Min': 0.3, 'From Max': 1.0, 'To Min': 1.0, 'To Max': 0.0},
-                   interpolation_type='SMOOTHSTEP', clamp=True).outputs['Result']
-    in_field = t.math('MULTIPLY', t.math('GREATER_THAN', field.outputs['Alpha'], 0.0),
-                      t.math('GREATER_THAN', i['Blend Height'], 1e-5))
-    fade_ok = t.math('MULTIPLY', fade, in_field)
-    weight = t.math('MULTIPLY', fade_ok, SMOOTH_COLOR)
-    # (its own texture kept, brought to the object's colour: fill against fill, symmetric darkening with object side)
-    floor_fill = _floor_maps(material).get('mean_col') or (0.35, 0.32, 0.28)
-    ratio = t.vmath('MULTIPLY', field.outputs['Color'], tuple(1.0 / max(float(c), 0.02) for c in floor_fill[:3]))
-    ratio = t.vmath('MINIMUM', t.vmath('MAXIMUM', ratio, (0.04,) * 3), (4.0,) * 3)
-    tint = t.vmath('MULTIPLY', i['Base Color'], ratio)
-    blended_fl = module_pom._vlerp(t, i['Base Color'], tint, weight)
-    fl_dim = t.math('MULTIPLY_ADD', fade_ok, -0.5 * SMOOTH_DARKEN, 1.0)
-    t.set(o['Base Color'], t.scale(blended_fl, fl_dim))
+    with t.section('1. Distance Field & Mask', col=0, row=0, color='contact'):
+        uv = t.node('ShaderNodeCombineXYZ',
+                    t.math('DIVIDE', t.math('ADD', t.vmath('DOT_PRODUCT', P, tuple(ax_u)), float(o_u - lo[0])), float(hi[0] - lo[0])),
+                    t.math('DIVIDE', t.math('ADD', t.vmath('DOT_PRODUCT', P, tuple(ax_v)), float(o_v - lo[1])), float(hi[1] - lo[1])),
+                    0.0).outputs[0]
+        field = t.named('ShaderNodeTexImage', {'Vector': uv}, image=image, extension='CLIP', interpolation='Linear',
+                        label='Object Blend Field')
+        noise = t.named('ShaderNodeTexNoise', {'Vector': P, 'Scale': 14.0, 'Detail': 3.0, 'Roughness': 0.6},
+                        noise_dimensions='3D').outputs['Fac']
+        # As far out as 2 Blend Height (it lies flat, seen foreshortened) x (0.3 .. 1.7, noise), farther in its joints
+        # (Cavity), fading over the last 2/3
+        away = t.math('MULTIPLY', t.math('SUBTRACT', 1.0, field.outputs['Alpha']), reach)
+        out = t.math('DIVIDE', t.math('DIVIDE', away, t.math('MAXIMUM', t.math('MULTIPLY', i['Blend Height'], 2.0), 1e-5)),
+                     t.math('MULTIPLY_ADD', noise, 1.4, 0.3))
+        out = t.math('MULTIPLY', out, t.lerp(1.8, 0.6, i['Cavity']))
+        fade = t.named('ShaderNodeMapRange', {'Value': out, 'From Min': 0.3, 'From Max': 1.0, 'To Min': 1.0, 'To Max': 0.0},
+                       interpolation_type='SMOOTHSTEP', clamp=True).outputs['Result']
+        in_field = t.math('MULTIPLY', t.math('GREATER_THAN', field.outputs['Alpha'], 0.0),
+                          t.math('GREATER_THAN', i['Blend Height'], 1e-5))
+        fade_ok = t.math('MULTIPLY', fade, in_field)
+        weight = t.math('MULTIPLY', fade_ok, SMOOTH_COLOR)
+    with t.section('2. Color Tint & Dim', col=1, row=0, color='output'):
+        # (its own texture kept, brought to the object's colour: fill against fill, symmetric darkening with object side)
+        floor_fill = _floor_maps(material).get('mean_col') or (0.35, 0.32, 0.28)
+        ratio = t.vmath('MULTIPLY', field.outputs['Color'], tuple(1.0 / max(float(c), 0.02) for c in floor_fill[:3]))
+        ratio = t.vmath('MINIMUM', t.vmath('MAXIMUM', ratio, (0.04,) * 3), (4.0,) * 3)
+        tint = t.vmath('MULTIPLY', i['Base Color'], ratio)
+        blended_fl = module_pom._vlerp(t, i['Base Color'], tint, weight)
+        fl_dim = t.math('MULTIPLY_ADD', fade_ok, -0.5 * SMOOTH_DARKEN, 1.0)
+        t.set(o['Base Color'], t.scale(blended_fl, fl_dim))
+    t.layout()
 
     nt = material.node_tree
     module_pom.ensure_hit_position(pom)
