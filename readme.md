@@ -127,7 +127,7 @@ More messages: [user guide, section 9](docs/user-guide.md#9-messages).
 - Object Map frame time, +16 % in EEVEE: `dev/contact_test.py --scenes flat --views v70 --samples 64 --perf` (cylinder and sphere on `cobblestone_floor_04`, 1280 x 720, best of 3 after a warm-up): 0.506 s without contact, 0.586 s with the map. The Cycles cost is not settled: three runs gave +15 % to +105 %, with the time without contact itself varying from 5.1 to 9.3 s.
 - Generate time, about 17 s at 4K (maps 14.4 s, material 2.9 s): `dev/maps_test.py --zip` with the v0.1.0 release zip.
 
-All on Blender 5.3, EEVEE unless stated, RTX 5050 GPU.
+All on Blender 5.3, EEVEE unless stated.
 
 **Credits.** Textures, models and HDRIs in the figures are from [Poly Haven](https://polyhaven.com) (CC0): Rustic Stone Wall 02, Wine Barrel 01, Cobblestone Floor 08, Cobblestone Floor 04, Ganges River Pebbles, Aerial Beach 01, Dense Sand, Namaqualand Boulder 06, Spiaggia di Mondello, Autumn Field Puresky.
 
