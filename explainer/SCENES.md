@@ -18,7 +18,7 @@ Status key: **ready** · **in progress** · **to build** · **needs you**.
 
 ---
 
-### 1. Hook: 0:00–0:05
+### 1. Hook: 0:00–0:05 (locked)
 
 - **Picture:** three stone posts on a sunny beach, side by side. Caption pops: **"One of these is fake."** A 3-2-1 countdown ticks in the corner.
 - **VO:** "One of these stone posts is fake. Can you spot it?"
