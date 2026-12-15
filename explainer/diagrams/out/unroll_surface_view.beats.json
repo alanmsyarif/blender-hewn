@@ -1,0 +1,115 @@
+{
+ "fps": 30,
+ "piece": "unroll",
+ "size": [
+  3840,
+  2160
+ ],
+ "duration_s": 14.3,
+ "frames": 429,
+ "caption_safe_band_px": [
+  0,
+  388
+ ],
+ "note": "taps = a line of sight lands on stone, whooshes = a line comes back out and the sky shows",
+ "taps": [
+  {
+   "kind": "tap",
+   "time": 1.0,
+   "frame": 30,
+   "pixel": 340,
+   "wave": "world"
+  },
+  {
+   "kind": "tap",
+   "time": 1.1333,
+   "frame": 34,
+   "pixel": 341,
+   "wave": "world"
+  },
+  {
+   "kind": "tap",
+   "time": 9.4667,
+   "frame": 284,
+   "pixel": 341,
+   "wave": "ordinary"
+  },
+  {
+   "kind": "tap",
+   "time": 9.5667,
+   "frame": 287,
+   "pixel": 343,
+   "wave": "ordinary"
+  }
+ ],
+ "whooshes": [
+  {
+   "kind": "whoosh",
+   "time": 1.2,
+   "frame": 36,
+   "pixel": 342,
+   "wave": "world"
+  },
+  {
+   "kind": "whoosh",
+   "time": 1.3333,
+   "frame": 40,
+   "pixel": 343,
+   "wave": "world"
+  },
+  {
+   "kind": "whoosh",
+   "time": 1.4333,
+   "frame": 43,
+   "pixel": 344,
+   "wave": "world"
+  },
+  {
+   "kind": "whoosh",
+   "time": 1.5333,
+   "frame": 46,
+   "pixel": 345,
+   "wave": "world"
+  },
+  {
+   "kind": "whoosh",
+   "time": 1.6333,
+   "frame": 49,
+   "pixel": 346,
+   "wave": "world"
+  },
+  {
+   "kind": "whoosh",
+   "time": 6.1,
+   "frame": 183,
+   "pixel": 343,
+   "wave": "surface (the line curves out)"
+  }
+ ],
+ "cues": [
+  {
+   "kind": "cue",
+   "time": 3.1,
+   "frame": 93,
+   "name": "the post unrolls"
+  },
+  {
+   "kind": "cue",
+   "time": 6.1667,
+   "frame": 185,
+   "name": "the checks along the line"
+  },
+  {
+   "kind": "cue",
+   "time": 8.0,
+   "frame": 240,
+   "name": "ordinary parallax line"
+  },
+  {
+   "kind": "cue",
+   "time": 10.4,
+   "frame": 312,
+   "name": "push in on the near miss"
+  }
+ ]
+}

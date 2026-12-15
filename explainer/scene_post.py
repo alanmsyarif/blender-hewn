@@ -47,7 +47,7 @@ DEPTH = 0.054           # m, relief
 RADIUS = 0.24           # m, post radius at the foot (0.48 m across)
 Z_BOT, Z_TOP = -0.30, 2.05   # post extent, ground at z = 0 (the foot is buried, the top is out of every frame)
 TAPER, LEAN = 0.035, 0.8     # radius shrinks by 3.5 % over the height, axis leans 0.8 deg
-HDRI_VIEW_U = 0.226     # HDRI longitude (0..1) seen at the centre of the frame when the camera looks along +Y
+HDRI_VIEW_U = 0.205     # HDRI longitude (0..1) seen at the centre of the frame when the camera looks along +Y
 
 # Slots (x, y of the post's foot, texture shift du in turns / dv in tiles, phase of the radial wobble, lean in deg
 # towards +x / +y) : the three posts of a wide frame share one shape, they differ by which stones face the camera
@@ -232,9 +232,10 @@ def make_world(view_u=HDRI_VIEW_U, cam_height=0.45, h_cap=1.6, strength=1.0, pro
 # ------------------------------------------------------------------------
 
 
-def make_camera(shot, focus_point=None, dof=True):
+def make_camera(shot, res=None, focus_point=None, dof=True):
     scene = bpy.context.scene
     c = CAMERAS[shot]
+    res = tuple(res or c['res'])
     cam_data = bpy.data.cameras.new('Camera')
     cam = bpy.data.objects.new('Camera', cam_data)
     scene.collection.objects.link(cam)
@@ -243,12 +244,12 @@ def make_camera(shot, focus_point=None, dof=True):
     cam_data.sensor_fit = c['sensor_fit']
     cam_data.sensor_width = 36.0
     cam_data.sensor_height = 36.0 if c['sensor_fit'] == 'VERTICAL' else 24.0
-    w, h = c['res']
+    w, h = res
     cam_data.shift_y = (0.5 - c['horizon']) * (1.0 if c['sensor_fit'] == 'VERTICAL' else h / w)
     cam_data.clip_start, cam_data.clip_end = 0.05, 20000.0
     cam.location = Vector(c['loc'])
     cam.rotation_euler = (math.pi / 2, 0.0, 0.0)  # looks along +Y, level (verticals stay vertical)
-    scene.render.resolution_x, scene.render.resolution_y = c['res']
+    scene.render.resolution_x, scene.render.resolution_y = res
     scene.render.resolution_percentage = 100
     bpy.context.view_layer.update()
     if dof and focus_point is not None:
@@ -465,11 +466,11 @@ def gt_material(mat, ao_off=True):
     return g
 
 
-def dense_post(slot, name, height, depth, gt_mat, fine):
+def dense_post(slot, name, height, depth, gt_mat, fine, attrs=False):
     """True displacement : the same smooth surface, meshed densely where the camera looks, every node pushed inward
     along the surface normal by (1 - h) x depth, h = the generated height image sampled bilinearly at the node's UV.
-    The corner attributes the Hewn group reads are the surface's own derivatives (analytic : the add-on's
-    bake_surface_attributes needs minutes and gigabytes for this many corners); pom_II stays 0, as Depth is 0."""
+    No pom_* corner attributes by default : at Depth 0 the group does not read them (renders with and without the
+    surface's own analytic derivatives, attrs=True, are bit identical), and they would cost ~1 GB per 2 M quads."""
     sl = SLOTS[slot]
     th, z = post_nodes(False, fine)
     u = th / (2 * math.pi) + sl['du']
@@ -479,7 +480,7 @@ def dense_post(slot, name, height, depth, gt_mat, fine):
     P -= N * ((1.0 - h) * depth)[..., None]
     mesh, loops = grid_mesh(name, P, u, v)
     nz, nth = P.shape[:2]
-    for key, vec in (('pom_dPdu', Pth * (2 * math.pi)), ('pom_dPdv', Pz * TEXEL_M), ('pom_II', None)):
+    for key, vec in ((('pom_dPdu', Pth * (2 * math.pi)), ('pom_dPdv', Pz * TEXEL_M), ('pom_II', None)) if attrs else ()):
         attr = mesh.attributes.new(key, 'FLOAT_VECTOR', 'CORNER')
         val = np.zeros(len(loops) * 3, np.float32) if vec is None else \
             vec.reshape(-1, 3)[loops].astype(np.float32).reshape(-1)
@@ -609,12 +610,109 @@ def load_data(path):
     return img
 
 
-def make_ground(slot_names, cam_xy, albedo, size=44.0, fade=(10.0, 17.0)):
-    """Sand plane, displaced at pixel scale by Cycles' adaptive subdivision. Height (m) = fine sand grain (dense_sand,
-    anti-tiled) + ripples and ruts (aerial_sand, 15 m tile) + low undulations + a sand berm round the foot of each
-    post of 'slot_names' (ragged, 3..6 cm high). Colour = dense_sand scaled to the mean albedo 'albedo' (RGB, linear)
-    with the ruts' shading and large patches of lighter / darker sand. Opaque to fade[0] m from the camera, then
-    transparent so that the HDRI's own beach shows (see make_world). Identical for the three versions."""
+TERRAIN = dict(x0=-7.5, x1=7.5, y0=-4.5, y1=12.5, res=0.005)     # m : where the ground has macro relief
+
+
+class Terrain:
+    """The ground's macro relief (undulations, wind ripples, footprints, a berm round the foot of each post), as a
+    height image over TERRAIN : the ground shader displaces by it, and the pebbles are placed on it (the same numbers,
+    so nothing floats or sinks by accident). R = height (m), G = damp / compacted sand (0..1, darker)."""
+
+    def __init__(self, slot_names, seed=11):
+        t = TERRAIN
+        rng = np.random.default_rng(seed)
+        self.nx, self.ny = int((t['x1'] - t['x0']) / t['res']), int((t['y1'] - t['y0']) / t['res'])
+        xs = t['x0'] + (np.arange(self.nx) + 0.5) * t['res']
+        ys = t['y0'] + (np.arange(self.ny) + 0.5) * t['res']
+        X, Y = np.meshgrid(xs.astype(np.float32), ys.astype(np.float32))      # (ny, nx), rows = y up
+        h = np.zeros_like(X)
+        damp = np.zeros_like(X)
+
+        def waves(n, lam_lo, lam_hi, amp, along=None):
+            out = np.zeros_like(X)
+            for _ in range(n):
+                lam = math.exp(rng.uniform(math.log(lam_lo), math.log(lam_hi)))
+                ang = rng.uniform(0, math.pi) if along is None else along + rng.normal(0, 0.25)
+                out += (amp * math.sqrt(lam) / math.sqrt(n)) * np.sin(
+                    2 * math.pi * (X * math.cos(ang) + Y * math.sin(ang)) / lam + rng.uniform(0, 2 * math.pi))
+            return out
+        # Undulations of the whole beach (std ~ 7 mm), a little steeper where it is shorter
+        h += waves(16, 0.45, 6.0, 0.0085)
+        # Wind ripples : crests ~20 deg off the view axis, wavy, strongest in patches (they flatten under footprints)
+        ang = math.radians(98.0)
+        warp = waves(5, 0.5, 2.0, 0.06) * 2 * math.pi / 0.075
+        phase = 2 * math.pi * (X * math.cos(ang) + Y * math.sin(ang)) / 0.075 + warp
+        patch = 0.5 + 0.5 * np.sin(waves(6, 0.8, 4.0, 1.0) * 2.4)
+        h += (0.0028 * patch * (np.sin(phase) + 0.28 * np.sin(2 * phase + 0.9))).astype(np.float32)
+        self.ripple_patch = patch
+        # Footprints (a barefoot trail crossing the view, one old and half blown away) : 27 x 10 cm
+        self.feet = []
+        x, y, heading = 4.6, 3.6, math.radians(188.0)        # walking towards -x, slightly towards the camera
+        for k in range(14):
+            side = 1 if k % 2 else -1
+            x += 0.62 * math.cos(heading) - 0.0 * math.sin(heading)
+            y += 0.62 * math.sin(heading) + 0.0
+            heading += rng.normal(0, 0.03)
+            fx, fy = x - side * 0.09 * math.sin(heading), y + side * 0.09 * math.cos(heading)
+            self.feet.append((fx, fy, heading + rng.normal(0, 0.12), rng.uniform(0.6, 1.0) * (1 - 0.04 * k)))
+        for fx, fy, fh, depth in self.feet:
+            dx, dy = X - fx, Y - fy
+            u = dx * math.cos(fh) + dy * math.sin(fh)
+            v = -dx * math.sin(fh) + dy * math.cos(fh)
+            toe = (u / 0.135) ** 2 + (v / (0.050 + 0.012 * np.clip(u / 0.135, -1, 1))) ** 2
+            sdist = np.sqrt(toe)
+            pit = depth * 0.013 * (1 - smoothstep(0.55, 1.0, sdist)) * (0.75 + 0.25 * np.clip(u / 0.135 + 0.5, 0, 1))
+            rim = depth * 0.0045 * np.exp(-((sdist - 1.12) / 0.17) ** 2)
+            h += (rim - pit).astype(np.float32)
+            damp = np.maximum(damp, (1 - smoothstep(0.7, 1.2, sdist)) * 0.7 * depth)
+        # A berm round the foot of each post : ragged edge (outer radius 0.18..0.42 m from the post), 2..6 cm high
+        for k, name in enumerate(slot_names):
+            sl = SLOTS[name]
+            dx, dy = X - sl['x'], Y - sl['y']
+            r = np.sqrt(dx * dx + dy * dy)
+            phi = np.arctan2(dy, dx)
+            rag = sum(a * np.sin(m * phi + p) for a, m, p in zip((0.5, 0.35, 0.25, 0.15), (2, 3, 5, 8), rng.uniform(0, 6.28, 4)))
+            rag2 = sum(a * np.sin(m * phi + p) for a, m, p in zip((0.5, 0.3, 0.2), (1, 3, 6), rng.uniform(0, 6.28, 3)))
+            edge = 0.31 + 0.12 * rag
+            top = 0.040 + 0.020 * rag2
+            t_ = 1 - smoothstep(0.20, edge, r)
+            h += (np.power(np.clip(t_, 0, 1), 1.4) * top).astype(np.float32)
+            damp = np.maximum(damp, 0.25 * (1 - smoothstep(0.2, 0.5, r)))
+        self.h = h
+        self.damp = damp.astype(np.float32)
+
+    def height(self, x, y):
+        t = TERRAIN
+        fx = (np.asarray(x) - t['x0']) / t['res'] - 0.5
+        fy = (np.asarray(y) - t['y0']) / t['res'] - 0.5
+        i0 = np.clip(np.floor(fx).astype(int), 0, self.nx - 2)
+        j0 = np.clip(np.floor(fy).astype(int), 0, self.ny - 2)
+        ax, ay = np.clip(fx - i0, 0, 1), np.clip(fy - j0, 0, 1)
+        h = self.h
+        return (h[j0, i0] * (1 - ax) + h[j0, i0 + 1] * ax) * (1 - ay) + (h[j0 + 1, i0] * (1 - ax) + h[j0 + 1, i0 + 1] * ax) * ay
+
+    def image(self):
+        img = bpy.data.images.new('terrain', self.nx, self.ny, alpha=False, float_buffer=True, is_data=True)
+        px = np.zeros((self.ny, self.nx, 4), np.float32)
+        px[..., 0] = self.h
+        px[..., 1] = self.damp
+        px[..., 3] = 1.0
+        img.pixels.foreach_set(px.reshape(-1))
+        img.colorspace_settings.name = 'Non-Color'
+        img.pack()
+        return img
+
+
+def smoothstep(a, b, x):
+    t = np.clip((x - a) / (b - a), 0.0, 1.0)
+    return t * t * (3 - 2 * t)
+
+
+def make_ground(terrain, cam_xy, albedo, size=44.0, fade=(10.0, 17.0)):
+    """Sand plane, displaced at pixel scale by Cycles' adaptive subdivision. Height (m) = the terrain image + fine
+    sand grain (dense_sand, anti-tiled, a few mm). Colour = dense_sand scaled to the mean albedo 'albedo' (RGB,
+    linear) with grain speckle, large patches of lighter / darker sand and damp footprints. Opaque to fade[0] m from
+    the camera, then transparent so that the HDRI's own beach shows (see make_world). Identical for all versions."""
     scene = bpy.context.scene
     n = int(size / 0.5)
     bpy.ops.mesh.primitive_grid_add(x_subdivisions=n, y_subdivisions=n, size=size)
@@ -626,7 +724,7 @@ def make_ground(slot_names, cam_xy, albedo, size=44.0, fade=(10.0, 17.0)):
     mod.subdivision_type = 'SIMPLE'
     mod.use_adaptive_subdivision = True
     mod.adaptive_pixel_size = 1.0
-    scene.cycles.dicing_rate = 1.0
+    scene.cycles.dicing_rate = 1.5
     scene.cycles.max_subdivisions = 12
 
     mat = bpy.data.materials.new('sand')
@@ -637,58 +735,59 @@ def make_ground(slot_names, cam_xy, albedo, size=44.0, fade=(10.0, 17.0)):
     G = Graph(nt)
     img_col = bpy.data.images.load(os.path.join(SAND, 'dense_sand_diff_4k.jpg'))
     img_h = load_data(os.path.join(SAND, 'dense_sand_disp_4k.png'))
+    img_h.scale(1024, 1024)                  # geometry : the crust and clumps (the grain comes from the normal map)
     img_r = load_data(os.path.join(SAND, 'dense_sand_rough_4k.jpg'))
-    a_h = load_data(os.path.join(AERIAL, 'aerial_sand_disp_4k.png'))
+    img_n = load_data(os.path.join(SAND, 'dense_sand_nor_gl_4k.png'))
     mean_col = linear_mean(os.path.join(SAND, 'dense_sand_diff_4k.jpg'))
     mean_h = data_mean(os.path.join(SAND, 'dense_sand_disp_4k.png'))
-    mean_ah = data_mean(os.path.join(AERIAL, 'aerial_sand_disp_4k.png'))
     P = G.node('ShaderNodeTexCoord').outputs['Object']
 
     # Two scales / orientations of the 1.8 m tile, blended by a slow noise : no visible repetition
+    rot_b = 0.64
     pa = G.mapping(P, 1 / 1.8)
-    pb = G.mapping(P, 1 / 1.8 * 1.31, 0.64, (0.37, 0.11, 0.0))
+    pb = G.mapping(P, 1 / 1.8 * 1.31, rot_b, (0.37, 0.11, 0.0))
     w = G.smooth(G.noise(P, 0.45, 1.0), 0.40, 0.60)
     col = G.mix(w, G.image(img_col, pa), G.image(img_col, pb), color=True)
     h_fine = G.mix(w, G.image(img_h, pa, cubic=True), G.image(img_h, pb, cubic=True))
-    pc = G.mapping(P, 1 / 15.0, 0.3, (0.21, 0.34, 0.0))
-    ruts_h = G.image(a_h, pc, cubic=True)
+    # Normal map (grain) : layer B is rotated, so its tangent-space normal is rotated the same way about z
+    nrm_a = G.vmath('SUBTRACT', G.vmath('SCALE', G.image(img_n, pa), None, scale=2.0), (1.0, 1.0, 1.0))
+    nrm_b = G.vmath('SUBTRACT', G.vmath('SCALE', G.image(img_n, pb), None, scale=2.0), (1.0, 1.0, 1.0))
+    rot = G.node('ShaderNodeVectorRotate', rotation_type='Z_AXIS')
+    G.feed(rot, 'Vector', nrm_b)
+    G.feed(rot, 'Angle', -rot_b)
+    nrm = G.vmath('NORMALIZE', G.mix(w, nrm_a, rot.outputs['Vector'], color=True))
+    enc = G.vmath('ADD', G.vmath('SCALE', nrm, None, scale=0.5), (0.5, 0.5, 0.5))
+    nmap = G.node('ShaderNodeNormalMap', space='TANGENT', uv_map='UVMap')
+    nmap.inputs['Strength'].default_value = 1.0
+    G.feed(nmap, 'Color', enc)
+    # The terrain image
+    t = TERRAIN
+    tmap = G.mapping(P, (1 / (t['x1'] - t['x0']), 1 / (t['y1'] - t['y0']), 1.0),
+                     loc=(-t['x0'] / (t['x1'] - t['x0']), -t['y0'] / (t['y1'] - t['y0']), 0.0))
+    tn = G.node('ShaderNodeTexImage', image=terrain.image(), interpolation='Cubic', extension='EXTEND')
+    G.feed(tn, 'Vector', tmap)
+    th, tdamp = G.split(tn.outputs['Color'])[0], G.split(tn.outputs['Color'])[1]
 
-    # Heights (m) : grain and crust, ripples and ruts, undulations, grain, berms
-    grain = G.math('ADD', G.noise(P, 700.0, 0.0), G.noise(P, 2600.0, 0.0, offset=(5.3, 1.7, 0.4)))   # 0..2, ~1
-    height = G.math('MULTIPLY', G.math('SUBTRACT', h_fine, mean_h), 0.016)
-    height = G.math('ADD', height, G.math('MULTIPLY', G.math('SUBTRACT', G.split(ruts_h)[0], mean_ah), 0.040))
-    height = G.math('ADD', height, G.math('MULTIPLY', G.math('SUBTRACT', G.noise(P, 1.4, 3.0, 0.55), 0.5), 0.030))
-    height = G.math('ADD', height, G.math('MULTIPLY', G.math('SUBTRACT', grain, 1.0), 0.0035))
-    px, py, _ = G.split(P)
-    for k, name in enumerate(slot_names):
-        sl = SLOTS[name]
-        dx, dy = G.math('SUBTRACT', px, sl['x']), G.math('SUBTRACT', py, sl['y'])
-        r = G.math('SQRT', G.math('ADD', G.math('MULTIPLY', dx, dx), G.math('MULTIPLY', dy, dy)))
-        phi = G.math('ARCTAN2', dy, dx)
-        ring = G.join(G.math('COSINE', phi), G.math('SINE', phi), 0.37 * (k + 1))
-        rag = G.noise(ring, 1.7, 2.0, 0.5)
-        rag2 = G.noise(ring, 2.6, 1.0, 0.5, offset=(3.1, 0.0, 0.0))
-        edge = G.math('ADD', 0.30, G.math('MULTIPLY', G.math('SUBTRACT', rag, 0.3), 0.55))   # outer radius, m
-        top = G.math('ADD', 0.040, G.math('MULTIPLY', G.math('SUBTRACT', rag2, 0.4), 0.06))   # berm height, m
-        t = G.math('SUBTRACT', 1.0, G.smooth(r, 0.20, edge))
-        height = G.math('ADD', height, G.math('MULTIPLY', G.math('POWER', t, 1.4), top))
+    grain = G.math('ADD', G.noise(P, 900.0, 0.0), G.noise(P, 2600.0, 0.0, offset=(5.3, 1.7, 0.4)))   # 0..2, ~1
+    height = G.math('ADD', th, G.math('MULTIPLY', G.math('SUBTRACT', h_fine, mean_h), 0.006))
     disp = G.node('ShaderNodeDisplacement', space='OBJECT')
     disp.inputs['Midlevel'].default_value = 0.0
     disp.inputs['Scale'].default_value = 1.0
     G.feed(disp, 'Height', height)
 
-    # Colour : the sand, scaled to the beach's mean albedo, grain speckle, large patches of lighter / darker sand
     patch = G.math('ADD', 0.93, G.math('MULTIPLY', G.noise(P, 0.30, 2.0, 0.5), 0.14))
-    speck = G.math('ADD', 1.0, G.math('MULTIPLY', G.math('SUBTRACT', grain, 1.0), 1.3))
-    shade = G.math('MULTIPLY', speck, patch)
+    speck = G.math('ADD', 1.0, G.math('MULTIPLY', G.math('SUBTRACT', grain, 1.0), 0.8))
+    wet = G.math('SUBTRACT', 1.0, G.math('MULTIPLY', tdamp, 0.35))                       # damp sand is darker
+    shade = G.math('MULTIPLY', G.math('MULTIPLY', speck, patch), wet)
     scale = tuple(float(a / m) for a, m in zip(albedo, mean_col))
     base = G.vmath('MULTIPLY', col, scale)
     base = G.vmath('SCALE', base, None, scale=shade)
     bsdf = G.node('ShaderNodeBsdfPrincipled')
     G.feed(bsdf, 'Base Color', base)
+    G.feed(bsdf, 'Normal', nmap.outputs['Normal'])
     G.feed(bsdf, 'Roughness', G.math('MULTIPLY', G.split(G.image(img_r, pa))[0], 1.0, clamp=True))
     bsdf.inputs['Specular IOR Level'].default_value = 0.25
-    d = G.vmath('DISTANCE', G.join(px, py, 0.0), (cam_xy[0], cam_xy[1], 0.0))
+    d = G.vmath('DISTANCE', G.join(G.split(P)[0], G.split(P)[1], 0.0), (cam_xy[0], cam_xy[1], 0.0))
     transp = G.node('ShaderNodeBsdfTransparent')
     mix = G.node('ShaderNodeMixShader')
     G.feed(mix, 0, G.smooth(d, fade[0], fade[1]))
@@ -699,3 +798,304 @@ def make_ground(slot_names, cam_xy, albedo, size=44.0, fade=(10.0, 17.0)):
     nt.links.new(disp.outputs['Displacement'], out.inputs['Displacement'])
     g.data.materials.append(mat)
     return g
+
+
+# Pebbles : Poly Haven stone_01 (quartz, 14.7 cm) and rock_09 (rust, 14.5 cm), copies of 3 sizes that mostly keep real
+# size (2..18 cm) : the scale cue of the frame. Placed on the terrain with the same numbers the ground is displaced by.
+PEBBLES = (  # (model, count, scale lo, scale hi, LODs by class)
+    ('big', 8, 0.75, 1.25),
+    ('medium', 36, 0.38, 0.72),
+    ('small', 170, 0.12, 0.34),
+)
+
+
+def load_pebble_models():
+    models = {}
+    for name in ('stone_01', 'rock_09'):
+        path = os.path.join(MODELS, name, f'{name}_4k.blend')
+        with bpy.data.libraries.load(path, link=False) as (src, dst):
+            dst.objects = list(src.objects)
+        models[name] = {o.name.split('_')[-1]: o for o in dst.objects if o is not None}
+    return models
+
+
+def rot_matrix(yaw, pitch, roll):
+    return Matrix.Rotation(yaw, 3, 'Z') @ Matrix.Rotation(pitch, 3, 'Y') @ Matrix.Rotation(roll, 3, 'X')
+
+
+def scatter_pebbles(terrain, keep_clear, seed=5, region=(-3.4, 3.4, -2.0, 7.5), camera_y=-2.9):
+    """Pebbles on the sand, partly buried, none within 0.58 m of the posts' slots 'keep_clear' (all three, whichever
+    are in the frame) : the same set in every render. Returns the objects."""
+    rng = np.random.default_rng(seed)
+    models = load_pebble_models()
+    lods = {'big': (1, 'LOD1', 'LOD0'), 'medium': (2, 'LOD2', 'LOD1'), 'small': (3, 'LOD3', 'LOD3')}
+    placed, objs = [], []
+    x0, x1, y0, y1 = region
+    for cls, count, lo, hi in PEBBLES:
+        n_ok, tries = 0, 0
+        while n_ok < count and tries < 60 * count:
+            tries += 1
+            x, y = rng.uniform(x0, x1), rng.uniform(y0, y1)
+            # fewer far away (they would only be noise), none near the camera's feet
+            if rng.uniform() > min(1.0, 3.2 / (y - camera_y)) ** 1.1:
+                continue
+            if any(math.hypot(x - SLOTS[k]['x'], y - SLOTS[k]['y']) < 0.58 for k in keep_clear):
+                continue
+            scale = math.exp(rng.uniform(math.log(lo), math.log(hi)))
+            if any(math.hypot(x - px, y - py) < 0.8 * (scale + ps) * 0.12 + 0.01 for px, py, ps in placed):
+                continue
+            placed.append((x, y, scale))
+            name = 'stone_01' if rng.uniform() < 0.6 else 'rock_09'
+            lod = models[name][lods[cls][1] if name == 'stone_01' or cls != 'big' else lods[cls][2]]
+            tilt = 0.14 if name == 'stone_01' else 0.07
+            R = rot_matrix(rng.uniform(0, 2 * math.pi), rng.normal(0, tilt), rng.normal(0, tilt))
+            co = np.empty(len(lod.data.vertices) * 3, np.float32)
+            lod.data.vertices.foreach_get('co', co)
+            v = (np.array(R) @ (co.reshape(-1, 3).T * scale)).T
+            z_lo, z_hi = float(v[:, 2].min()), float(v[:, 2].max())
+            r = 0.4 * max(float(np.ptp(v[:, 0])), float(np.ptp(v[:, 1])))
+            ground = float(np.mean([terrain.height(x + r * math.cos(a), y + r * math.sin(a))
+                                    for a in np.linspace(0, 2 * math.pi, 6, endpoint=False)] + [terrain.height(x, y)]))
+            sink = rng.uniform(0.25, 0.50)
+            o = bpy.data.objects.new(f'pebble_{len(objs)}', lod.data)
+            o.rotation_mode = 'XYZ'
+            o.rotation_euler = R.to_euler()
+            o.scale = (scale, scale, scale)
+            o.location = (x, y, ground - sink * (z_hi - z_lo) - z_lo)
+            bpy.context.scene.collection.objects.link(o)
+            objs.append(o)
+            n_ok += 1
+    log(f'{len(objs)} pebbles')
+    return objs
+
+
+# ------------------------------------------------------------------------
+#    Render settings, scene assembly, outputs
+# ------------------------------------------------------------------------
+
+SEED = 3
+
+
+def setup_render(res, samples, denoise, threshold, mode):
+    scene = bpy.context.scene
+    r, c = scene.render, scene.cycles
+    r.engine = 'CYCLES'
+    c.device = 'CPU'
+    c.samples = samples
+    c.use_adaptive_sampling = threshold > 0
+    c.adaptive_threshold = threshold
+    c.adaptive_min_samples = 32
+    c.use_denoising = denoise != 'none'
+    if denoise != 'none':
+        c.denoiser = 'OPENIMAGEDENOISE'
+        c.denoising_input_passes = {'oidn': 'RGB_ALBEDO_NORMAL', 'oidn_rgb': 'RGB'}[denoise]
+        c.denoising_prefilter = 'ACCURATE'
+    c.seed, c.use_animated_seed = SEED, False
+    c.max_bounces, c.diffuse_bounces, c.glossy_bounces, c.transmission_bounces, c.volume_bounces = 6, 4, 3, 2, 0
+    c.transparent_max_bounces = 32          # the relief's alpha (back faces culled for the camera, not for light)
+    c.caustics_reflective = c.caustics_refractive = False
+    c.sample_clamp_indirect = 8.0
+    c.pixel_filter_type, c.filter_width = 'BLACKMAN_HARRIS', 1.5
+    r.resolution_x, r.resolution_y = res
+    r.resolution_percentage = 100
+    r.film_transparent = mode == 'alpha'
+    r.threads_mode = 'AUTO'
+    vs = scene.view_settings
+    vs.view_transform, vs.look, vs.exposure, vs.gamma = 'AgX', 'None', 0.0, 1.0
+    scene.display_settings.display_device = 'sRGB'
+    scene.sequencer_colorspace_settings.name = 'sRGB'
+
+
+def facing(slot, cam_loc):
+    """Direction (deg) from the post's axis to the camera, and the half angle of what the camera sees of it."""
+    sl = SLOTS[slot]
+    dx, dy = cam_loc[0] - sl['x'], cam_loc[1] - sl['y']
+    return math.degrees(math.atan2(dy, dx)), math.degrees(math.acos(RADIUS / math.hypot(dx, dy)))
+
+
+def fine_region(slot, shot, step_mm):
+    """What the dense true-displacement mesh must cover finely : the arc the camera sees (+ margin) and the height
+    up to the top of the frame (+ margin)."""
+    c = CAMERAS[shot]
+    face, half = facing(slot, c['loc'])
+    w, h = c['res']
+    sensor_h = 36.0 if c['sensor_fit'] == 'VERTICAL' else 36.0 * h / w
+    sensor_w = 36.0 * w / h if c['sensor_fit'] == 'VERTICAL' else 36.0
+    top = (1.0 - c['horizon']) * sensor_h / c['lens']                     # tan of the angle above the horizon
+    d = math.hypot(c['loc'][0] - SLOTS[slot]['x'], c['loc'][1] - SLOTS[slot]['y'])
+    return dict(theta=(face - half - 10.0, face + half + 10.0), z=(-0.06, c['loc'][2] + d * top + 0.10),
+                step_mm=step_mm)
+
+
+def build_scene(args):
+    """Posts (each slot its version), ground, pebbles, world, camera, sun lamp. Returns a dict of what was made."""
+    scene = bpy.context.scene
+    _, module_pom, _ = load_addon()
+    cam_cfg = CAMERAS[args.shot]
+    res = args.res or cam_cfg['res']
+    setup_render(res, args.samples, args.denoise, args.threshold, args.mode)
+    sundir = make_world(args.view_u, cam_height=cam_cfg['loc'][2], strength=args.world)
+    cam = make_camera(args.shot, res, focus_point=None, dof=False)
+    out = dict(cam=cam, sun_dir=sundir)
+    # The (zero energy) sun lamp that only feeds the HDRI sun's direction to the material's self-shadow march
+    sun = bpy.data.objects.new('sun_dir', bpy.data.lights.new('sun_dir', 'SUN'))
+    sun.data.energy = 0.0
+    sun.rotation_euler = sundir.to_track_quat('Z', 'Y').to_euler()
+    scene.collection.objects.link(sun)
+    bpy.context.view_layer.update()
+
+    # slot -> version
+    if args.shot == 'wide':
+        versions = dict(zip('LCR', args.slots.split(',')))
+    else:
+        versions = {'C': args.version}
+    out['versions'] = versions
+
+    # The Hewn material, always generated on slot C's coarse mesh (plain and true displacement derive from it)
+    mat, tex = stone_material()
+    proto = coarse_post('C', 'post_proto')
+    proto.data.materials.append(mat)
+    t0 = time.time()
+    pom, depth = generate_hewn(proto, mat, tex, sun, not args.no_relief_shadows, args.steps)
+    log(f'Hewn generated in {time.time() - t0:.1f} s')
+    out.update(mat=mat, pom=pom, depth=depth)
+    height = module_pom.read_image(bpy.data.images[f'{mat.name}_pom_height'], 0)
+    gt_mat = None
+    posts = {}
+    for slot, version in versions.items():
+        if version in ('hewn', 'plain'):
+            obj = proto if slot == 'C' else coarse_post(slot, f'post_{slot}')
+            if obj is not proto:
+                obj.data.materials.append(mat)
+                module_pom.bake_surface_attributes(obj.data)
+            if version == 'plain':
+                if obj is proto:
+                    obj = coarse_post('C', 'post_plain')
+                    obj.data.materials.append(mat)
+                    module_pom.bake_surface_attributes(obj.data)
+                obj.data.attributes.remove(obj.data.attributes['pom_II'])
+            obj.name = f'post_{slot}_{version}'
+            posts[slot] = obj
+        elif version == 'gt':
+            gt_mat = gt_mat or gt_material(mat)
+            posts[slot] = dense_post(slot, f'post_{slot}_gt', height, depth, gt_mat,
+                                     fine_region(slot, args.shot, args.fine_step))
+        else:
+            raise ValueError(version)
+    if proto not in posts.values():
+        bpy.data.objects.remove(proto)
+    out['posts'] = posts
+    for slot, o in posts.items():
+        log(f'slot {slot}: {versions[slot]}, {len(o.data.polygons):,} faces')
+
+    # Ground : calibrated to the HDRI's own beach (the same sand shows beyond the CG ground)
+    data = hdri_array()
+    Lb, E = hdri_photometry(data, args.view_u, cam_cfg['loc'][2], 1.6, d0=8.0, d1=17.0)
+    albedo = np.clip(math.pi * Lb / E * args.gain, 0.02, 0.98)
+    log('sand albedo (linear rgb)', np.round(albedo, 3))
+    if args.mode == 'beauty':
+        terrain = Terrain(['L', 'C', 'R'] if args.shot == 'wide' else ['C'], seed=11)
+        out['terrain'] = terrain
+        ground = make_ground(terrain, cam_cfg['loc'][:2], albedo)
+        out['ground'] = ground
+        out['pebbles'] = scatter_pebbles(terrain, ['L', 'C', 'R'], camera_y=cam_cfg['loc'][1]) if not args.no_pebbles else []
+    # Focus on the limb of the centre post (DOF only when asked : f/stop from the shot)
+    if args.dof:
+        c = CAMERAS[args.shot]
+        d = math.hypot(c['loc'][0], c['loc'][1]) - 0.10
+        cam.data.dof.use_dof = True
+        cam.data.dof.focus_distance = d
+        cam.data.dof.aperture_fstop = c['fstop']
+    return out
+
+
+def write_exr(path):
+    scene = bpy.context.scene
+    s = scene.render.image_settings
+    s.media_type = 'IMAGE'
+    s.file_format = 'OPEN_EXR'
+    s.color_mode = 'RGBA'
+    s.color_depth = '32'
+    s.exr_codec = 'ZIP'
+    scene.render.filepath = path
+    bpy.ops.render.render(write_still=True)
+
+
+def export_display(exr_path, out_path, quality=92):
+    """The scene's colour management (AgX, display sRGB) applied to a linear EXR : one function for every version, so no
+    frame is graded differently. JPEG at 'quality', or PNG."""
+    scene = bpy.context.scene
+    img = bpy.data.images.load(exr_path)
+    s = scene.render.image_settings
+    s.media_type = 'IMAGE'
+    jpg = out_path.lower().endswith(('.jpg', '.jpeg'))
+    s.file_format = 'JPEG' if jpg else 'PNG'
+    s.color_mode = 'RGB'
+    if jpg:
+        s.quality = quality
+    else:
+        s.color_depth = '8'
+    img.save_render(out_path, scene=scene)
+    bpy.data.images.remove(img)
+
+
+def parse_args(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    ap.add_argument('--shot', default='hero', choices=sorted(CAMERAS))
+    ap.add_argument('--version', default='hewn', choices=('plain', 'hewn', 'gt'), help='version of the centre post')
+    ap.add_argument('--slots', default='plain,hewn,gt', help='wide shot : versions of the left, centre, right post')
+    ap.add_argument('--mode', default='beauty', choices=('beauty', 'alpha'))
+    ap.add_argument('--res', type=lambda v: tuple(int(x) for x in v.lower().split('x')), default=None)
+    ap.add_argument('--samples', type=int, default=256)
+    ap.add_argument('--threshold', type=float, default=0.01, help='adaptive sampling noise threshold (0 = off)')
+    ap.add_argument('--denoise', default='oidn', choices=('none', 'oidn', 'oidn_rgb'))
+    ap.add_argument('--view-u', type=float, default=HDRI_VIEW_U)
+    ap.add_argument('--world', type=float, default=1.0, help='HDRI strength')
+    ap.add_argument('--gain', type=float, default=0.88, help='sand albedo relative to the HDRI beach (1 = matches)')
+    ap.add_argument('--steps', type=int, default=64)
+    ap.add_argument('--fine-step', type=float, default=0.6, help='mm, node spacing of the dense true-displacement mesh')
+    ap.add_argument('--no-relief-shadows', action='store_true')
+    ap.add_argument('--no-pebbles', action='store_true')
+    ap.add_argument('--dof', action='store_true', help='f-stop of the shot, focused on the limb')
+    ap.add_argument('--exposure', type=float, default=0.0)
+    ap.add_argument('--border', default=None, help='x0,y0,x1,y1 (0..1, y from the bottom) : render only this part')
+    ap.add_argument('--out', required=True, help='linear EXR (RGBA, float32) ; a display JPG/PNG is written beside it')
+    ap.add_argument('--display', default=None, help='display file (jpg/png) ; default OUT.jpg')
+    ap.add_argument('--cam-json', default=None)
+    return ap.parse_args(argv)
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    t0 = time.time()
+    out = build_scene(args)
+    scene = bpy.context.scene
+    scene.view_settings.exposure = args.exposure
+    if args.border:
+        scene.render.use_border = True
+        scene.render.use_crop_to_border = True
+        (scene.render.border_min_x, scene.render.border_min_y, scene.render.border_max_x, scene.render.border_max_y) = \
+            (float(v) for v in args.border.split(','))
+    if args.mode == 'alpha':
+        scene.cycles.max_bounces = 0
+    log(f'scene built in {time.time() - t0:.1f} s : {scene.render.resolution_x}x{scene.render.resolution_y}, '
+        f'{args.samples} spp, denoise {args.denoise}')
+    t1 = time.time()
+    write_exr(args.out)
+    dt = time.time() - t1
+    log(f'render {dt:.1f} s')
+    if args.mode == 'beauty':
+        export_display(args.out, args.display or os.path.splitext(args.out)[0] + '.jpg')
+    if args.cam_json:
+        camera_json(out['cam'], args.cam_json, {'shot': args.shot, 'versions': out['versions']})
+    with open(os.path.splitext(args.out)[0] + '.json', 'w') as f:
+        json.dump({'args': {k: (list(v) if isinstance(v, tuple) else v) for k, v in vars(args).items()},
+                   'render_seconds': dt, 'build_seconds': t1 - t0,
+                   'blender': bpy.app.version_string}, f, indent=1)
+    import resource
+    log(f'peak RSS {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6:.1f} GB')
+
+
+if __name__ == '__main__':
+    main(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:])
