@@ -2,7 +2,7 @@
 # Renders the stills of the stone-post hero shots (Cycles on the CPU, Blender 5.3 as the 'bpy' module).
 #
 #   PY=/path/to/python-with-bpy-numpy-pillow-OpenImageIO  [OUT=explainer/stills]  [WORK=/tmp/hero]  \
-#   [SPP=128]  explainer/render_hero_stills.sh  [masks] [hero] [compose] [wide] [vertical]
+#   [SPP=192]  explainer/render_hero_stills.sh  [masks] [hero] [compose] [wide] [vertical]
 #
 # masks     alpha-only renders (post alone, film transparent, ground hidden) of the three versions + hero_metrics.json
 # hero      the locked-camera frames : plain parallax, Hewn, true displacement (same camera, light, world, seed, samples)
@@ -15,14 +15,16 @@ cd "$(dirname "$0")/.."
 PY=${PY:-python}
 OUT=${OUT:-explainer/stills}
 WORK=${WORK:-/tmp/hero}
-SPP=${SPP:-128}
+SPP=${SPP:-192}
 SP=explainer/scene_post.py
 RES=1920x1080
 mkdir -p "$OUT" "$WORK"
 steps=${*:-masks hero compose wide vertical}
 COMMON="--samples $SPP --threshold 0.01 --denoise oidn --dof"
 
+stamp() { echo "[$(date -u +%H:%M:%S)] $*"; }
 for step in $steps; do
+  stamp "step $step"
   case $step in
     masks)
       for v in gt hewn plain; do

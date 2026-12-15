@@ -112,7 +112,7 @@ export function createPipeline(W, H, opts = {}) {
       hdr.scissorTest = true;
       renderer.setRenderTarget(hdr);
       renderer.clear();
-      renderer.shadowMap.autoUpdate = first;   // the shadow map is the same for every view of one frame
+      renderer.shadowMap.autoUpdate = first || !!v.shadow;   // the shadow map is the same for every view of one frame, unless a view changes the scene (v.shadow)
       renderer.render(scene, v.camera);
       first = false;
     }

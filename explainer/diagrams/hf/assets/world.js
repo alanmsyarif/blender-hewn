@@ -2,7 +2,7 @@
 import { THREE, createPipeline } from './core.js';
 import { buildEnv, GROUND_Y } from './env.js';
 import { buildPost, buildGlass, loadStoneTextures, R } from './post.js';
-import { buildTripodCamera, buildScreen } from './props.js';
+import { buildTripodCamera, buildScreen, buildMonitorStand, ARM } from './props.js';
 import { createRibbons, createParticles } from './fx.js';
 import { LENS, SPECS, P0 } from './beams.js';
 import { evalShots } from './shows.js';
@@ -35,6 +35,8 @@ export async function createWorld(opts = {}) {
   screen.root.position.set(4.6, 4.4, 16.5);
   screen.root.lookAt(30, 4.0, 9);
 
+  const monitor = buildMonitorStand(); monitor.setVisible(false); scene.add(monitor.root);
+
   // lines of sight and particles
   const ribbons = createRibbons(260);
   const particles = createParticles(2200);
@@ -51,11 +53,24 @@ export async function createWorld(opts = {}) {
     const k = px(c, c.fov, h);
     ribbons.uniforms.uPx.value = k; particles.uniforms.uPx.value = k;
   }
+  // the screen rides on the camera's bracket : placed from the camera's own transform (so it follows the camera wherever it goes)
+  const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new THREE.Vector3(), _s = new THREE.Vector3();
+  function mountScreen(scale = 0.9, yaw = 0.3, lift = 0.0, scr = screen, facing = null) {
+    cam.root.updateMatrixWorld(true);
+    const half = ((scr.rows * scr.pitch + 0.5 + 0.36) / 2) * scale;
+    _v.set(ARM.x, ARM.top + 0.35 + half + lift, ARM.z);
+    _q.setFromEuler(_e.set(0, Math.PI + yaw, 0));
+    _s.setScalar(scale);
+    _m.compose(_v, _q, _s).premultiply(cam.rig.matrixWorld);
+    _m.decompose(scr.root.position, scr.root.quaternion, scr.root.scale);
+    if (facing) { scr.root.lookAt(facing[0], scr.root.position.y + (facing[1] ?? 0) * 0, facing[2]); }   // turn it to face a point (level, no pitch)
+    scr.root.updateMatrixWorld(true);
+  }
   // fixed tile colours
   const stoneBlank = new THREE.Color('#2b2e34');
 
   const api = {
-    W, H, pipe, scene, env, post, glass, cam, screen, ribbons, particles, camera, tex, stoneBlank, setCamera,
+    W, H, pipe, scene, env, post, glass, cam, screen, ribbons, particles, camera, tex, stoneBlank, setCamera, mountScreen, monitor,
     // one picture : views = [{x,y,w,h,camera,prep}] or a single camera
     render(t, views) {
       env.update(camera, t);

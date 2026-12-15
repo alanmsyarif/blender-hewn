@@ -31,7 +31,7 @@ export function spec(p) {
   };
 }
 export const SPECS = {};
-for (let p = P0; p <= P1; p++) SPECS[p] = spec(p);
+for (let p = 0; p < row.n_pix; p++) SPECS[p] = spec(p);   // every pixel of the row (the pieces use the 28 at the edge, plus a few across the face)
 export const at = (sp, s, y = 0) => [LENS[0] + sp.dir[0] * s, LENS[1] + y, LENS[2] + sp.dir[2] * s];
 
 // outcome of a pixel under each way of drawing

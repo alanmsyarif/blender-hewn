@@ -198,16 +198,16 @@ function capFromRadii(y, lat, rowBase, color, up) {
 
 export function makeCapMaterial(opts = {}) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.0, side: THREE.DoubleSide });
-  const cut = new THREE.Color(opts.cut ?? '#102a4a'), cutHi = new THREE.Color(opts.cutHi ?? '#1f5a8c'), gridC = new THREE.Color(opts.grid ?? '#8fd3ff');
-  const U = { uCut: { value: cut }, uCutHi: { value: cutHi }, uGridC: { value: gridC }, uGrid: { value: opts.gridAmt ?? 1.0 }, uGlow: { value: opts.glow ?? 0.0 } };
+  const cut = new THREE.Color(opts.cut ?? '#1b1d21'), cutHi = new THREE.Color(opts.cutHi ?? '#2d3138'), gridC = new THREE.Color(opts.grid ?? '#8fd3ff');
+  const U = { uCut: { value: cut }, uCutHi: { value: cutHi }, uGridC: { value: gridC }, uGrid: { value: opts.gridAmt ?? 0.0 }, uGlow: { value: opts.glow ?? 0.0 }, uRimA: { value: opts.rimA ?? 0.962 }, uRimB: { value: opts.rimB ?? 0.992 } };
   m.userData.U = U;
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aRad; varying float vRad; varying vec3 vWp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRad = aRad; vWp = position;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vRad; varying vec3 vWp; uniform vec3 uCut; uniform vec3 uCutHi; uniform vec3 uGridC; uniform float uGrid; uniform float uGlow;\n' + GLSL_NOISE)
+      .replace('#include <common>', '#include <common>\nvarying float vRad; varying vec3 vWp; uniform vec3 uCut; uniform vec3 uCutHi; uniform vec3 uGridC; uniform float uGrid; uniform float uGlow; uniform float uRimA; uniform float uRimB;\n' + GLSL_NOISE)
       .replace('#include <color_fragment>', `
-        float rim = smoothstep(0.962, 0.992, vRad);
+        float rim = smoothstep(uRimA, uRimB, vRad);
         float sp = fbm(vWp * 4.0);
         float rr = length(vWp.xz) / ${(rowData.radius_mm / 100).toFixed(3)};
         vec3 core = mix(uCut, uCutHi, clamp(smoothstep(0.0, 1.0, rr) * 0.55 + sp * 0.45, 0.0, 1.0));
@@ -251,6 +251,12 @@ export function buildPost(tex, opts = {}) {
   };
   if (opts.half !== 'upper') half('lower', -1);
   if (opts.half !== 'lower') half('upper', +1);
+  // the uncut post : one continuous coarse surface (no skirt, no seam), used whenever the two halves are together
+  const wholeLat = lateral(Y_BASE, Y_TOP, nT, rowsPerHalf * 2);
+  const wholeG = new THREE.Group();
+  const wm = new THREE.Mesh(wholeLat.geo, stone); wm.castShadow = true; wm.receiveShadow = true; wholeG.add(wm);
+  const wt = new THREE.Mesh(capFromRadii(Y_TOP, wholeLat, rowsPerHalf * 2 * (nT + 1), [0.30, 0.23, 0.15], true), topMat); wt.receiveShadow = true; wt.castShadow = true; wholeG.add(wt);
+  group.add(wholeG);
   const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const setClip = (yMin) => {
     // keep only what lies above y = yMin (a thin slab around the slice) ; null = no clipping
@@ -259,8 +265,15 @@ export function buildPost(tex, opts = {}) {
     for (const m of [stone, capMat, topMat]) { m.clippingPlanes = on ? [plane] : null; m.clipShadows = true; m.needsUpdate = true; }
   };
   // join(true) : the two halves sit together (no gap at the cut) ; join(false, lift) : the upper half is raised by `lift`
-  const join = (on = true, lift = 0) => { if (parts.upper) parts.upper.position.y = on ? -0.06 : -0.06 + lift; };
-  return { group, parts, stone, capMat, setClip, join };
+  // mode : 'whole' (uncut post) | 'halves' (both halves, the upper one raised by `lift`) | 'lower' (only the lower half)
+  const mode = (m, lift = 0) => {
+    wholeG.visible = m === 'whole';
+    if (parts.lower) parts.lower.visible = m !== 'whole';
+    if (parts.upper) { parts.upper.visible = m === 'halves'; parts.upper.position.y = -0.06 + lift; }
+  };
+  const join = (on = true, lift = 0) => mode(on ? 'whole' : 'halves', lift);
+  mode('whole');
+  return { group, parts, whole: wholeG, stone, capMat, setClip, join, mode };
 }
 
 // ---- the glass tube : the smooth mesh, as a faint pane --------------------------------------------------------------------------------
@@ -268,7 +281,7 @@ export function buildGlass(opts = {}) {
   const h = opts.height ?? POST_H, r = R + (opts.pad ?? 0.012);
   const geo = new THREE.CylinderGeometry(r, r, h, 160, 1, true);
   const uniforms = {
-    uAlpha: { value: 1 }, uDissolve: { value: 0 }, uY0: { value: 0 }, uBand: { value: 1.1 }, uFaint: { value: 0.35 },
+    uAlpha: { value: 1 }, uDissolve: { value: 0 }, uY0: { value: 0 }, uBand: { value: 1.1 }, uFaint: { value: 0.35 }, uBody: { value: 0.13 },
     uLimb: { value: 0.0 }, uWid: { value: 0.55 }, uSun: { value: new THREE.Vector3(0.46, 0.74, 0.5).normalize() }, uTint: { value: new THREE.Color('#4fd8ff') },
     uTime: { value: 0 },
   };
@@ -277,7 +290,7 @@ export function buildGlass(opts = {}) {
     vertexShader: `varying vec3 vN; varying vec3 vW; varying vec3 vL;
       void main(){ vL = position; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: `varying vec3 vN; varying vec3 vW; varying vec3 vL;
-      uniform float uAlpha, uDissolve, uY0, uBand, uFaint, uLimb, uWid, uTime; uniform vec3 uSun, uTint;
+      uniform float uAlpha, uDissolve, uY0, uBand, uFaint, uBody, uLimb, uWid, uTime; uniform vec3 uSun, uTint;
       ${GLSL_NOISE}
       void main(){
         vec3 N = normalize(vN); vec3 V = normalize(cameraPosition - vW);
@@ -287,14 +300,15 @@ export function buildGlass(opts = {}) {
         float near = 1.0 - smoothstep(uWid * 0.55, uWid, dth);
         float dy = vL.y - uY0;
         float band = exp(-pow(dy / uBand, 2.0));
+        if (abs(dy) > uBand + 0.05) discard;                 // the glass is a collar around the slice, not a whole tube
         float inside = 1.0 - smoothstep(uBand, uBand + 0.04, abs(dy));
         float n = fbm(vL * vec3(3.2, 5.5, 3.2));
-        float thr = uDissolve * (0.12 + near * 1.15) * 1.35;
+        float thr = uDissolve * (near * 1.55) * 1.35;
         float k = thr - n * 0.85;
         float gone = smoothstep(-0.02, 0.16, k);
         float edge = smoothstep(-0.02, 0.05, k) * (1.0 - smoothstep(0.05, 0.24, k));
         float rim = exp(-pow((abs(dy) - uBand) / 0.022, 2.0));
-        float a = (uFaint + (1.0 - uFaint) * band) * (0.02 + 0.5 * fr) + inside * 0.13 + rim * 0.9;
+        float a = (uFaint + (1.0 - uFaint) * band) * (0.02 + 0.5 * fr) + inside * uBody + rim * 0.9;
         float sh = smoothstep(0.7, 1.0, 0.5 + 0.5 * sin((vL.x * 1.0 - vL.z * 1.0) * 2.4 + 0.7)) * inside;
         a += sh * 0.10;
         a *= (1.0 - gone) * uAlpha;

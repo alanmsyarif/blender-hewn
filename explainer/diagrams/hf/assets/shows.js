@@ -52,6 +52,9 @@ export function evalShots(shots, t, fx, opts = {}) {
   let lensGlow = 0;
   const wScale = opts.widthScale ?? 1; // world width of the lines : bigger when the camera is far away
   const la = opts.lineAlpha ?? 1, ca = opts.cometAlpha ?? 1, fs = opts.fx ?? 1; // fs : size of sparks, rings and glows
+  const nSpark = opts.sparkN ?? 7, nDust = opts.dustN ?? 4, nGlint = opts.glintN ?? 5;
+  const rg = opts.rings ?? 1; // size of the pop rings (0 = none)
+  const gl = opts.glows ?? 1; // size of the soft glows at the head, the tap and the whoosh
   for (const shot of shots) {
     const pl = shot.plan || (shot.plan = plan(shot));
     const { c, sp, o } = pl;
@@ -70,13 +73,13 @@ export function evalShots(shots, t, fx, opts = {}) {
       aComet = Math.exp(-(tau - c.dHit) / 0.07);
     }
     if (passed) {
-      const k = (t - pl.tLand) / 0.55;
+      const k = (t - pl.tLand - (c.holdSlip || 0)) / 0.55;
       aLine = 0.55 * (1 - smooth(0, 1, k));
-      aComet = 1 - smooth(0.2, 1.0, (t - pl.tLand) / 1.1);
+      aComet = 1 - smooth(0.2, 1.0, (t - pl.tLand - (c.holdSlip || 0)) / 1.1);
     }
     const w = 0.022 * wScale;
     const halo = sky && (passed || h > pl.E1 ? true : false) ? mix3(HALO, HALO_SKY, smooth(pl.E1 ?? 0, (pl.E1 ?? 0) + 10, h)) : HALO;
-    const hStart = Math.max(0, passed ? h - 14 : 0);
+    const hStart = Math.max(0, passed && !c.holdSlip ? h - 14 : 0);
     if (aLine > 0.01 && h > 0.02) ribbons.add(at(sp, hStart), at(sp, h), w * 0.6, halo, aLine * la, 0, passed ? 1.0 : 0.0, 0.8);
     // comet : the bright head with a long tail
     if (aComet > 0.01 && h > 0.02) {
@@ -86,7 +89,7 @@ export function evalShots(shots, t, fx, opts = {}) {
     // head glow
     if (h > 0.02 && ((o.kind === 'hit' && tau < c.dHit + 0.12) || (sky && !passed) || (sky && passed && t < pl.tLand + 0.6))) {
       const fade = o.kind === 'hit' ? 1 - smooth(c.dHit, c.dHit + 0.12, tau) : passed ? 1 - smooth(0, 0.6, t - pl.tLand) : 1;
-      particles.add(KIND.glow, at(sp, h, 0.0), 0.28 * fs, sky ? mix3([1, 0.8, 0.4], HALO_SKY, smooth(pl.E1, pl.E1 + 6, h)) : [1, 0.62, 0.22], 0.9 * fade);
+      particles.add(KIND.glow, at(sp, h, 0.0), 0.28 * fs * gl, sky ? mix3([1, 0.8, 0.4], HALO_SKY, smooth(pl.E1, pl.E1 + 6, h)) : [1, 0.62, 0.22], 0.9 * fade);
       particles.add(KIND.spark, at(sp, h, 0.0), 0.12 * fs, [1, 0.95, 0.8], fade);
     }
     // ---- the tap (stone or glass) ----
@@ -96,10 +99,10 @@ export function evalShots(shots, t, fx, opts = {}) {
       const nrm = (() => { const l = Math.hypot(H[0], H[2]) || 1; return [H[0] / l, 0, H[2] / l]; })();
       const glass = o.glass;
       const tint = glass ? [0.55, 0.92, 1.0] : [1.0, 0.62, 0.2];
-      if (k < 0.2) particles.add(KIND.glow, H, (0.30 * (1 - k / 0.2) + 0.06) * fs, tint, 1 - k / 0.2);
-      if (k < 0.40) particles.add(KIND.ring, H, (0.08 + 0.42 * easeOutCubic(k / 0.40)) * fs, glass ? [0.7, 1, 1] : [1, 0.8, 0.5], Math.pow(1 - k / 0.40, 1.4));
+      if (k < 0.2) particles.add(KIND.glow, H, (0.30 * (1 - k / 0.2) + 0.06) * fs * gl, tint, 1 - k / 0.2);
+      if (rg > 0 && k < 0.40) particles.add(KIND.ring, H, (0.08 + 0.42 * easeOutCubic(k / 0.40)) * fs * rg, glass ? [0.7, 1, 1] : [1, 0.8, 0.5], Math.pow(1 - k / 0.40, 1.4));
       if (k < 0.28) particles.add(KIND.glint, H, (0.42 * (1 - k / 0.28) + 0.06) * fs, [1, 0.97, 0.85], 1 - k / 0.28);
-      for (let i = 0; i < 7; i++) {
+      for (let i = 0; i < nSpark; i++) {
         const life = 0.42 + hash2(shot.p, i, 3) * 0.3;
         if (k > life) continue;
         const a = hash2(shot.p, i, 1) * 2 - 1, b = hash2(shot.p, i, 2) * 2 - 1, d = hash2(shot.p, i, 4);
@@ -111,8 +114,13 @@ export function evalShots(shots, t, fx, opts = {}) {
         particles.add(KIND.spark, P, ((0.04 + 0.03 * d) * (1 - k / life) + 0.008) * fs, tint, 1 - k / life);
         { const vv = [v[0] * sp3, v[1] * sp3 - g * k, v[2] * sp3]; const tl = 0.03; ribbons.add([P[0] - vv[0] * tl, P[1] - vv[1] * tl, P[2] - vv[2] * tl], P, 0.011 * fs, tint, (1 - k / life) * 0.9, 0.5, 1.0, 1.4); }
       }
+      if (opts.bead) { // a small bright bead stays where the line stopped, while the line is held
+        const fb = 1 - smooth(0, 1, (k - c.hold) / 0.5);
+        particles.add(KIND.glow, H, opts.bead * fs, tint, 0.85 * fb);
+        particles.add(KIND.spark, H, opts.bead * 0.42 * fs, [1, 0.97, 0.88], fb);
+      }
       const dcol = glass ? [0.8, 0.95, 1.0] : warm(o.col, 0.65);
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < nDust; i++) {
         const life = 0.7;
         if (k > life) continue;
         const a = hash2(shot.p, i, 11) * 2 - 1, d = hash2(shot.p, i, 12);
@@ -125,9 +133,9 @@ export function evalShots(shots, t, fx, opts = {}) {
     if (sky && t >= pl.tLand) {
       const k = t - pl.tLand;
       const L = at(sp, o.kind === 'slip' ? sp.tIn + 0.15 : 19.0, 0.02);
-      if (k < 0.3) particles.add(KIND.glow, L, (0.34 * (1 - k / 0.3) + 0.05) * fs, [0.5, 0.85, 1.0], 1 - k / 0.3);
-      if (k < 0.5) particles.add(KIND.ring, L, (0.07 + 0.55 * easeOutCubic(k / 0.5)) * fs, [0.7, 0.92, 1.0], Math.pow(1 - k / 0.5, 1.4));
-      for (let i = 0; i < 5; i++) {
+      if (k < 0.3) particles.add(KIND.glow, L, (0.34 * (1 - k / 0.3) + 0.05) * fs * gl, [0.5, 0.85, 1.0], 1 - k / 0.3);
+      if (rg > 0 && k < 0.5) particles.add(KIND.ring, L, (0.07 + 0.55 * easeOutCubic(k / 0.5)) * fs * rg, [0.7, 0.92, 1.0], Math.pow(1 - k / 0.5, 1.4));
+      for (let i = 0; i < nGlint; i++) {
         const life = 0.45;
         const kk = k - hash2(shot.p, i, 21) * 0.18;
         if (kk < 0 || kk > life) continue;
@@ -157,7 +165,7 @@ export function evalShots(shots, t, fx, opts = {}) {
         const P = [T[0], T[1], T[2] + 0.22];
         const col = sky ? [0.45, 0.8, 1.0] : warm(o.col, 1.0);
         particles.add(KIND.glow, P, (0.55 + 0.5 * k) * big, col, 1 - k / 0.5);
-        if (k < 0.4) particles.add(KIND.ring, P, (0.14 + 0.75 * easeOutCubic(k / 0.4)) * big, col, Math.pow(1 - k / 0.4, 1.3));
+        if (rg > 0 && k < 0.4) particles.add(KIND.ring, P, (0.14 + 0.75 * easeOutCubic(k / 0.4)) * big * rg, col, Math.pow(1 - k / 0.4, 1.3));
         if (k < 0.3) particles.add(KIND.glint, P, (0.5 * (1 - k / 0.3) + 0.08) * big, [1, 1, 1], 1 - k / 0.3);
       }
     }

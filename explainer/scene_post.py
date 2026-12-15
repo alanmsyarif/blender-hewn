@@ -290,6 +290,7 @@ def camera_json(cam, path, extra=None):
 # ------------------------------------------------------------------------
 
 L_POST = Z_TOP - Z_BOT
+HEWN_MESH = (256, 160)    # quads (around, along) of the Hewn / plain mesh : 40,960 quads ; --mesh 128x32 = 8,192 triangles
 TEXEL_M = 1.508          # m per texture tile along u (the post's circumference) and v (square texels)
 # Radial wobble (relative amplitude, harmonics around the post, phase, change with height per m) : low frequencies,
 # a few mm to 1 cm, like a post laid up by hand. Harmonics are whole numbers so the surface closes on itself
@@ -377,7 +378,8 @@ def post_nodes(coarse=True, fine=None):
     : 'fine' = dict(theta=(lo deg, hi deg), z=(lo, hi), step_mm=) is meshed at that step, graded to a coarse mesh
     elsewhere (what the camera does not see only has to cast shadows and bounce light)."""
     if coarse:
-        return (-math.pi + 2 * math.pi * np.arange(257) / 256), np.linspace(Z_BOT, Z_TOP, 161)
+        n_th, n_z = HEWN_MESH
+        return (-math.pi + 2 * math.pi * np.arange(n_th + 1) / n_th), np.linspace(Z_BOT, Z_TOP, n_z + 1)
     step = fine['step_mm'] * 1e-3
     a0, a1 = (math.radians(a) for a in fine['theta'])
     th = spacing_nodes(a1, a1 + 2 * math.pi, [(a0, a1, step / RADIUS), (a0 + 2 * math.pi, a1 + 2 * math.pi, step / RADIUS)],
@@ -1100,6 +1102,8 @@ def parse_args(argv=None):
     ap.add_argument('--steps', type=int, default=64)
     ap.add_argument('--fine-step', type=float, default=0.6, help='mm, node spacing of the dense true-displacement mesh')
     ap.add_argument('--dicing', type=float, default=2.5, help='px per micropolygon of the ground (adaptive subdivision)')
+    ap.add_argument('--mesh', type=lambda v: tuple(int(x) for x in v.lower().split('x')), default=None,
+                    help='quads around x along of the Hewn / plain mesh (default 256x160)')
     ap.add_argument('--no-relief-shadows', action='store_true')
     ap.add_argument('--no-pebbles', action='store_true')
     ap.add_argument('--dof', action='store_true', help='f-stop of the shot, focused on the limb')
@@ -1115,6 +1119,9 @@ def parse_args(argv=None):
 
 def main(argv=None):
     args = parse_args(argv)
+    global HEWN_MESH
+    if args.mesh:
+        HEWN_MESH = args.mesh
     bpy.ops.wm.read_factory_settings(use_empty=True)
     t0 = time.time()
     out = build_scene(args)
