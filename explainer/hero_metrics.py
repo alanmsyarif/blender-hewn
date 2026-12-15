@@ -63,6 +63,31 @@ def background_check(frames, alpha_dir, margin=150):
     return out
 
 
+def frame_facts(dir_):
+    """Render settings, times and post mesh sizes of the delivered frames, from scene_post.py's sidecar files."""
+    out = {}
+    for name, f in (('hero_plain', 'hero_plain'), ('hero_hewn', 'hero_hewn'), ('hero_gt', 'hero_gt'),
+                    ('wide_three_posts', 'wide'), ('vertical_short', 'vertical')):
+        p = os.path.join(dir_, f + '.json')
+        if not os.path.exists(p):
+            continue
+        with open(p) as fh:
+            j = json.load(fh)
+        a = j['args']
+        out[name] = {'resolution': a['res'], 'samples_max': a['samples'], 'adaptive_threshold': a['threshold'],
+                     'denoise': a['denoise'], 'look': a.get('look'), 'exposure_ev': a['exposure'], 'hewn_plain_mesh_quads_around_x_along': a.get('mesh'),
+                     'render_seconds': round(j['render_seconds'], 1), 'build_seconds': round(j['build_seconds'], 1),
+                     'post_triangles': j.get('post_triangles')}
+    return out
+
+
+def uniform_dense_post(radius=0.24, taper=0.035, length=2.35):
+    """Triangles of the whole post meshed uniformly at the true displacement's spacing (computed, not built) : the
+    constants are scene_post.py's RADIUS, TAPER and Z_TOP - Z_BOT."""
+    circ = 2 * np.pi * radius * (1 - taper * 0.5)
+    return {step_mm: int(round(2 * (circ / (step_mm * 1e-3)) * (length / (step_mm * 1e-3)))) for step_mm in (0.6, 1.0)}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--dir', required=True)
@@ -92,6 +117,11 @@ def main():
                        'shot': j['args']['shot'], 'blender': j.get('blender')}
     if side:
         res['alpha_renders'] = side
+    facts = frame_facts(args.dir)
+    if facts:
+        res['frames'] = facts
+    res['uniform_true_displacement_whole_post_triangles_computed_not_built'] = {
+        f'{k} mm': v for k, v in uniform_dense_post().items()}
     if args.frames:
         res['frames_agree_outside_the_post'] = background_check(args.frames, args.dir)
         print(json.dumps(res['frames_agree_outside_the_post'], indent=1))

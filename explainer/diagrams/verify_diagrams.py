@@ -217,5 +217,38 @@ for mp4 in sorted(glob.glob(os.path.join(OUT, '*2d*.mp4'))):
     else:
         check('%s has a beats.json' % name, False, 'missing ' + os.path.basename(bj))
 
+# the six hero animations : expected files come from the one config (hf2d/assets/beats.js), so a page, a render and a check cannot disagree
+cfg = {}
+for m in re.finditer(r"(\w+):\s*\{ id: '([^']+)',\s*W: (\d+), H: (\d+), duration: ([0-9.]+)", open(os.path.join(HERE, 'hf2d', 'assets', 'beats.js')).read()):
+    cfg[m.group(1)] = (int(m.group(3)), int(m.group(4)), float(m.group(5)))
+check('beats.js lists the six animations', len(cfg) == 6, ', '.join(cfg))
+for key, (W_, H_, dur) in cfg.items():
+    name = 'hero2d_%s' % key
+    page = open(os.path.join(HERE, 'hf2d', key + '.html')).read()
+    pd = set(re.findall(r'data-duration="([0-9.]+)"', page))
+    check('%s.html : data-duration %s = %g s, %dx%d (the config of beats.js)' % (key, sorted(pd), dur, W_, H_),
+          pd == {str(dur)} and ('data-width="%d" data-height="%d"' % (W_, H_)) in page)
+    f = os.path.join(OUT, name + '.mp4')
+    if not os.path.exists(f):
+        check(name + '.mp4 exists', False, 'missing')
+        continue
+    s_ = probe(f)
+    check('%s.mp4 is %dx%d and %g s = %d frames' % (name, W_, H_, dur, round(dur * 30)),
+          (int(s_['width']), int(s_['height'])) == (W_, H_) and int(s_['nb_read_frames']) == round(dur * 30), '%sx%s, %s frames' % (s_['width'], s_['height'], s_['nb_read_frames']))
+    bj = os.path.join(OUT, name + '.beats.json')
+    if not os.path.exists(bj):
+        continue
+    b = json.load(open(bj))
+    pxs = sorted({x['pixel'] for x in b['beats'] if x['kind'] == 'pixel' and 'pixel' in x})
+    kinds = {k: sum(1 for x in b['beats'] if x['kind'] == k) for k in ('word', 'tap', 'pixel', 'whoosh', 'sparkle')}
+    check('%s : beats by kind %s' % (name, kinds), kinds['word'] > 0 and kinds['tap'] + kinds['pixel'] > 0 and kinds['whoosh'] > 0)
+    if key.startswith('pixels'):
+        check('%s : the pixels that pop to sky are exactly the %d the port changes (%d..%d)' % (name, len(slips), slips[0], slips[-1]), pxs == slips, 'beats %s' % pxs)
+    elif key.startswith('busted'):
+        check('%s : every volley pixel (%d..%d) is a mesh pixel that ordinary parallax stops and paints (alpha_plain = 1)' % (name, pxs[0], pxs[-1]),
+              bool(pxs) and all(p in set(mesh) and a_p[p] == 1 for p in pxs) and 345 in pxs, 'beats %s' % pxs)
+    else:
+        check('%s : the pixel that turns sky (%d) is one of the port\'s slipping pixels' % (name, HERO), pxs == [HERO] and HERO in slips, 'beats %s' % pxs)
+
 print('\n%s' % ('ALL CHECKS PASSED' if not FAILS else 'FAILED : ' + '; '.join(FAILS)))
 sys.exit(1 if FAILS else 0)

@@ -1165,9 +1165,11 @@ def main(argv=None):
         export_display(args.out, args.display or os.path.splitext(args.out)[0] + '.jpg')
     if args.cam_json:
         camera_json(out['cam'], args.cam_json, {'shot': args.shot, 'versions': out['versions']})
+    faces = {f'{slot}_{out["versions"][slot]}': len(o.data.polygons) for slot, o in out['posts'].items()}
     with open(os.path.splitext(args.out)[0] + '.json', 'w') as f:
         json.dump({'args': {k: (list(v) if isinstance(v, tuple) else v) for k, v in vars(args).items()},
-                   'render_seconds': dt, 'build_seconds': t1 - t0,
+                   'render_seconds': dt, 'build_seconds': t1 - t0, 'post_quads': faces,
+                   'post_triangles': {k: 2 * v for k, v in faces.items()},
                    'blender': bpy.app.version_string}, f, indent=1)
     import resource
     log(f'peak RSS {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6:.1f} GB')

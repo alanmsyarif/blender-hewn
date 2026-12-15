@@ -1,0 +1,148 @@
+{
+ "animation": "hero2d_pixels",
+ "title": "Pixel by pixel : the row of the picture at the limb (1920x1080)",
+ "video": "hero2d_pixels.mp4",
+ "size": [
+  1920,
+  1080
+ ],
+ "fps": 30,
+ "duration_s": 6,
+ "frames": 180,
+ "note": "frame = round(t * fps), taken from the same event list that draws the particles and the words. kinds : word (a kinetic word lands), tap (a hit, a landing, a label pop), pixel (a pixel is painted or changes colour; \"pixel\" is the pixel number across the limb), whoosh (a fast move), sparkle (sky sparkles). Unlabelled decoration (dust, extra sparks, speed lines) is not listed.",
+ "beats": [
+  {
+   "t": 0.1,
+   "frame": 3,
+   "kind": "word",
+   "label": "PIXEL"
+  },
+  {
+   "t": 0.2,
+   "frame": 6,
+   "kind": "whoosh",
+   "label": "pixels drop in"
+  },
+  {
+   "t": 0.28,
+   "frame": 8,
+   "kind": "word",
+   "label": "BY"
+  },
+  {
+   "t": 0.3,
+   "frame": 9,
+   "kind": "tap",
+   "label": "the rows pop in"
+  },
+  {
+   "t": 0.46,
+   "frame": 14,
+   "kind": "word",
+   "label": "PIXEL"
+  },
+  {
+   "t": 0.9,
+   "frame": 27,
+   "kind": "whoosh",
+   "label": "Ray zips in"
+  },
+  {
+   "t": 0.95,
+   "frame": 29,
+   "kind": "tap",
+   "label": "\"Edge\" label pops"
+  },
+  {
+   "t": 1.5,
+   "frame": 45,
+   "kind": "pixel",
+   "label": "pixel 342 pops to sky",
+   "pixel": 342
+  },
+  {
+   "t": 1.63,
+   "frame": 49,
+   "kind": "pixel",
+   "label": "pixel 343 pops to sky",
+   "pixel": 343
+  },
+  {
+   "t": 1.76,
+   "frame": 53,
+   "kind": "pixel",
+   "label": "pixel 344 pops to sky",
+   "pixel": 344
+  },
+  {
+   "t": 1.89,
+   "frame": 57,
+   "kind": "pixel",
+   "label": "pixel 345 pops to sky",
+   "pixel": 345
+  },
+  {
+   "t": 2.02,
+   "frame": 61,
+   "kind": "pixel",
+   "label": "pixel 346 pops to sky",
+   "pixel": 346
+  },
+  {
+   "t": 2.15,
+   "frame": 65,
+   "kind": "pixel",
+   "label": "pixel 347 pops to sky",
+   "pixel": 347
+  },
+  {
+   "t": 2.28,
+   "frame": 68,
+   "kind": "pixel",
+   "label": "pixel 348 pops to sky",
+   "pixel": 348
+  },
+  {
+   "t": 3.05,
+   "frame": 92,
+   "kind": "word",
+   "label": "EDGE"
+  },
+  {
+   "t": 3.2,
+   "frame": 96,
+   "kind": "word",
+   "label": "MOVES"
+  },
+  {
+   "t": 3.35,
+   "frame": 101,
+   "kind": "word",
+   "label": "IN"
+  },
+  {
+   "t": 4.2,
+   "frame": 126,
+   "kind": "sparkle",
+   "label": "the changed pixels dance"
+  },
+  {
+   "t": 4.275,
+   "frame": 128,
+   "kind": "sparkle",
+   "label": "changed pixel"
+  },
+  {
+   "t": 4.425,
+   "frame": 133,
+   "kind": "sparkle",
+   "label": "changed pixel"
+  },
+  {
+   "t": 4.575,
+   "frame": 137,
+   "kind": "sparkle",
+   "label": "changed pixel"
+  }
+ ]
+}

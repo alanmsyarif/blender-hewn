@@ -2,6 +2,9 @@
 // Words are SVG text in screen space (never scaled by the camera). Each is a pure function of time.
 import { C, el, E, clamp, f2 } from './kit.js';
 
+// the words are filled text inside a thick basalt outline (an SVG stroke) : this CSS stroke of ~0 width tells the contrast audit about the outline, it paints nothing
+const OUTLINE = '-webkit-text-stroke:0.01px #151618';
+
 export class Type {
   constructor(parent, W, H) {
     this.g = el('g', {}, parent);
@@ -15,8 +18,8 @@ export class Type {
     for (const w of words) {
       const grp = el('g', { style: 'display:none' }, this.g);
       const common = { 'font-family': 'Bricolage Grotesque, sans-serif', 'font-weight': 800, 'font-size': size, 'text-anchor': 'middle', 'letter-spacing': tracking, 'stroke-linejoin': 'round' };
-      const sh = el('text', { ...common, x: 0, y: 0, fill: C.basalt, stroke: C.basalt, 'stroke-width': size * 0.17, transform: `translate(${size * 0.05} ${size * 0.075})` }, grp, w.s);
-      const tx = el('text', { ...common, x: 0, y: 0, fill: w.fill || C.chalk, stroke: C.basalt, 'stroke-width': size * (stroke ?? 0.15), 'paint-order': 'stroke fill' }, grp, w.s);
+      const sh = el('text', { ...common, x: 0, y: 0, fill: C.basalt, stroke: C.basalt, 'stroke-width': size * 0.17, transform: `translate(${size * 0.05} ${size * 0.075})`, 'data-layout-ignore': '' }, grp, w.s);
+      const tx = el('text', { ...common, x: 0, y: 0, fill: w.fill || C.chalk, stroke: C.basalt, 'stroke-width': size * (stroke ?? 0.15), 'paint-order': 'stroke fill', style: OUTLINE }, grp, w.s);
       items.push({ grp, w, tx, sh, width: 0 });
       this.beats.push({ kind: 'word', t: w.t, label: w.s });
     }

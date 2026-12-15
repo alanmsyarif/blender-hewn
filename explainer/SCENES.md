@@ -8,11 +8,11 @@
 
 **Words we use:** line of sight · how deep the stones go · the edge · the sky shows through · triangles = how heavy a model is · height map = a grey picture of how deep each spot is.
 
-**Numbers:** few, big, rounded ("8 thousand", "21 million"), and only ones measured on our own new renders. Exact figures go in the description. No earlier renders from the repo are reused anywhere.
+**Numbers:** few, big, rounded ("8 thousand", "6 million"), and only ones measured on our own new renders. Exact figures go in the description. No earlier renders from the repo are reused anywhere.
 
 **Packaging (decided before production):**
 - **Thumbnail:** the edges of two posts against the sky, side by side, one smooth and one stony, with big text "Which is fake?". Honest: one of them is the plain trick.
-- **Title options:** "This stone wall is just a tube" · "Why fake 3D stone always looks fake (and the free fix)" · "21 million triangles vs 8 thousand: can you tell?"
+- **Title options:** "This stone wall is just a tube" · "Why fake 3D stone always looks fake (and the free fix)" · "6 million triangles vs 8 thousand: can you tell?"
 
 Status key: **ready** · **in progress** · **to build** · **needs you**.
 
@@ -27,7 +27,7 @@ Status key: **ready** · **in progress** · **to build** · **needs you**.
 
 ### 2. Reveal: 0:05–0:15
 
-- **Picture:** the triptych render. The middle post flashes to wireframe: a plain smooth tube. Caption: **"It's a tube. With a picture on it."** Then the weights slam in: **"8 thousand triangles"** under it, **"21 million"** under the real-geometry one.
+- **Picture:** the triptych render. The middle post flashes to wireframe: a plain smooth tube. Caption: **"It's a tube. With a picture on it."** Then the weights slam in: **"8 thousand triangles"** under it, **"6 million"** under the real-geometry one.
 - **VO:** "Trick question. The fake one is the middle one. It's a smooth tube with a picture on it, and it weighs almost nothing."
 - **Open loop:** "By the end of this video you'll know exactly how it works, and you can use it for free."
 - **Source:** triptych plus `hero_metrics.json`. **in progress**
@@ -66,7 +66,7 @@ Status key: **ready** · **in progress** · **to build** · **needs you**.
 ### 8. Look again: 1:40–1:55 (pays off the hook)
 
 - **Picture:** back to the three posts from the hook. Slow wipe between Hewn and real geometry. Caption: **"Now you know which one is the tube."**
-- **VO:** "Now look again. Same light, same camera. One is 21 million triangles. One is a tube."
+- **VO:** "Now look again. Same light, same camera. One is 6 million triangles. One is a tube."
 - **Source:** triptych. **in progress**
 
 ### 9. And it gets better: 1:55–2:12

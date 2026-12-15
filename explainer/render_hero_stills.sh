@@ -4,9 +4,10 @@
 #   PY=/path/to/python-with-bpy-numpy-pillow-OpenImageIO  [OUT=explainer/stills]  [WORK=/tmp/hero]  \
 #   [SPP=192]  explainer/render_hero_stills.sh  [masks] [hero] [compose] [wide] [vertical]
 #
-# masks     alpha-only renders (post alone, film transparent, ground hidden) of the three versions + hero_metrics.json
+# masks     alpha-only renders (post alone, film transparent, ground hidden) of the three versions
 # hero      the locked-camera frames : plain parallax, Hewn, true displacement (same camera, light, world, seed, samples)
-# compose   side-by-side triptych and 100 % limb crops (cuts and places the frames, nothing else)
+# compose   hero_metrics.json (silhouette IoU / outline error from the masks), side-by-side triptych and 100 % limb
+#           crops (cuts and places the frames, nothing else)
 # wide      three posts (plain parallax | Hewn | true displacement) in one frame, no labels
 # vertical  1080 x 1920 Hewn post edge against the sky (YouTube Short)
 # No argument : everything, in that order. Needs ~6 GB of RAM (10 GB for the true-displacement frames), ~1.5 h on 4 cores.
@@ -32,7 +33,6 @@ for step in $steps; do
         $PY $SP --shot hero --version $v --mode alpha --res $RES --samples 64 --threshold 0 --denoise none --mesh $MESH \
             --out "$WORK/alpha_$v.exr"
       done
-      $PY explainer/hero_metrics.py --dir "$WORK" --out "$OUT/hero_metrics.json"
       ;;
     hero)
       for v in plain hewn gt; do
@@ -42,6 +42,8 @@ for step in $steps; do
       done
       ;;
     compose)
+      $PY explainer/hero_metrics.py --dir "$WORK" --out "$OUT/hero_metrics.json" \
+          --frames "$OUT/hero_post_plain.jpg" "$OUT/hero_post_hewn.jpg" "$OUT/hero_post_gt.jpg"
       $PY explainer/hero_compose.py --frames "$OUT/hero_post_plain.jpg" "$OUT/hero_post_hewn.jpg" "$OUT/hero_post_gt.jpg" \
           --alpha "$WORK" --out "$OUT"
       ;;
