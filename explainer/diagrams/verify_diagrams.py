@@ -177,7 +177,7 @@ try:
 except Exception:
     Image = None
 for pat, size in (('style2d_busted.png', (1920, 1080)), ('style2d_the_fix.png', (1920, 1080)), ('style2d_pixel_by_pixel.png', (1920, 1080)),
-                  ('style2d_busted_vertical.png', (1080, 1920))):
+                  ('style2d_busted_vertical.png', (1080, 1920)), ('style2d_the_fix_vertical.png', (1080, 1920)), ('style2d_pixel_by_pixel_vertical.png', (1080, 1920))):
     f = os.path.join(OUT, pat)
     if not os.path.exists(f):
         check(pat, False, 'missing')
