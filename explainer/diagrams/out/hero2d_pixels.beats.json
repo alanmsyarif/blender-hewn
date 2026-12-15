@@ -9,7 +9,7 @@
  "fps": 30,
  "duration_s": 6,
  "frames": 180,
- "note": "frame = round(t * fps), taken from the same event list that draws the particles and the words. kinds : word (a kinetic word lands), tap (a hit, a landing, a label pop), pixel (a pixel is painted or changes colour; \"pixel\" is the pixel number across the limb), whoosh (a fast move), sparkle (sky sparkles). Unlabelled decoration (dust, extra sparks, speed lines) is not listed.",
+ "note": "frame = round(t * fps) with halves rounding up, taken from the same event list that draws the particles and the words. kinds : word (a kinetic word lands), tap (a hit, a landing, a label pop), pixel (a pixel is painted or changes colour; \"pixel\" is the pixel number across the limb), whoosh (a fast move), sparkle (sky sparkles). Unlabelled decoration (dust, extra sparks, speed lines) is not listed.",
  "beats": [
   {
    "t": 0.1,

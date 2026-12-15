@@ -1,6 +1,6 @@
 // Writes out/hero2d_<name>.beats.json for the six 2D hero animations : the frame of every word, tap, whoosh, sparkle and pixel.
 // The list is the one the animation itself draws from (FX events + kinetic-type words + a few hand-placed moves, see scenes.js), so the
-// sound and the picture cannot drift apart.  frame = round(t * fps).
+// sound and the picture cannot drift apart.  frame = round(t * fps), halves rounding up (JavaScript Math.round).
 //
 // usage : PUPPETEER_EXECUTABLE_PATH=/path/to/chrome [PUPPETEER_CORE=/path/to/puppeteer-core/lib/puppeteer/puppeteer-core.js] node make_beats.mjs [outDir]
 import http from 'http'; import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url';
@@ -55,7 +55,7 @@ for (const key of pages) {
   const doc = {
     animation: name, title: TITLES[base] + (key.endsWith('vertical') ? ' (vertical 1080x1920)' : ' (1920x1080)'), video: `${name}.mp4`, size: [cfg.W, cfg.H],
     fps: FPS, duration_s: cfg.duration, frames,
-    note: 'frame = round(t * fps), taken from the same event list that draws the particles and the words. kinds : word (a kinetic word lands), tap (a hit, a landing, a label pop), pixel (a pixel is painted or changes colour; "pixel" is the pixel number across the limb), whoosh (a fast move), sparkle (sky sparkles). Unlabelled decoration (dust, extra sparks, speed lines) is not listed.',
+    note: 'frame = round(t * fps) with halves rounding up, taken from the same event list that draws the particles and the words. kinds : word (a kinetic word lands), tap (a hit, a landing, a label pop), pixel (a pixel is painted or changes colour; "pixel" is the pixel number across the limb), whoosh (a fast move), sparkle (sky sparkles). Unlabelled decoration (dust, extra sparks, speed lines) is not listed.',
     beats: out,
   };
   fs.mkdirSync(outDir, { recursive: true });

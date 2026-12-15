@@ -211,7 +211,14 @@ for mp4 in sorted(glob.glob(os.path.join(OUT, '*2d*.mp4'))):
     bj = mp4[:-4] + '.beats.json'
     if os.path.exists(bj):
         b = json.load(open(bj))
-        bad = [x for x in b['beats'] if x['frame'] != round(x['t'] * b['fps']) or not 0 <= x['frame'] < int(s['nb_read_frames'])]
+        # frame = round(t * fps) with halves rounding UP (JavaScript Math.round, what make_beats.mjs uses); Python's round() would send
+        # 16.5 to 16 (banker's rounding), which is not what the page does, so the check uses floor(x + 0.5).  The superseded motion test
+        # (older file, ties went the other way) is only required to be the nearest frame (a tie is half a frame, 17 ms, either way).
+        strict = name.startswith('hero2d_')
+        def on_frame(x):
+            f = x['t'] * b['fps']
+            return x['frame'] == int(math.floor(f + 0.5 + 1e-9)) if strict else abs(x['frame'] - f) <= 0.5 + 1e-6
+        bad = [x for x in b['beats'] if not on_frame(x) or not 0 <= x['frame'] < int(s['nb_read_frames'])]
         kinds = sorted({x['kind'] for x in b['beats']})
         check('%s : %d beats, frame = round(t * fps) and inside the video' % (os.path.basename(bj), len(b['beats'])), not bad and b['frames'] == int(s['nb_read_frames']), 'kinds %s' % kinds)
     else:
