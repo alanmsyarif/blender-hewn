@@ -1,0 +1,297 @@
+{
+ "fps": 30,
+ "piece": "outline_buildup",
+ "size": [
+  3840,
+  2160
+ ],
+ "duration_s": 13.0,
+ "frames": 390,
+ "caption_safe_band_px": [
+  0,
+  388
+ ],
+ "note": "taps = a pixel of the slice row fills with stone, whooshes = a pixel turns to sky (columns where the two panels differ or the line leaves the post), then the cues of the zoom-out and of the outlines",
+ "taps": [
+  {
+   "kind": "tap",
+   "time": 1.0667,
+   "frame": 32,
+   "pixel": 338,
+   "row": "one row",
+   "panel": "ordinary"
+  },
+  {
+   "kind": "tap",
+   "time": 1.0667,
+   "frame": 32,
+   "pixel": 338,
+   "row": "one row",
+   "panel": "hewn"
+  },
+  {
+   "kind": "tap",
+   "time": 1.1667,
+   "frame": 35,
+   "pixel": 339,
+   "row": "one row",
+   "panel": "ordinary"
+  },
+  {
+   "kind": "tap",
+   "time": 1.1667,
+   "frame": 35,
+   "pixel": 339,
+   "row": "one row",
+   "panel": "hewn"
+  },
+  {
+   "kind": "tap",
+   "time": 1.2667,
+   "frame": 38,
+   "pixel": 340,
+   "row": "one row",
+   "panel": "ordinary"
+  },
+  {
+   "kind": "tap",
+   "time": 1.2667,
+   "frame": 38,
+   "pixel": 340,
+   "row": "one row",
+   "panel": "hewn"
+  },
+  {
+   "kind": "tap",
+   "time": 1.4,
+   "frame": 42,
+   "pixel": 341,
+   "row": "one row",
+   "panel": "ordinary"
+  },
+  {
+   "kind": "tap",
+   "time": 1.4,
+   "frame": 42,
+   "pixel": 341,
+   "row": "one row",
+   "panel": "hewn"
+  },
+  {
+   "kind": "tap",
+   "time": 1.5,
+   "frame": 45,
+   "pixel": 342,
+   "row": "one row",
+   "panel": "ordinary"
+  },
+  {
+   "kind": "tap",
+   "time": 1.6,
+   "frame": 48,
+   "pixel": 343,
+   "row": "one row",
+   "panel": "ordinary"
+  },
+  {
+   "kind": "tap",
+   "time": 1.7,
+   "frame": 51,
+   "pixel": 344,
+   "row": "one row",
+   "panel": "ordinary"
+  },
+  {
+   "kind": "tap",
+   "time": 1.8333,
+   "frame": 55,
+   "pixel": 345,
+   "row": "one row",
+   "panel": "ordinary"
+  },
+  {
+   "kind": "tap",
+   "time": 1.9333,
+   "frame": 58,
+   "pixel": 346,
+   "row": "one row",
+   "panel": "ordinary"
+  },
+  {
+   "kind": "tap",
+   "time": 2.0333,
+   "frame": 61,
+   "pixel": 347,
+   "row": "one row",
+   "panel": "ordinary"
+  },
+  {
+   "kind": "tap",
+   "time": 2.1667,
+   "frame": 65,
+   "pixel": 348,
+   "row": "one row",
+   "panel": "ordinary"
+  },
+  {
+   "kind": "tap",
+   "time": 6.0,
+   "frame": 180,
+   "name": "the pictures ripple in"
+  },
+  {
+   "kind": "tap",
+   "time": 7.4,
+   "frame": 222,
+   "name": "the real render appears"
+  }
+ ],
+ "whooshes": [
+  {
+   "kind": "whoosh",
+   "time": 1.5,
+   "frame": 45,
+   "pixel": 342,
+   "row": "one row",
+   "panel": "hewn"
+  },
+  {
+   "kind": "whoosh",
+   "time": 1.6,
+   "frame": 48,
+   "pixel": 343,
+   "row": "one row",
+   "panel": "hewn"
+  },
+  {
+   "kind": "whoosh",
+   "time": 1.7,
+   "frame": 51,
+   "pixel": 344,
+   "row": "one row",
+   "panel": "hewn"
+  },
+  {
+   "kind": "whoosh",
+   "time": 1.8333,
+   "frame": 55,
+   "pixel": 345,
+   "row": "one row",
+   "panel": "hewn"
+  },
+  {
+   "kind": "whoosh",
+   "time": 1.9333,
+   "frame": 58,
+   "pixel": 346,
+   "row": "one row",
+   "panel": "hewn"
+  },
+  {
+   "kind": "whoosh",
+   "time": 2.0333,
+   "frame": 61,
+   "pixel": 347,
+   "row": "one row",
+   "panel": "hewn"
+  },
+  {
+   "kind": "whoosh",
+   "time": 2.1667,
+   "frame": 65,
+   "pixel": 348,
+   "row": "one row",
+   "panel": "hewn"
+  },
+  {
+   "kind": "whoosh",
+   "time": 2.2667,
+   "frame": 68,
+   "pixel": 349,
+   "row": "one row",
+   "panel": "ordinary"
+  },
+  {
+   "kind": "whoosh",
+   "time": 2.2667,
+   "frame": 68,
+   "pixel": 349,
+   "row": "one row",
+   "panel": "hewn"
+  },
+  {
+   "kind": "whoosh",
+   "time": 2.3667,
+   "frame": 71,
+   "pixel": 350,
+   "row": "one row",
+   "panel": "ordinary"
+  },
+  {
+   "kind": "whoosh",
+   "time": 2.3667,
+   "frame": 71,
+   "pixel": 350,
+   "row": "one row",
+   "panel": "hewn"
+  },
+  {
+   "kind": "whoosh",
+   "time": 2.5,
+   "frame": 75,
+   "pixel": 351,
+   "row": "one row",
+   "panel": "ordinary"
+  },
+  {
+   "kind": "whoosh",
+   "time": 2.5,
+   "frame": 75,
+   "pixel": 351,
+   "row": "one row",
+   "panel": "hewn"
+  },
+  {
+   "kind": "whoosh",
+   "time": 2.6,
+   "frame": 78,
+   "pixel": 352,
+   "row": "one row",
+   "panel": "ordinary"
+  },
+  {
+   "kind": "whoosh",
+   "time": 2.6,
+   "frame": 78,
+   "pixel": 352,
+   "row": "one row",
+   "panel": "hewn"
+  },
+  {
+   "kind": "whoosh",
+   "time": 5.0,
+   "frame": 150,
+   "name": "the rows slide into the pictures"
+  },
+  {
+   "kind": "whoosh",
+   "time": 9.0,
+   "frame": 270,
+   "name": "the outlines draw on"
+  }
+ ],
+ "cues": [
+  {
+   "kind": "cue",
+   "time": 3.2,
+   "frame": 96,
+   "name": "the seven pixels that differ"
+  },
+  {
+   "kind": "cue",
+   "time": 5.0,
+   "frame": 150,
+   "name": "zoom out"
+  }
+ ]
+}

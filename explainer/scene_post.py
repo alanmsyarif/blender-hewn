@@ -611,6 +611,7 @@ def load_data(path):
 
 
 TERRAIN = dict(x0=-7.5, x1=7.5, y0=-4.5, y1=12.5, res=0.005)     # m : where the ground has macro relief
+RIPPLE = dict(amp=0.0028, wavelength=0.075, angle=98.0)           # wind ripples (m, m, deg of the wave vector)
 
 
 class Terrain:
@@ -639,11 +640,12 @@ class Terrain:
         # Undulations of the whole beach (std ~ 7 mm), a little steeper where it is shorter
         h += waves(16, 0.45, 6.0, 0.0085)
         # Wind ripples : crests ~20 deg off the view axis, wavy, strongest in patches (they flatten under footprints)
-        ang = math.radians(98.0)
-        warp = waves(5, 0.5, 2.0, 0.06) * 2 * math.pi / 0.075
-        phase = 2 * math.pi * (X * math.cos(ang) + Y * math.sin(ang)) / 0.075 + warp
+        ang = math.radians(RIPPLE['angle'])
+        lam_r = RIPPLE['wavelength']
+        warp = waves(5, 0.5, 2.0, 0.06) * 2 * math.pi / lam_r
+        phase = 2 * math.pi * (X * math.cos(ang) + Y * math.sin(ang)) / lam_r + warp
         patch = 0.5 + 0.5 * np.sin(waves(6, 0.8, 4.0, 1.0) * 2.4)
-        h += (0.0028 * patch * (np.sin(phase) + 0.28 * np.sin(2 * phase + 0.9))).astype(np.float32)
+        h += (RIPPLE['amp'] * patch * (np.sin(phase) + 0.28 * np.sin(2 * phase + 0.9))).astype(np.float32)
         self.ripple_patch = patch
         # Footprints (a barefoot trail crossing the view, one old and half blown away) : 27 x 10 cm
         self.feet = []
@@ -699,8 +701,7 @@ class Terrain:
         px[..., 3] = 1.0
         img.pixels.foreach_set(px.reshape(-1))
         img.colorspace_settings.name = 'Non-Color'
-        img.pack()
-        return img
+        return img  # (not packed : packing a generated float image would write 8 bit)
 
 
 def smoothstep(a, b, x):
