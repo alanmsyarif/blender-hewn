@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Hewn explainer : 2D style frames</title>
+    <script src="assets/gsap-3.14.2.min.js"></script>
+    <style>
+      @font-face { font-family: "Bricolage Grotesque"; font-weight: 800; src: url("assets/fonts/BricolageGrotesque-ExtraBold.ttf"); }
+      @font-face { font-family: "Source Sans 3"; font-weight: 600; src: url("assets/fonts/SourceSans3-SemiBold.ttf"); }
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      html, body { width: 1920px; height: 1080px; overflow: hidden; background: #151618; }
+      #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; }
+      #stages { position: absolute; inset: 0; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="style2d" data-start="0" data-duration="3" data-width="1920" data-height="1080">
+      <section id="stages" class="clip" data-start="0" data-duration="3" data-track-index="1"></section>
+    </div>
+    <script type="module">
+      import { boot } from "./assets/boot.js";
+      import { makeBusted, makeFix, makePixels } from "./assets/scenes.js";
+      const T = { busted: 1.75, fix: 3.3, pixels: 1.36 };
+      await boot({ id: "style2d", W: 1920, H: 1080, duration: 3, stages: [
+        { make: makeBusted, L: {}, local: (t) => (Math.floor(t) === 0 ? T.busted : null) },
+        { make: makeFix, L: {}, local: (t) => (Math.floor(t) === 1 ? T.fix : null) },
+        { make: makePixels, L: {}, local: (t) => (Math.floor(t) === 2 ? T.pixels : null) },
+      ] });
+    </script>
+  </body>
+</html>

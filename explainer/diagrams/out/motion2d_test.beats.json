@@ -1,0 +1,153 @@
+{
+ "animation": "motion2d_test (beat 2, The fix)",
+ "fps": 30,
+ "duration_s": 7.4,
+ "frames": 222,
+ "note": "frame = round(t * fps); every tap/whoosh/pixel/word/sparkle event of the animation, taken from the same event list that draws the particles. Unlabelled decoration (puffs, extra sparks, speed lines) is not listed.",
+ "beats": [
+  {
+   "t": 0.2,
+   "frame": 6,
+   "kind": "word",
+   "label": "THE"
+  },
+  {
+   "t": 0.35,
+   "frame": 10,
+   "kind": "tap",
+   "label": "the fake paint peels away"
+  },
+  {
+   "t": 0.4,
+   "frame": 12,
+   "kind": "word",
+   "label": "FIX"
+  },
+  {
+   "t": 0.62,
+   "frame": 19,
+   "kind": "whoosh",
+   "label": "launch"
+  },
+  {
+   "t": 1.55,
+   "frame": 46,
+   "kind": "tap",
+   "label": "through the skin"
+  },
+  {
+   "t": 2.34,
+   "frame": 70,
+   "kind": "word",
+   "label": "SLIPS"
+  },
+  {
+   "t": 2.38,
+   "frame": 71,
+   "kind": "tap",
+   "label": "near miss"
+  },
+  {
+   "t": 2.62,
+   "frame": 79,
+   "kind": "word",
+   "label": "PAST"
+  },
+  {
+   "t": 3.15,
+   "frame": 94,
+   "kind": "tap",
+   "label": "out of the top"
+  },
+  {
+   "t": 3.15,
+   "frame": 94,
+   "kind": "sparkle",
+   "label": "sky sparkles out of the top"
+  },
+  {
+   "t": 3.2,
+   "frame": 96,
+   "kind": "whoosh",
+   "label": "out"
+  },
+  {
+   "t": 4.3,
+   "frame": 129,
+   "kind": "word",
+   "label": "REAL"
+  },
+  {
+   "t": 4.45,
+   "frame": 134,
+   "kind": "sparkle",
+   "label": "real edge lights up"
+  },
+  {
+   "t": 4.55,
+   "frame": 136,
+   "kind": "word",
+   "label": "EDGE"
+  },
+  {
+   "t": 4.62,
+   "frame": 139,
+   "kind": "sparkle",
+   "label": "real-edge sparkle"
+  },
+  {
+   "t": 4.79,
+   "frame": 144,
+   "kind": "sparkle",
+   "label": "real-edge sparkle"
+  },
+  {
+   "t": 4.96,
+   "frame": 149,
+   "kind": "sparkle",
+   "label": "real-edge sparkle"
+  },
+  {
+   "t": 5.13,
+   "frame": 154,
+   "kind": "sparkle",
+   "label": "real-edge sparkle"
+  },
+  {
+   "t": 5.3,
+   "frame": 159,
+   "kind": "sparkle",
+   "label": "real-edge sparkle"
+  },
+  {
+   "t": 5.45,
+   "frame": 164,
+   "kind": "whoosh",
+   "label": "camera whip-pan back to the eye"
+  },
+  {
+   "t": 5.58,
+   "frame": 167,
+   "kind": "whoosh",
+   "label": "back to the eye"
+  },
+  {
+   "t": 5.98,
+   "frame": 179,
+   "kind": "tap",
+   "label": "lands"
+  },
+  {
+   "t": 6.15,
+   "frame": 184,
+   "kind": "pixel",
+   "label": "pixel appears"
+  },
+  {
+   "t": 6.5,
+   "frame": 195,
+   "kind": "pixel",
+   "label": "the pixel turns sky"
+  }
+ ]
+}

@@ -278,6 +278,26 @@ def camera_json(cam, path, extra=None):
         'projection': 'perspective', 'convention': 'Blender, Z up, camera looks along its local -Z, +Y up',
         'dof': {'use_dof': d.dof.use_dof, 'focus_distance_m': d.dof.focus_distance, 'fstop': d.dof.aperture_fstop},
     }
+    # What the Blender fields mean in pixels and degrees (for matching the camera in another renderer)
+    w, h = scene.render.resolution_x, scene.render.resolution_y
+    if d.sensor_fit == 'VERTICAL':
+        sh = d.sensor_height
+        sw, ref = sh * w / h, h
+    elif d.sensor_fit == 'HORIZONTAL' or (d.sensor_fit == 'AUTO' and w >= h):
+        sw = d.sensor_width
+        sh, ref = sw * h / w, w
+    else:
+        sh = d.sensor_width
+        sw, ref = sh * w / h, h
+    cx, cy = w / 2 - d.shift_x * ref, h / 2 + d.shift_y * ref
+    out['effective'] = {
+        'sensor_mm': [sw, sh], 'focal_px': d.lens * w / sw,
+        'hfov_deg': math.degrees(2 * math.atan(sw / 2 / d.lens)), 'vfov_deg': math.degrees(2 * math.atan(sh / 2 / d.lens)),
+        'principal_point_px_from_top_left': [cx, cy],
+        'horizon_row_px_from_top': cy, 'horizon_fraction_from_bottom': 1 - cy / h,
+        'note': 'the camera is level (rotation 90 0 0 deg) so the horizon is the row of the principal point; '
+                'Blender shift is in units of the longer image side (the height for a vertical frame)',
+    }
     if extra:
         out.update(extra)
     with open(path, 'w') as f:

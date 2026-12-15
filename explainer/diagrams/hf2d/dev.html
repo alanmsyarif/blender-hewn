@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><head><meta charset="UTF-8" /><title>hf2d dev</title>
+<script src="assets/gsap-3.14.2.min.js"></script>
+<style>
+@font-face { font-family: "Bricolage Grotesque"; font-weight: 800; src: url("assets/fonts/BricolageGrotesque-ExtraBold.ttf"); }
+@font-face { font-family: "Source Sans 3"; font-weight: 600; src: url("assets/fonts/SourceSans3-SemiBold.ttf"); }
+*{box-sizing:border-box;margin:0;padding:0} html,body{overflow:hidden;background:#151618}
+#root{position:relative;overflow:hidden} svg{position:absolute;left:0;top:0}
+</style></head><body>
+<div id="root"><svg id="svg"></svg></div>
+<script type="module">
+import { makeBusted } from './assets/scenes.js';
+import * as SC from './assets/scenes.js';
+import { addGrain } from './assets/world.js';
+import { register, readyPromise, el } from './assets/kit.js';
+const q = new URLSearchParams(location.search);
+const W = +(q.get('w') || 1920), H = +(q.get('h') || 1080), name = q.get('scene') || 'busted';
+const root = document.getElementById('root'); root.style.width = W + 'px'; root.style.height = H + 'px';
+const svg = document.getElementById('svg'); svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+const done = readyPromise('dev');
+await document.fonts.load('800 40px "Bricolage Grotesque"');
+const L = JSON.parse(q.get('L') || '{}');
+const maker = { busted: SC.makeBusted, fix: SC.makeFix, pixels: SC.makePixels }[name];
+const S = maker(svg, W, H, L);
+const grain = addGrain(root, W, H);
+const renderAt = (t) => { S.frame(t); grain(t); };
+register('dev', 10, renderAt);
+renderAt(+(q.get('t') || 0));
+done(true);
+window.S = S;
+</script></body></html>

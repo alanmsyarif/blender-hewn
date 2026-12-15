@@ -1,0 +1,77 @@
+{
+ "resolution": [
+  1920,
+  1080
+ ],
+ "metric": "alpha > 0.5 ; IoU ; mismatched px per ground-truth outline px (tests/pom_harness.compare, dev/contact_test.mask_metrics)",
+ "plain": {
+  "iou": 0.9532069332591838,
+  "outline_error_px": 10.040071237756012,
+  "gt_outline_px": 2246,
+  "mismatched_px": 22550,
+  "right_limb_offset_px": {
+   "mean_abs": 9.985130111524164,
+   "max_abs": 19.0
+  }
+ },
+ "hewn": {
+  "iou": 0.9950268709392797,
+  "outline_error_px": 1.0213713268032056,
+  "gt_outline_px": 2246,
+  "mismatched_px": 2294,
+  "right_limb_offset_px": {
+   "mean_abs": 1.1524163568773234,
+   "max_abs": 5.0
+  }
+ },
+ "alpha_renders": {
+  "plain": {
+   "samples": 64,
+   "render_seconds": 358.8,
+   "shot": "hero",
+   "blender": "5.3.1"
+  },
+  "hewn": {
+   "samples": 64,
+   "render_seconds": 314.6,
+   "shot": "hero",
+   "blender": "5.3.1"
+  },
+  "gt": {
+   "samples": 64,
+   "render_seconds": 173.3,
+   "shot": "hero",
+   "blender": "5.3.1"
+  }
+ },
+ "frames_agree_outside_the_post": {
+  "right_of_post": {
+   "plain_vs_hewn": {
+    "mean_abs": 0.34644556045532227,
+    "p99": 3.0
+   },
+   "hewn_vs_gt": {
+    "mean_abs": 0.35185131430625916,
+    "p99": 3.0
+   },
+   "plain_vs_gt": {
+    "mean_abs": 0.3360109031200409,
+    "p99": 3.0
+   }
+  },
+  "sky_left_of_post": {
+   "plain_vs_hewn": {
+    "mean_abs": 0.15171433985233307,
+    "p99": 2.0
+   },
+   "hewn_vs_gt": {
+    "mean_abs": 0.1368367075920105,
+    "p99": 2.0
+   },
+   "plain_vs_gt": {
+    "mean_abs": 0.11788725107908249,
+    "p99": 2.0
+   }
+  }
+ }
+}
