@@ -1,0 +1,63 @@
+{
+ "fps": 30,
+ "piece": "heightmap_intro",
+ "size": [
+  3840,
+  2160
+ ],
+ "duration_s": 11.4,
+ "frames": 342,
+ "caption_safe_band_px": [
+  0,
+  388
+ ],
+ "note": "taps = a chip or label pops in, whooshes = a move (scan, lift off, rise)",
+ "taps": [
+  {
+   "kind": "tap",
+   "time": 1.45,
+   "frame": 44,
+   "name": "chip: Surface"
+  },
+  {
+   "kind": "tap",
+   "time": 1.73,
+   "frame": 52,
+   "name": "chip: Deep"
+  },
+  {
+   "kind": "tap",
+   "time": 7.4,
+   "frame": 222,
+   "name": "54 mm deep"
+  }
+ ],
+ "whooshes": [
+  {
+   "kind": "whoosh",
+   "time": 2.7,
+   "frame": 81,
+   "name": "row scan"
+  },
+  {
+   "kind": "whoosh",
+   "time": 3.9,
+   "frame": 117,
+   "name": "the row lifts off"
+  },
+  {
+   "kind": "whoosh",
+   "time": 5.0,
+   "frame": 150,
+   "name": "the relief rises"
+  }
+ ],
+ "cues": [
+  {
+   "kind": "cue",
+   "time": 0.2,
+   "frame": 6,
+   "name": "height map in"
+  }
+ ]
+}

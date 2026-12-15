@@ -1,0 +1,419 @@
+{
+ "fps": 30,
+ "piece": "hero_world_portrait",
+ "size": [
+  1080,
+  1920
+ ],
+ "duration_s": 14.066666666666666,
+ "frames": 422,
+ "caption_safe_band_px": [
+  0,
+  345
+ ],
+ "note": "taps = a line of sight lands on stone, whooshes = a line slips past the edge of the post (the sky pixel lights up)",
+ "taps": [
+  {
+   "kind": "tap",
+   "time": 1.2333,
+   "frame": 37,
+   "pixel": 90,
+   "wave": "intro",
+   "edge": false
+  },
+  {
+   "kind": "tap",
+   "time": 1.3667,
+   "frame": 41,
+   "pixel": 190,
+   "wave": "intro",
+   "edge": false
+  },
+  {
+   "kind": "tap",
+   "time": 1.4667,
+   "frame": 44,
+   "pixel": 280,
+   "wave": "intro",
+   "edge": false
+  },
+  {
+   "kind": "tap",
+   "time": 1.6,
+   "frame": 48,
+   "pixel": 322,
+   "wave": "intro",
+   "edge": false
+  },
+  {
+   "kind": "tap",
+   "time": 1.7333,
+   "frame": 52,
+   "pixel": 338,
+   "wave": "intro",
+   "edge": false
+  },
+  {
+   "kind": "tap",
+   "time": 1.8667,
+   "frame": 56,
+   "pixel": 341,
+   "wave": "intro",
+   "edge": false
+  },
+  {
+   "kind": "tap",
+   "time": 6.2333,
+   "frame": 187,
+   "pixel": 338,
+   "wave": "ordinary",
+   "edge": false
+  },
+  {
+   "kind": "tap",
+   "time": 6.3,
+   "frame": 189,
+   "pixel": 339,
+   "wave": "ordinary",
+   "edge": false
+  },
+  {
+   "kind": "tap",
+   "time": 6.4,
+   "frame": 192,
+   "pixel": 340,
+   "wave": "ordinary",
+   "edge": false
+  },
+  {
+   "kind": "tap",
+   "time": 6.4667,
+   "frame": 194,
+   "pixel": 341,
+   "wave": "ordinary",
+   "edge": false
+  },
+  {
+   "kind": "tap",
+   "time": 6.5667,
+   "frame": 197,
+   "pixel": 342,
+   "wave": "ordinary",
+   "edge": false
+  },
+  {
+   "kind": "tap",
+   "time": 6.6667,
+   "frame": 200,
+   "pixel": 343,
+   "wave": "ordinary",
+   "edge": false
+  },
+  {
+   "kind": "tap",
+   "time": 6.7333,
+   "frame": 202,
+   "pixel": 344,
+   "wave": "ordinary",
+   "edge": false
+  },
+  {
+   "kind": "tap",
+   "time": 6.8333,
+   "frame": 205,
+   "pixel": 345,
+   "wave": "ordinary",
+   "edge": false
+  },
+  {
+   "kind": "tap",
+   "time": 6.9333,
+   "frame": 208,
+   "pixel": 346,
+   "wave": "ordinary",
+   "edge": false
+  },
+  {
+   "kind": "tap",
+   "time": 7.0333,
+   "frame": 211,
+   "pixel": 347,
+   "wave": "ordinary",
+   "edge": false
+  },
+  {
+   "kind": "tap",
+   "time": 7.1667,
+   "frame": 215,
+   "pixel": 348,
+   "wave": "ordinary",
+   "edge": false
+  },
+  {
+   "kind": "tap",
+   "time": 10.2,
+   "frame": 306,
+   "pixel": 338,
+   "wave": "hewn",
+   "edge": false
+  },
+  {
+   "kind": "tap",
+   "time": 10.4667,
+   "frame": 314,
+   "pixel": 339,
+   "wave": "hewn",
+   "edge": false
+  },
+  {
+   "kind": "tap",
+   "time": 10.5333,
+   "frame": 316,
+   "pixel": 340,
+   "wave": "hewn",
+   "edge": false
+  },
+  {
+   "kind": "tap",
+   "time": 10.6,
+   "frame": 318,
+   "pixel": 341,
+   "wave": "hewn",
+   "edge": false
+  }
+ ],
+ "whooshes": [
+  {
+   "kind": "whoosh",
+   "time": 1.9667,
+   "frame": 59,
+   "pixel": 345,
+   "wave": "intro",
+   "edge": true
+  },
+  {
+   "kind": "whoosh",
+   "time": 2.1,
+   "frame": 63,
+   "pixel": 348,
+   "wave": "intro",
+   "edge": true
+  },
+  {
+   "kind": "whoosh",
+   "time": 2.2,
+   "frame": 66,
+   "pixel": 353,
+   "wave": "intro",
+   "edge": false
+  },
+  {
+   "kind": "whoosh",
+   "time": 2.3,
+   "frame": 69,
+   "pixel": 360,
+   "wave": "intro",
+   "edge": false
+  },
+  {
+   "kind": "whoosh",
+   "time": 7.3,
+   "frame": 219,
+   "pixel": 349,
+   "wave": "ordinary",
+   "edge": false
+  },
+  {
+   "kind": "whoosh",
+   "time": 7.3667,
+   "frame": 221,
+   "pixel": 350,
+   "wave": "ordinary",
+   "edge": false
+  },
+  {
+   "kind": "whoosh",
+   "time": 7.4333,
+   "frame": 223,
+   "pixel": 351,
+   "wave": "ordinary",
+   "edge": false
+  },
+  {
+   "kind": "whoosh",
+   "time": 7.5,
+   "frame": 225,
+   "pixel": 352,
+   "wave": "ordinary",
+   "edge": false
+  },
+  {
+   "kind": "whoosh",
+   "time": 7.5667,
+   "frame": 227,
+   "pixel": 353,
+   "wave": "ordinary",
+   "edge": false
+  },
+  {
+   "kind": "whoosh",
+   "time": 7.6333,
+   "frame": 229,
+   "pixel": 354,
+   "wave": "ordinary",
+   "edge": false
+  },
+  {
+   "kind": "whoosh",
+   "time": 7.7,
+   "frame": 231,
+   "pixel": 355,
+   "wave": "ordinary",
+   "edge": false
+  },
+  {
+   "kind": "whoosh",
+   "time": 10.6333,
+   "frame": 319,
+   "pixel": 342,
+   "wave": "hewn",
+   "edge": true
+  },
+  {
+   "kind": "whoosh",
+   "time": 10.7,
+   "frame": 321,
+   "pixel": 343,
+   "wave": "hewn",
+   "edge": true
+  },
+  {
+   "kind": "whoosh",
+   "time": 10.7667,
+   "frame": 323,
+   "pixel": 344,
+   "wave": "hewn",
+   "edge": true
+  },
+  {
+   "kind": "whoosh",
+   "time": 10.8333,
+   "frame": 325,
+   "pixel": 345,
+   "wave": "hewn",
+   "edge": true
+  },
+  {
+   "kind": "whoosh",
+   "time": 10.9,
+   "frame": 327,
+   "pixel": 346,
+   "wave": "hewn",
+   "edge": true
+  },
+  {
+   "kind": "whoosh",
+   "time": 10.9667,
+   "frame": 329,
+   "pixel": 347,
+   "wave": "hewn",
+   "edge": true
+  },
+  {
+   "kind": "whoosh",
+   "time": 11.0333,
+   "frame": 331,
+   "pixel": 348,
+   "wave": "hewn",
+   "edge": true
+  },
+  {
+   "kind": "whoosh",
+   "time": 11.1,
+   "frame": 333,
+   "pixel": 349,
+   "wave": "hewn",
+   "edge": false
+  },
+  {
+   "kind": "whoosh",
+   "time": 11.1667,
+   "frame": 335,
+   "pixel": 350,
+   "wave": "hewn",
+   "edge": false
+  },
+  {
+   "kind": "whoosh",
+   "time": 11.2333,
+   "frame": 337,
+   "pixel": 351,
+   "wave": "hewn",
+   "edge": false
+  },
+  {
+   "kind": "whoosh",
+   "time": 11.3,
+   "frame": 339,
+   "pixel": 352,
+   "wave": "hewn",
+   "edge": false
+  },
+  {
+   "kind": "whoosh",
+   "time": 11.3667,
+   "frame": 341,
+   "pixel": 353,
+   "wave": "hewn",
+   "edge": false
+  },
+  {
+   "kind": "whoosh",
+   "time": 11.4333,
+   "frame": 343,
+   "pixel": 354,
+   "wave": "hewn",
+   "edge": false
+  },
+  {
+   "kind": "whoosh",
+   "time": 11.5,
+   "frame": 345,
+   "pixel": 355,
+   "wave": "hewn",
+   "edge": false
+  }
+ ],
+ "cues": [
+  {
+   "kind": "cue",
+   "time": 0.3667,
+   "frame": 11,
+   "name": "camera in"
+  },
+  {
+   "kind": "cue",
+   "time": 3.5667,
+   "frame": 107,
+   "name": "push in to the edge"
+  },
+  {
+   "kind": "cue",
+   "time": 5.9,
+   "frame": 177,
+   "name": "label: Ordinary parallax"
+  },
+  {
+   "kind": "cue",
+   "time": 9.7667,
+   "frame": 293,
+   "name": "label: Hewn"
+  },
+  {
+   "kind": "cue",
+   "time": 11.1667,
+   "frame": 335,
+   "name": "the edge breaks : seven pixels turn to sky"
+  }
+ ]
+}
