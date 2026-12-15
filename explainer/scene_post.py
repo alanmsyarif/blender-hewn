@@ -11,7 +11,7 @@ Shots (cameras, all with the same world, light, ground, seed and colour manageme
 Modes (--mode) : beauty (lit, with the world and the ground), alpha (the post alone, film transparent : silhouette
 metrics, as tests/pom_harness.py compare() reads them).
 
-The three versions (see the brief in the repo's explainer notes) :
+The three versions :
   hewn   the add-on's own path : module_pom.find_maps -> hewn_addon.existing_maps -> module_pom.generate
   plain  the same object with the 'pom_II' attribute removed from its mesh (tests/pom_harness.py --flat) : this
          add-on's shader with the curvature term removed, i.e. standard parallax occlusion mapping
@@ -50,11 +50,13 @@ TAPER, LEAN = 0.035, 0.8     # radius shrinks by 3.5 % over the height, axis lea
 HDRI_VIEW_U = 0.205     # HDRI longitude (0..1) seen at the centre of the frame when the camera looks along +Y
 
 # Slots (x, y of the post's foot, texture shift du in turns / dv in tiles, phase of the radial wobble, lean in deg
-# towards +x / +y) : the three posts of a wide frame share one shape, they differ by which stones face the camera
+# towards +x / +y) : the three posts of a wide frame are ONE base mesh (same shape, wobble and lean : their smooth
+# outline is identical, so what differs between them is the method alone), placed apart ; the stone texture is
+# shifted on the left and right ones so the same stones do not face the camera at the same height on all three
 SLOTS = {
-    'L': dict(x=-1.15, y=0.0, du=0.37, dv=0.21, phase=1.7, lean=(-0.35, 0.10)),
+    'L': dict(x=-1.15, y=0.0, du=0.37, dv=0.21, phase=0.0, lean=(0.60, -0.15)),
     'C': dict(x=0.0, y=0.0, du=0.0, dv=0.0, phase=0.0, lean=(0.60, -0.15)),
-    'R': dict(x=1.15, y=0.0, du=0.71, dv=0.58, phase=3.9, lean=(0.15, 0.25)),
+    'R': dict(x=1.15, y=0.0, du=0.71, dv=0.58, phase=0.0, lean=(0.60, -0.15)),
 }
 
 # Cameras : location, lens (mm), horizon (fraction of the frame height above its bottom edge : the camera is level,
@@ -62,7 +64,7 @@ SLOTS = {
 CAMERAS = {
     'hero': dict(loc=(0.0, -2.9, 0.36), lens=50.0, horizon=0.40, res=(1920, 1080), fstop=11.0, sensor_fit='AUTO'),
     'wide': dict(loc=(0.0, -3.9, 0.45), lens=35.0, horizon=0.42, res=(1920, 1080), fstop=11.0, sensor_fit='AUTO'),
-    'vertical': dict(loc=(0.0, -2.3, 0.45), lens=50.0, horizon=0.40, res=(1080, 1920), fstop=11.0,
+    'vertical': dict(loc=(0.11, -2.3, 0.45), lens=50.0, horizon=0.40, res=(1080, 1920), fstop=11.0,
                      sensor_fit='VERTICAL'),
 }
 
@@ -611,7 +613,7 @@ def load_data(path):
 
 
 TERRAIN = dict(x0=-7.5, x1=7.5, y0=-4.5, y1=12.5, res=0.005)     # m : where the ground has macro relief
-RIPPLE = dict(amp=0.0028, wavelength=0.075, angle=98.0)           # wind ripples (m, m, deg of the wave vector)
+RIPPLE = dict(amp=0.0045, wavelength=0.09, angle=55.0)            # wind ripples (m, m, deg of the wave vector)
 
 
 class Terrain:
@@ -675,7 +677,7 @@ class Terrain:
             phi = np.arctan2(dy, dx)
             rag = sum(a * np.sin(m * phi + p) for a, m, p in zip((0.5, 0.35, 0.25, 0.15), (2, 3, 5, 8), rng.uniform(0, 6.28, 4)))
             rag2 = sum(a * np.sin(m * phi + p) for a, m, p in zip((0.5, 0.3, 0.2), (1, 3, 6), rng.uniform(0, 6.28, 3)))
-            edge = 0.31 + 0.12 * rag
+            edge = np.clip(0.31 + 0.12 * rag, 0.26, 0.45)       # (never inside the smoothstep's start : a wedge)
             top = 0.040 + 0.020 * rag2
             t_ = 1 - smoothstep(0.20, edge, r)
             h += (np.power(np.clip(t_, 0, 1), 1.4) * top).astype(np.float32)
@@ -710,7 +712,7 @@ def smoothstep(a, b, x):
     return t * t * (3 - 2 * t)
 
 
-def make_ground(terrain, cam_xy, albedo, size=44.0, fade=(10.0, 17.0)):
+def make_ground(terrain, cam_xy, albedo, size=30.0, fade=(9.0, 14.0), dicing=2.5):
     """Sand plane, displaced at pixel scale by Cycles' adaptive subdivision. Height (m) = the terrain image + fine
     sand grain (dense_sand, anti-tiled, a few mm). Colour = dense_sand scaled to the mean albedo 'albedo' (RGB,
     linear) with grain speckle, large patches of lighter / darker sand and damp footprints. Opaque to fade[0] m from
@@ -726,7 +728,7 @@ def make_ground(terrain, cam_xy, albedo, size=44.0, fade=(10.0, 17.0)):
     mod.subdivision_type = 'SIMPLE'
     mod.use_adaptive_subdivision = True
     mod.adaptive_pixel_size = 1.0
-    scene.cycles.dicing_rate = 1.5
+    scene.cycles.dicing_rate = dicing           # px per micropolygon (memory goes as 1 / dicing^2 : 1.5 px = 12 GB at 1080p)
     scene.cycles.max_subdivisions = 12
 
     mat = bpy.data.materials.new('sand')
@@ -822,12 +824,23 @@ def load_pebble_models():
             dst.objects = list(src.objects)
         models[name] = {o.name.split('_')[-1]: o for o in dst.objects if o is not None}
     seen = set()
-    for o in models[name].values():          # 1K textures : a 15 cm pebble is ~0.15 mm per texel, 16x less memory
-        for m in o.data.materials:
-            for n in m.node_tree.nodes:
-                if n.bl_idname == 'ShaderNodeTexImage' and n.image is not None and n.image.name not in seen:
-                    seen.add(n.image.name)
-                    n.image.scale(1024, 1024)
+    for name, lods in models.items():
+        for o in lods.values():              # 1K textures : a 15 cm pebble is ~0.15 mm per texel, 16x less memory
+            for m in o.data.materials:
+                nt = m.node_tree
+                for n in nt.nodes:
+                    if n.bl_idname == 'ShaderNodeTexImage' and n.image is not None and n.image.name not in seen:
+                        seen.add(n.image.name)
+                        n.image.scale(1024, 1024)
+                if name == 'rock_09' and 'tone' not in nt.nodes:       # the rust scan is a little too orange here
+                    tone = nt.nodes.new('ShaderNodeHueSaturation')
+                    tone.name = 'tone'
+                    tone.inputs['Saturation'].default_value = 0.72
+                    tone.inputs['Value'].default_value = 0.86
+                    bsdf = nt.nodes['Principled BSDF']
+                    src = bsdf.inputs['Base Color'].links[0].from_socket
+                    nt.links.new(src, tone.inputs['Color'])
+                    nt.links.new(tone.outputs['Color'], bsdf.inputs['Base Color'])
     return models
 
 
@@ -868,8 +881,8 @@ def scatter_pebbles(terrain, keep_clear, seed=5, region=(-3.6, 3.6, -1.6, 7.5), 
         placed.append((x, y, scale))
 
     # by hand : a few larger stones in the foreground (depth, and the scale of a hand)
-    for x, y, scale, name in ((-1.05, -0.55, 0.95, 'stone_01'), (1.15, -0.30, 0.62, 'rock_09'), (-0.62, 0.9, 0.5, 'stone_01'),
-                              (1.45, 1.25, 0.8, 'rock_09')):
+    for x, y, scale, name in ((-0.62, -0.40, 0.95, 'stone_01'), (0.70, -0.45, 0.62, 'rock_09'), (-0.62, 0.78, 0.55, 'stone_01'),
+                              (0.58, 1.30, 0.8, 'rock_09')):
         put(x, y, scale, name, 'big' if scale > 0.7 else 'medium')
     for cls, count, lo, hi in PEBBLES:
         n_ok, tries = 0, 0
@@ -1028,7 +1041,7 @@ def build_scene(args):
     if args.mode == 'beauty':
         terrain = Terrain(['L', 'C', 'R'] if args.shot == 'wide' else ['C'], seed=11)
         out['terrain'] = terrain
-        ground = make_ground(terrain, cam_cfg['loc'][:2], albedo)
+        ground = make_ground(terrain, cam_cfg['loc'][:2], albedo, dicing=args.dicing)
         out['ground'] = ground
         out['pebbles'] = scatter_pebbles(terrain, ['L', 'C', 'R'], camera_y=cam_cfg['loc'][1]) if not args.no_pebbles else []
     # Focus on the limb of the centre post (DOF only when asked : f/stop from the shot)
@@ -1086,10 +1099,13 @@ def parse_args(argv=None):
     ap.add_argument('--gain', type=float, default=0.88, help='sand albedo relative to the HDRI beach (1 = matches)')
     ap.add_argument('--steps', type=int, default=64)
     ap.add_argument('--fine-step', type=float, default=0.6, help='mm, node spacing of the dense true-displacement mesh')
+    ap.add_argument('--dicing', type=float, default=2.5, help='px per micropolygon of the ground (adaptive subdivision)')
     ap.add_argument('--no-relief-shadows', action='store_true')
     ap.add_argument('--no-pebbles', action='store_true')
     ap.add_argument('--dof', action='store_true', help='f-stop of the shot, focused on the limb')
-    ap.add_argument('--exposure', type=float, default=-0.5, help='EV')
+    ap.add_argument('--exposure', type=float, default=-0.5, help='EV (display exposure, AgX)')
+    ap.add_argument('--look', default='AgX - Medium High Contrast', help='AgX look of the display transform '
+                    '(same on every frame ; the EXRs are linear and untouched)')
     ap.add_argument('--border', default=None, help='x0,y0,x1,y1 (0..1, y from the bottom) : render only this part')
     ap.add_argument('--out', required=True, help='linear EXR (RGBA, float32) ; a display JPG/PNG is written beside it')
     ap.add_argument('--display', default=None, help='display file (jpg/png) ; default OUT.jpg')
@@ -1104,6 +1120,7 @@ def main(argv=None):
     out = build_scene(args)
     scene = bpy.context.scene
     scene.view_settings.exposure = args.exposure
+    scene.view_settings.look = args.look
     if args.border:
         scene.render.use_border = True
         scene.render.use_crop_to_border = True

@@ -1,0 +1,19 @@
+{
+ "first_slip_pixel": 342,
+ "crossing_hewn": 342.3888888888889,
+ "crossing_plain": 349.0,
+ "hits": 342,
+ "slips": 7,
+ "mesh_pixels": 349,
+ "port_vs_exact_mm": {
+  "median": 0.08651705330987625,
+  "p95": 2.0527540693834214,
+  "max": 19.95098562920066,
+  "n": 342
+ },
+ "height_range": [
+  0.0,
+  1.0
+ ],
+ "world_scale": "1 unit = 100 mm"
+}

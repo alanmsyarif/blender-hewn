@@ -48,7 +48,7 @@ def main():
     sheet = Image.new('RGB', (3 * tw + 2 * args.gap, th), (255, 255, 255))
     for i, f in enumerate(frames):
         sheet.paste(f.resize((tw, th), Image.LANCZOS), (i * (tw + args.gap), 0))
-    sheet.save(os.path.join(args.out, 'hero_triptych.jpg'), quality=args.quality)
+    sheet.save(os.path.join(args.out, 'hero_post_triptych.jpg'), quality=args.quality)
     # limb crops at 100 %
     size = tuple(int(v) for v in args.crop_size.lower().split('x'))
     if args.crop:
@@ -59,7 +59,7 @@ def main():
     sheet = Image.new('RGB', (3 * cw + 2 * args.gap, ch), (255, 255, 255))
     for i, f in enumerate(frames):
         sheet.paste(f.crop((x, y, x + cw, y + ch)), (i * (cw + args.gap), 0))
-    sheet.save(os.path.join(args.out, 'hero_limb_crops.jpg'), quality=args.quality)
+    sheet.save(os.path.join(args.out, 'hero_post_limb_crops.jpg'), quality=args.quality)
 
 
 if __name__ == '__main__':

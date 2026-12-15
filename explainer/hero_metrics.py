@@ -56,6 +56,16 @@ def main():
                   'right_limb_offset_px': {'mean_abs': float(np.nanmean(np.abs(d))), 'max_abs': float(np.nanmax(np.abs(d)))}}
         print(f'{v:6s}  IoU {iou:.5f}  outline error {edge:.2f} px  ({wrong} mismatched / {outline} outline px)  '
               f'right-limb offset mean {np.nanmean(np.abs(d)):.2f} max {np.nanmax(np.abs(d)):.2f} px')
+    side = {}
+    for v in ('plain', 'hewn', 'gt'):                   # how the masks were rendered (scene_post.py's sidecar files)
+        p = os.path.join(args.dir, f'alpha_{v}.json')
+        if os.path.exists(p):
+            with open(p) as f:
+                j = json.load(f)
+            side[v] = {'samples': j['args']['samples'], 'render_seconds': round(j['render_seconds'], 1),
+                       'shot': j['args']['shot'], 'blender': j.get('blender')}
+    if side:
+        res['alpha_renders'] = side
     if args.out:
         with open(args.out, 'w') as f:
             json.dump(res, f, indent=1)
