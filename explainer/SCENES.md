@@ -69,10 +69,10 @@ Status key: **ready** (source exists and is verified) · **in progress** (being 
 ### 10. Getting it: 3:35–3:50
 
 - **Picture:** real Blender UI: select the colour Image Texture node, `Hewn` tab, `Generate Hewn Material`, and the relief appears. Clean capture at 4K with UI scale 1.5 and smoothed cursor moves. End card: Gumroad link (tracked) and GitHub.
-- **VO:** to be written after the Gumroad offer is clear.
-- **Source:** **needs you**:
-  - The UI capture needs Blender with a window. The cloud machine has no display, so record it on your machine. A 20-second capture script and settings checklist can come with the animatic.
-  - What does the Gumroad purchase give that the free GPL release on GitHub doesn't? The call to action depends on the answer.
+- **VO:** "Hewn is free. The link is below. One click on the texture you already have."
+- **End card:** "Free on Gumroad" (primary, tracked link) · GitHub (source and the scripts that measured every number in this video) · Blender 5.0+, EEVEE and Cycles.
+- **Why Gumroad first:** it's the same free add-on, and a Gumroad download leaves you a way to reach the people who got it. The end card only says "Free". Any update emails get promised only if you actually send them.
+- **Source:** **needs you**. The UI capture needs Blender with a window. The cloud machine has no display, so record it on your machine. A 20-second capture script and settings checklist can come with the animatic.
 
 ---
 
