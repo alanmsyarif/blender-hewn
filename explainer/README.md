@@ -28,3 +28,13 @@ It builds the readme's stone post through the Generate button's own path, with `
 For each view, Cycles renders the coverage and, as emission, the group's `Hit Position`. The port does its own work independently: it raycasts the same triangles, interpolates the baked corner attributes, traces n×n rays per pixel and box-filters them the same way.
 
 The script reports four things: the outline error (harness metric), coverage agreement, hit-point error in mm, and the sub-pixel x where the middle row's coverage crosses 0.5. It fails above 0.5 px of outline error or 0.5 mm median hit error.
+
+### Result (Blender 5.3.1, Cycles CPU, 640×480, 256 samples, port at 4×4 rays per pixel)
+
+| View | Outline error | Pixels that agree | Hit point, median / 95th pct | Middle-row edge, Cycles vs port |
+|---|---|---|---|---|
+| `limb_level` (edge against the sky, eye level) | 0.049 px | 99.992 % | 0.006 / 0.027 mm | 342.371 vs 342.389 px (0.018 px) |
+| `limb_high` (edge, from above) | 0.036 px | 99.994 % | 0.005 / 0.020 mm | 336.273 vs 336.300 px (0.027 px) |
+| `front_grazing` (grazing view across the face) | 0.053 px | 99.982 % | 0.006 / 0.032 mm | 0.012 and 0.001 px at both edges |
+
+Raw numbers: `check_port_results.json`. The port is the shader to within a twentieth of a pixel, so diagrams drawn from it show what Hewn actually renders.
