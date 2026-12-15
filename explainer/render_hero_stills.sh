@@ -20,7 +20,8 @@ SP=explainer/scene_post.py
 RES=1920x1080
 mkdir -p "$OUT" "$WORK"
 steps=${*:-masks hero compose wide vertical}
-COMMON="--samples $SPP --threshold 0.01 --denoise oidn --dof"
+MESH=${MESH:-128x32}      # quads around x along of the Hewn / plain post : 4,096 quads = 8,192 triangles
+COMMON="--samples $SPP --threshold 0.01 --denoise oidn --dof --mesh $MESH"
 
 stamp() { echo "[$(date -u +%H:%M:%S)] $*"; }
 for step in $steps; do
@@ -28,7 +29,7 @@ for step in $steps; do
   case $step in
     masks)
       for v in gt hewn plain; do
-        $PY $SP --shot hero --version $v --mode alpha --res $RES --samples 64 --threshold 0 --denoise none \
+        $PY $SP --shot hero --version $v --mode alpha --res $RES --samples 64 --threshold 0 --denoise none --mesh $MESH \
             --out "$WORK/alpha_$v.exr"
       done
       $PY explainer/hero_metrics.py --dir "$WORK" --out "$OUT/hero_metrics.json"

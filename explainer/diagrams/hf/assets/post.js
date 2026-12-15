@@ -258,10 +258,13 @@ export function buildPost(tex, opts = {}) {
   const wt = new THREE.Mesh(capFromRadii(Y_TOP, wholeLat, rowsPerHalf * 2 * (nT + 1), [0.30, 0.23, 0.15], true), topMat); wt.receiveShadow = true; wt.castShadow = true; wholeG.add(wt);
   group.add(wholeG);
   const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  let clipOn = null;
   const setClip = (yMin) => {
     // keep only what lies above y = yMin (a thin slab around the slice) ; null = no clipping
     const on = yMin !== null && yMin !== undefined;
     plane.constant = on ? -yMin : 0;
+    if (on === clipOn) return;            // the materials only change when clipping switches on or off
+    clipOn = on;
     for (const m of [stone, capMat, topMat]) { m.clippingPlanes = on ? [plane] : null; m.clipShadows = true; m.needsUpdate = true; }
   };
   // join(true) : the two halves sit together (no gap at the cut) ; join(false, lift) : the upper half is raised by `lift`

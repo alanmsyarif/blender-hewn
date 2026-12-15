@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Hewn explainer : hero slice (landscape)</title>
+    <script src="assets/gsap-3.14.2.min.js"></script>
+    <link rel="stylesheet" href="assets/piece.css" />
+    <style> html, body, #root { width: 1920px; height: 1080px; } #stage canvas { width: 1920px; height: 1080px; } </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="hero" data-start="0" data-duration="17" data-width="1920" data-height="1080">
+      <section id="stage" class="clip" data-start="0" data-duration="17" data-track-index="1"></section>
+      <div id="chipYou" class="chip m">You</div>
+      <div id="chipView" class="chip m">Your view</div>
+      <div id="chipSlice" class="chip m">The slice</div>
+      <div id="chipSky" class="chip l">Sky shows through</div>
+    </div>
+    <script type="module">
+      import { bootPiece } from "./assets/stage.js";
+      import { buildHero, T } from "./assets/hero.js";
+      import { LAND } from "./assets/hero_layouts.js";
+      await bootPiece({ id: "hero", width: 1920, height: 1080, duration: T.end, worldOpts: { cols: 21, rows2: 1, nT: 512, rows: 56 }, build: (W) => buildHero(W, LAND) });
+    </script>
+  </body>
+</html>

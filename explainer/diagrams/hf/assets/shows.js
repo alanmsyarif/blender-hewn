@@ -149,7 +149,7 @@ export function evalShots(shots, t, fx, opts = {}) {
       const u = clamp((t - pl.tLand) / c.dOrb);
       const e = u * u * (3 - 2 * u);
       const A = pl.start, B = shot.tileWorld;
-      const C = [(A[0] + B[0]) / 2 + 1.2, Math.max(A[1], B[1]) + c.orbArc + Math.hypot(A[0] - B[0], A[2] - B[2]) * 0.08, (A[2] + B[2]) / 2];
+      const C = [(A[0] + B[0]) / 2 + (c.orbSide ?? 1.2), Math.max(A[1], B[1]) + c.orbArc + Math.hypot(A[0] - B[0], A[2] - B[2]) * (c.orbLift ?? 0.08), (A[2] + B[2]) / 2];
       const col = sky ? [0.55, 0.85, 1.0] : warm(o.col, 1.0);
       for (let i = 0; i < 6; i++) {
         const uu = clamp(e - i * 0.035);
@@ -160,9 +160,10 @@ export function evalShots(shots, t, fx, opts = {}) {
     if (shot.tileWorld) {
       const k = t - pl.tFlip;
       if (k >= 0 && k < 0.5) {
-        const big = sky ? 1.5 : 1.0;
+        const tfx = opts.tileFx ?? 1; // size of the pop at the tile (a small tile row needs a small pop)
+        const big = (sky ? 1.5 : 1.0) * tfx;
         const T = shot.tileWorld;
-        const P = [T[0], T[1], T[2] + 0.22];
+        const P = [T[0], T[1], T[2] + 0.22 * tfx];
         const col = sky ? [0.45, 0.8, 1.0] : warm(o.col, 1.0);
         particles.add(KIND.glow, P, (0.55 + 0.5 * k) * big, col, 1 - k / 0.5);
         if (rg > 0 && k < 0.4) particles.add(KIND.ring, P, (0.14 + 0.75 * easeOutCubic(k / 0.4)) * big * rg, col, Math.pow(1 - k / 0.4, 1.3));

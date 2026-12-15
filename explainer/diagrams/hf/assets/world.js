@@ -38,15 +38,15 @@ export async function createWorld(opts = {}) {
   const monitor = buildMonitorStand(); monitor.setVisible(false); scene.add(monitor.root);
 
   // lines of sight and particles
-  const ribbons = createRibbons(260);
-  const particles = createParticles(2200);
+  const ribbons = createRibbons(1000);
+  const particles = createParticles(3200);
   scene.add(ribbons.mesh, particles.mesh);
 
   const camera = new THREE.PerspectiveCamera(40, W / H, 0.1, 1200);
   const px = (c, fovDeg, h) => (0.5 * h) / Math.tan((fovDeg * Math.PI) / 360);
   function setCamera(c, target = camera, h = H) {
     target.position.set(...c.pos);
-    target.up.set(Math.sin(c.roll || 0), Math.cos(c.roll || 0), 0);
+    if (c.up) target.up.set(c.up[0], c.up[1], c.up[2]); else target.up.set(Math.sin(c.roll || 0), Math.cos(c.roll || 0), 0);
     target.lookAt(c.tgt[0], c.tgt[1], c.tgt[2]);
     target.fov = c.fov;
     target.updateProjectionMatrix();

@@ -39,10 +39,36 @@ def limb_profile(a, rows):
     return np.array(out)
 
 
+def background_check(frames, alpha_dir, margin=150):
+    """Do the three frames agree outside the post ? Mean |difference| (0..255, per channel) between every pair of
+    frames in the sky left of the post and on the sand/sea right of it (neither holds the post's cast shadow, which
+    differs a little by the method), at least 'margin' px from the post. Frames are the final JPGs."""
+    from PIL import Image
+    a = {v: read_alpha(os.path.join(alpha_dir, f'alpha_{v}.exr')) > 0.5 for v in ('plain', 'hewn', 'gt')}
+    union = a['plain'] | a['hewn'] | a['gt']
+    cols = np.nonzero(union.any(0))[0]
+    x0, x1 = int(cols.min()), int(cols.max())
+    ims = {v: np.asarray(Image.open(p).convert('RGB'), np.float32) for v, p in zip(('plain', 'hewn', 'gt'), frames)}
+    h, w, _ = ims['gt'].shape
+    right = np.zeros((h, w), bool)
+    right[:, min(x1 + margin, w):] = True
+    left_sky = np.zeros((h, w), bool)
+    left_sky[: int(h * 0.55), : max(x0 - margin, 0)] = True       # above the horizon (0.40 of the height from the bottom)
+    out = {}
+    for name, region in (('right_of_post', right), ('sky_left_of_post', left_sky)):
+        out[name] = {}
+        for p, q in (('plain', 'hewn'), ('hewn', 'gt'), ('plain', 'gt')):
+            d = np.abs(ims[p] - ims[q])[region]
+            out[name][f'{p}_vs_{q}'] = {'mean_abs': float(d.mean()), 'p99': float(np.percentile(d, 99))}
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--dir', required=True)
     ap.add_argument('--out', default=None)
+    ap.add_argument('--frames', nargs=3, default=None, metavar=('PLAIN', 'HEWN', 'GT'),
+                    help='the three final frames : adds a check that they agree away from the post')
     args = ap.parse_args()
     alphas = {v: read_alpha(os.path.join(args.dir, f'alpha_{v}.exr')) for v in ('plain', 'hewn', 'gt')}
     res = {'resolution': list(alphas['gt'].shape[::-1]), 'metric': 'alpha > 0.5 ; IoU ; mismatched px per ground-truth '
@@ -66,6 +92,9 @@ def main():
                        'shot': j['args']['shot'], 'blender': j.get('blender')}
     if side:
         res['alpha_renders'] = side
+    if args.frames:
+        res['frames_agree_outside_the_post'] = background_check(args.frames, args.dir)
+        print(json.dumps(res['frames_agree_outside_the_post'], indent=1))
     if args.out:
         with open(args.out, 'w') as f:
             json.dump(res, f, indent=1)
