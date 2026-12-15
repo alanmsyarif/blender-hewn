@@ -3,3 +3,4 @@ __pycache__/
 work/
 explainer/diagrams/cache/
 explainer/**/out/*.mov
+explainer/**/.hyperframes/

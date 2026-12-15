@@ -700,8 +700,9 @@ class Terrain:
         px[..., 1] = self.damp
         px[..., 3] = 1.0
         img.pixels.foreach_set(px.reshape(-1))
-        img.colorspace_settings.name = 'Non-Color'
-        return img  # (not packed : packing a generated float image would write 8 bit)
+        # (is_data = Non-Color from the start : changing the colour space of a generated image would blank it, and
+        # packing it would write 8 bit)
+        return img
 
 
 def smoothstep(a, b, x):
@@ -735,10 +736,13 @@ def make_ground(terrain, cam_xy, albedo, size=44.0, fade=(10.0, 17.0)):
     nt.nodes.clear()
     G = Graph(nt)
     img_col = bpy.data.images.load(os.path.join(SAND, 'dense_sand_diff_4k.jpg'))
+    img_col.scale(2048, 2048)                # 0.9 mm per texel : below what a pixel resolves here, 4x less memory
     img_h = load_data(os.path.join(SAND, 'dense_sand_disp_4k.png'))
     img_h.scale(1024, 1024)                  # geometry : the crust and clumps (the grain comes from the normal map)
     img_r = load_data(os.path.join(SAND, 'dense_sand_rough_4k.jpg'))
+    img_r.scale(1024, 1024)
     img_n = load_data(os.path.join(SAND, 'dense_sand_nor_gl_4k.png'))
+    img_n.scale(2048, 2048)
     mean_col = linear_mean(os.path.join(SAND, 'dense_sand_diff_4k.jpg'))
     mean_h = data_mean(os.path.join(SAND, 'dense_sand_disp_4k.png'))
     P = G.node('ShaderNodeTexCoord').outputs['Object']
@@ -817,6 +821,13 @@ def load_pebble_models():
         with bpy.data.libraries.load(path, link=False) as (src, dst):
             dst.objects = list(src.objects)
         models[name] = {o.name.split('_')[-1]: o for o in dst.objects if o is not None}
+    seen = set()
+    for o in models[name].values():          # 1K textures : a 15 cm pebble is ~0.15 mm per texel, 16x less memory
+        for m in o.data.materials:
+            for n in m.node_tree.nodes:
+                if n.bl_idname == 'ShaderNodeTexImage' and n.image is not None and n.image.name not in seen:
+                    seen.add(n.image.name)
+                    n.image.scale(1024, 1024)
     return models
 
 
@@ -824,47 +835,62 @@ def rot_matrix(yaw, pitch, roll):
     return Matrix.Rotation(yaw, 3, 'Z') @ Matrix.Rotation(pitch, 3, 'Y') @ Matrix.Rotation(roll, 3, 'X')
 
 
-def scatter_pebbles(terrain, keep_clear, seed=5, region=(-3.4, 3.4, -2.0, 7.5), camera_y=-2.9):
+def scatter_pebbles(terrain, keep_clear, seed=5, region=(-3.6, 3.6, -1.6, 7.5), camera_y=-2.9):
     """Pebbles on the sand, partly buried, none within 0.58 m of the posts' slots 'keep_clear' (all three, whichever
-    are in the frame) : the same set in every render. Returns the objects."""
+    are in the frame) : the same set in every render. Clustered (a drift line, a few nests) over a thin uniform
+    scatter, plus a handful of larger stones placed by hand for the foreground. Returns the objects."""
     rng = np.random.default_rng(seed)
     models = load_pebble_models()
-    lods = {'big': (1, 'LOD1', 'LOD0'), 'medium': (2, 'LOD2', 'LOD1'), 'small': (3, 'LOD3', 'LOD3')}
-    placed, objs = [], []
+    lods = {'big': ('LOD1', 'LOD0'), 'medium': ('LOD2', 'LOD1'), 'small': ('LOD3', 'LOD3')}
     x0, x1, y0, y1 = region
+    clusters = [(rng.uniform(x0, x1), rng.uniform(y0 + 0.4, y1 - 2.0), rng.uniform(0.35, 0.9)) for _ in range(6)]
+    placed, objs = [], []
+
+    def put(x, y, scale, name, cls, yaw=None):
+        lod = models[name][lods[cls][0] if name == 'stone_01' or cls != 'big' else lods[cls][1]]
+        tilt = 0.14 if name == 'stone_01' else 0.07
+        R = rot_matrix(rng.uniform(0, 2 * math.pi) if yaw is None else yaw, rng.normal(0, tilt), rng.normal(0, tilt))
+        co = np.empty(len(lod.data.vertices) * 3, np.float32)
+        lod.data.vertices.foreach_get('co', co)
+        v = (np.array(R) @ (co.reshape(-1, 3).T * scale)).T
+        z_lo, z_hi = float(v[:, 2].min()), float(v[:, 2].max())
+        r = 0.4 * max(float(np.ptp(v[:, 0])), float(np.ptp(v[:, 1])))
+        ground = float(np.mean([terrain.height(x + r * math.cos(a), y + r * math.sin(a))
+                                for a in np.linspace(0, 2 * math.pi, 6, endpoint=False)] + [terrain.height(x, y)]))
+        sink = rng.uniform(0.25, 0.50)
+        o = bpy.data.objects.new(f'pebble_{len(objs)}', lod.data)
+        o.rotation_mode = 'XYZ'
+        o.rotation_euler = R.to_euler()
+        o.scale = (scale, scale, scale)
+        o.location = (x, y, ground - sink * (z_hi - z_lo) - z_lo)
+        bpy.context.scene.collection.objects.link(o)
+        objs.append(o)
+        placed.append((x, y, scale))
+
+    # by hand : a few larger stones in the foreground (depth, and the scale of a hand)
+    for x, y, scale, name in ((-1.05, -0.55, 0.95, 'stone_01'), (1.15, -0.30, 0.62, 'rock_09'), (-0.62, 0.9, 0.5, 'stone_01'),
+                              (1.45, 1.25, 0.8, 'rock_09')):
+        put(x, y, scale, name, 'big' if scale > 0.7 else 'medium')
     for cls, count, lo, hi in PEBBLES:
         n_ok, tries = 0, 0
-        while n_ok < count and tries < 60 * count:
+        while n_ok < count and tries < 80 * count:
             tries += 1
-            x, y = rng.uniform(x0, x1), rng.uniform(y0, y1)
-            # fewer far away (they would only be noise), none near the camera's feet
-            if rng.uniform() > min(1.0, 3.2 / (y - camera_y)) ** 1.1:
+            if rng.uniform() < 0.6:
+                cx, cy, sd = clusters[rng.integers(len(clusters))]
+                x, y = cx + rng.normal(0, sd), cy + rng.normal(0, sd * 0.8)
+            else:
+                x, y = rng.uniform(x0, x1), rng.uniform(y0, y1)
+            if not (x0 < x < x1 and y0 < y < y1):
+                continue
+            # fewer far away (they would only be noise)
+            if rng.uniform() > min(1.0, 3.4 / (y - camera_y)) ** 1.1:
                 continue
             if any(math.hypot(x - SLOTS[k]['x'], y - SLOTS[k]['y']) < 0.58 for k in keep_clear):
                 continue
             scale = math.exp(rng.uniform(math.log(lo), math.log(hi)))
             if any(math.hypot(x - px, y - py) < 0.8 * (scale + ps) * 0.12 + 0.01 for px, py, ps in placed):
                 continue
-            placed.append((x, y, scale))
-            name = 'stone_01' if rng.uniform() < 0.6 else 'rock_09'
-            lod = models[name][lods[cls][1] if name == 'stone_01' or cls != 'big' else lods[cls][2]]
-            tilt = 0.14 if name == 'stone_01' else 0.07
-            R = rot_matrix(rng.uniform(0, 2 * math.pi), rng.normal(0, tilt), rng.normal(0, tilt))
-            co = np.empty(len(lod.data.vertices) * 3, np.float32)
-            lod.data.vertices.foreach_get('co', co)
-            v = (np.array(R) @ (co.reshape(-1, 3).T * scale)).T
-            z_lo, z_hi = float(v[:, 2].min()), float(v[:, 2].max())
-            r = 0.4 * max(float(np.ptp(v[:, 0])), float(np.ptp(v[:, 1])))
-            ground = float(np.mean([terrain.height(x + r * math.cos(a), y + r * math.sin(a))
-                                    for a in np.linspace(0, 2 * math.pi, 6, endpoint=False)] + [terrain.height(x, y)]))
-            sink = rng.uniform(0.25, 0.50)
-            o = bpy.data.objects.new(f'pebble_{len(objs)}', lod.data)
-            o.rotation_mode = 'XYZ'
-            o.rotation_euler = R.to_euler()
-            o.scale = (scale, scale, scale)
-            o.location = (x, y, ground - sink * (z_hi - z_lo) - z_lo)
-            bpy.context.scene.collection.objects.link(o)
-            objs.append(o)
+            put(x, y, scale, 'stone_01' if rng.uniform() < 0.55 else 'rock_09', cls)
             n_ok += 1
     log(f'{len(objs)} pebbles')
     return objs
@@ -959,6 +985,11 @@ def build_scene(args):
     t0 = time.time()
     pom, depth = generate_hewn(proto, mat, tex, sun, not args.no_relief_shadows, args.steps)
     log(f'Hewn generated in {time.time() - t0:.1f} s')
+    bpy.context.view_layer.update()
+    ld = tuple(round(v, 4) for v in pom.inputs['Light Direction'].default_value)
+    log(f'Hewn Light Direction (driven by the sun lamp) {ld}, HDRI sun direction {tuple(round(v, 4) for v in sundir)},'
+        f' Steps {pom.inputs["Steps"].default_value}, Refine {pom.inputs["Refine Steps"].default_value},'
+        f' Shadow Steps {pom.inputs["Shadow Steps"].default_value}, Depth {pom.inputs["Depth"].default_value}')
     out.update(mat=mat, pom=pom, depth=depth)
     height = module_pom.read_image(bpy.data.images[f'{mat.name}_pom_height'], 0)
     gt_mat = None
@@ -1058,7 +1089,7 @@ def parse_args(argv=None):
     ap.add_argument('--no-relief-shadows', action='store_true')
     ap.add_argument('--no-pebbles', action='store_true')
     ap.add_argument('--dof', action='store_true', help='f-stop of the shot, focused on the limb')
-    ap.add_argument('--exposure', type=float, default=0.0)
+    ap.add_argument('--exposure', type=float, default=-0.5, help='EV')
     ap.add_argument('--border', default=None, help='x0,y0,x1,y1 (0..1, y from the bottom) : render only this part')
     ap.add_argument('--out', required=True, help='linear EXR (RGBA, float32) ; a display JPG/PNG is written beside it')
     ap.add_argument('--display', default=None, help='display file (jpg/png) ; default OUT.jpg')
