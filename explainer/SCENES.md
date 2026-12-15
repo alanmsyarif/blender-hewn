@@ -1,95 +1,121 @@
 # Scene breakdown
 
-One idea: **plain parallax only paints relief inside the mesh, so the outline stays smooth. Hewn lets the surface bend away under the view ray, so rays near the edge come back out through the top and the outline breaks stone by stone.** Contact is the same idea where an object meets the floor. Anything that does not serve this idea is cut.
+**Style: viral explainer, beginner friendly.** A hook in the first 3 seconds. An open loop by second 15 that the ending pays off. A visual change every 3–6 seconds (cut, zoom, push-in, caption pop). Big captions on screen for every key line (they also work muted). Short spoken lines. One idea, no equations or shader terms. Honest throughout: every claim is true and shown, nothing is clickbait.
 
-Target length about 3:50, delivered at 3840×2160, 30 fps. The voiceover is a draft: British English, dry, no hype. It is recorded with ElevenLabs once the animatic locks (see [Sound](#sound)).
+**The idea:** the usual trick fakes depth on the face of a surface, but its edge stays smooth, and that gives it away. Hewn lets your line of sight slip past the stones at the edge, so the outline looks real. Same trick for objects standing on the ground.
 
-**On-screen numbers rule.** A number appears on screen only if it was measured on the shot it sits on, by a script in this repo. The readme's figures (43.0 / 2.9 px, 20,979,708 triangles) belong to the readme's 8K hero render. They are shown only over that image, or replaced by `explainer/stills/hero_metrics.json` when the shot is ours.
+**Length:** about 2:30 for the main video (3840×2160, 30 fps), plus a 45-second vertical Short (1080×1920) cut from the same shots.
 
-Status key: **ready** (source exists and is verified) · **in progress** (being built now) · **to build** (not started) · **needs you** (needs a decision or your machine).
+**Words we use:** line of sight · how deep the stones go · the edge · the sky shows through · triangles = how heavy a model is · height map = a grey picture of how deep each spot is.
+
+**Numbers:** few, big, rounded ("8 thousand", "21 million"), and only ones measured on our own new renders. Exact figures go in the description. No earlier renders from the repo are reused anywhere.
+
+**Packaging (decided before production):**
+- **Thumbnail:** the edges of two posts against the sky, side by side, one smooth and one stony, with big text "Which is fake?". Honest: one of them is the plain trick.
+- **Title options:** "This stone wall is just a tube" · "Why fake 3D stone always looks fake (and the free fix)" · "21 million triangles vs 8 thousand: can you tell?"
+
+Status key: **ready** · **in progress** · **to build** · **needs you**.
 
 ---
 
-### 1. Cold open: 0:00–0:12
+### 1. Hook: 0:00–0:05
 
-- **Picture:** a slow 15° orbit around the stone post on the beach, in late sun. It ends with the outline against the sky, broken stone by stone. No titles.
-- **VO:** "Every stone on the edge of this post is cut out of the sky. The post has eight thousand triangles."
-- **Source:** the triptych scene `explainer/scene_post.py`, Hewn version, as an orbit animation. **in progress** (stills first; the orbit comes after the stills are approved).
-- **Why:** the payoff comes first, so the viewer has a reason to stay for the explanation.
+- **Picture:** three stone posts on a sunny beach, side by side. Caption pops: **"One of these is fake."** A 3-2-1 countdown ticks in the corner.
+- **VO:** "One of these stone posts is fake. Can you spot it?"
+- **Sound:** a short riser, a tick per count.
+- **Source:** triptych render. **in progress**
 
-### 2. The problem: 0:12–0:40
+### 2. Reveal: 0:05–0:15
 
-- **Picture:** locked camera, plain parallax. Push in to the outline: the inside looks deep, but the edge is a smooth line. Wipe to true displacement: the edge breaks. Then the triangle counts appear side by side.
-- **VO:** "Parallax mapping fakes depth inside the surface, but the edge gives it away: the outline is still the smooth mesh. Real displacement fixes the edge, at twenty million triangles."
-- **Source:** triptych stills plus `hero_metrics.json` (outline px, triangles). **in progress**
+- **Picture:** the triptych render. The middle post flashes to wireframe: a plain smooth tube. Caption: **"It's a tube. With a picture on it."** Then the weights slam in: **"8 thousand triangles"** under it, **"21 million"** under the real-geometry one.
+- **VO:** "Trick question. The fake one is the middle one. It's a smooth tube with a picture on it, and it weighs almost nothing."
+- **Open loop:** "By the end of this video you'll know exactly how it works, and you can use it for free."
+- **Source:** triptych plus `hero_metrics.json`. **in progress**
 
-### 3. How parallax works: 0:40–1:10
+### 3. The picture: 0:15–0:28
 
-- **Picture (2D):** a slice through the post at eye height. It shows the circle with its real carved relief, the camera, and a fan of that pixel row's rays. Plain parallax: each ray walks down until it meets stone, and every ray finds the floor sooner or later. The whole row is opaque, so the outline stays smooth.
-- **VO:** "For each pixel, parallax walks the view ray down into the height map until it hits stone. Near the edge it always finds some, so the edge never moves."
-- **Source:** diagram 1, drawn by `hewn_ray.py` on the processed `rustic_stone_wall_02` height. **in progress**
+- **Picture:** the stone texture set slides in like photos dealt onto a table. The grey height map lifts into a 3D strip along one line. Caption: **"White = high. Black = deep."**
+- **VO:** "Stone textures come with a grey picture called a height map. White is high, black is deep."
+- **Source:** height-map graphic from the real `rustic_stone_wall_02` height. **in progress**
 
-### 4. The turn: 1:10–1:50 (the core of the video)
+### 4. Busted: 0:28–0:45
 
-- **Picture (2D):** one ray at the limb. Morph from the world slice to the surface's own frame: the circle unrolls into a straight line, and the straight ray curves into `d(t) = c·t − ½·q·t²`. The ray rises back out through the top before it reaches full depth, and the pixel turns transparent. The linear step dots and secant refinement dots are the port's own samples.
-- **VO:** "In the world the ray is straight; it is the surface that curves away beneath it. Seen from the surface, the ray bends. Close to the edge it climbs back out before it touches anything, so that pixel shows the sky."
-- **Source:** diagram 2, the hero morph. **in progress**
-- **Check:** the outline crossing in the diagram matches `check_port.py`'s Cycles render of the same row to within 0.05 px.
+- **Picture:** the usual trick (ordinary parallax) on the post. Looks deep from the front. A fast zoom to the edge, a freeze frame, and a red circle around the perfectly smooth line. Caption: **"The edge gives it away."** Then the same zoom on the real-geometry post: rough, stony edge.
+- **VO:** "Blender's usual trick looks deep from the front. But zoom in on the edge. Perfectly smooth. Real stone doesn't look like that."
+- **Sound:** zoom whoosh, a record-scratch-style stop on the freeze.
+- **Source:** triptych crops. **in progress**
 
-### 5. The outline emerges: 1:50–2:10
+### 5. Why: 0:45–1:05
 
-- **Picture:** sweep pixel by pixel across the row, plotting plain against Hewn coverage, then match-cut to the same row in the Cycles render. Then the whole image builds up row by row, with the 2D slice line registered on the 3D frame through `hero_post_camera.json`.
+- **Picture (2D):** look down on a slice of the post, with lines of sight shooting in from the camera. With the usual trick, every line stops on stone, tap tap tap, all the way to the edge. Caption: **"Every line stops on stone."**
+- **VO:** "Here's why. For each pixel, the trick follows your line of sight into the stone until it hits something. At the edge it always hits something. So the edge never changes."
+- **Source:** world-slice diagram, ordinary parallax. **in progress**
+
+### 6. The fix (aha): 1:05–1:30
+
+- **Picture (2D):** the same slice. Near the edge, the lines skim past the stones and fly out the other side, whoosh, and those pixels light up as sky. Caption: **"Hewn lets it slip past."** A quick second angle: flatten the post into a strip, and the line of sight curves up and out of the stones.
+- **VO:** "Hewn knows the post is round. Near the edge, your line of sight slips past the stones, and you see the sky between them. Exactly like real stone."
+- **Source:** world-slice diagram (Hewn) plus the short flattened view. **in progress**. The diagram's edge is checked against the real render to within 0.05 px.
+
+### 7. Pixel by pixel: 1:30–1:40
+
+- **Picture:** one row of pixels at the edge filling in fast: a straight cut for the usual trick, a ragged stone edge for Hewn. Match-cut into the real render.
 - **VO:** "Do that for every pixel, and the edge follows the stones."
-- **Source:** diagram 3, plus the check render. **in progress**. The 2D-to-3D registration is **to build** once the hero camera JSON exists.
+- **Source:** pixel-row diagram plus the render. **in progress**. The 2D-to-3D line-up is **to build**.
 
-### 6. Proof: 2:10–2:35
+### 8. Look again: 1:40–1:55 (pays off the hook)
 
-- **Picture:** locked triptych of plain, Hewn and displacement, with a slow wipe between Hewn and displacement. Then a difference heatmap of each against displacement, each with its measured outline error.
-- **VO:** "Same camera, same light, same height map. Against real displacement, the outline lands within a few pixels."
-- **Source:** triptych plus metrics. **in progress**
+- **Picture:** back to the three posts from the hook. Slow wipe between Hewn and real geometry. Caption: **"Now you know which one is the tube."**
+- **VO:** "Now look again. Same light, same camera. One is 21 million triangles. One is a tube."
+- **Source:** triptych. **in progress**
 
-### 7. VFX breakdown: 2:35–2:55
+### 9. And it gets better: 1:55–2:12
 
-- **Picture:** classic layer peel on the hero frame, locked camera: wireframe (the base mesh, triangle count ticking) → the height map projected on it → Hewn relief with no lighting → lighting → final grade. Then the same peel for true displacement: the wireframe goes solid white with 20 M triangles.
-- **VO:** none, or one line: "Nothing was added to the mesh."
-- **Source:** the triptych scene, extended with per-layer render variants (wireframe via Freestyle or a wire shader, height emission, clay pass). **to build** after the stills are approved.
+- **Picture:** pattern break, new place. A wine barrel on cobbles. Without Contact it floats on a straight line. Caption: **"Floating?"** Toggle: it sinks in between the stones. Caption: **"Fixed."**
+- **VO:** "And it gets better. Put a barrel on stones and it usually floats. Hewn sinks it in. Still no extra geometry."
+- **Sound:** gravel crunch as it settles.
+- **Source:** `wine_barrel_01` and `cobblestone_floor_08` are downloaded. **to build**
 
-### 8. Contact: 2:55–3:20
+### 10. Good to know: 2:12–2:20
 
-- **Picture:** a wine barrel on cobbles. Contact off: the barrel ends on a straight line above the stones. Contact on: it sinks in between them. Displacement for reference. Then a short 2D slice of the same idea: the object map, and the ray meeting the object before the stone.
-- **VO:** "The same trick works where objects meet the ground. Hewn bakes what sits inside the relief into a small map, and the stones close around it. No extra geometry."
-- **Source:** `wine_barrel_01` and `cobblestone_floor_08` are downloaded. **to build**: a scene script like `scene_post.py`, and the readme's 1.6 px vs 8.9 px base-line metric re-measured on our shot. The 2D slice needs the object-map march, which `hewn_ray.py` doesn't port yet. **to build**.
+- **Picture:** three quick cards: stones go inward, not outward · no bending or rigged objects yet · tested on Windows.
+- **VO:** "Quick heads-up before you try it." Then the cards, read fast.
+- **Source:** `PRODUCT.md`, Known limits, in plain words. **ready**
 
-### 9. Limits: 3:20–3:35
+### 11. Get it: 2:20–2:30
 
-- **Picture:** four quiet cards over a dimmed hero frame: relief carves inward only · Cycles caps the steps at 64 · no modifier or armature deformation · tested on Windows only.
-- **VO:** "It has limits." Then each line read plainly.
-- **Source:** `PRODUCT.md`, Known limits. **ready**
-
-### 10. Getting it: 3:35–3:50
-
-- **Picture:** real Blender UI: select the colour Image Texture node, `Hewn` tab, `Generate Hewn Material`, and the relief appears. Clean capture at 4K with UI scale 1.5 and smoothed cursor moves. End card: Gumroad link (tracked) and GitHub.
-- **VO:** "Hewn is free. The link is below. One click on the texture you already have."
-- **End card:** "Free on Gumroad" (primary, tracked link) · GitHub (source and the scripts that measured every number in this video) · Blender 5.0+, EEVEE and Cycles.
-- **Why Gumroad first:** it's the same free add-on, and a Gumroad download leaves you a way to reach the people who got it. The end card only says "Free". Any update emails get promised only if you actually send them.
-- **Source:** **needs you**. The UI capture needs Blender with a window. The cloud machine has no display, so record it on your machine. A 20-second capture script and settings checklist can come with the animatic.
+- **Picture:** real Blender: click the stone texture, open the `Hewn` tab, press `Generate Hewn Material`, and the stones pop out. End card: **"Free"** · Gumroad link (tracked) · GitHub.
+- **VO:** "It's free. Link below. One click on the textures you already have."
+- **Source:** **needs you**. Record the UI capture on your machine (the cloud machine has no display). A 20-second capture checklist comes with the animatic.
 
 ---
+
+## The Short (45 s, vertical)
+
+Hook (scene 1, cropped to one post's edge, "Real or fake?") → busted zoom (4) → the fix animation (6) → look again (8) → "Free, link in bio". Captions burned in, larger, centred in the safe area.
 
 ## Sound
 
-- **Voiceover:** ElevenLabs. Best for trust: an instant clone of your own voice, from 1–2 minutes of clean speech. Otherwise a calm British library voice. Generate per scene, so retiming one scene doesn't re-render the rest. Use the same voice and settings for every take.
-- **Sound design (ElevenLabs sound effects):**
-  - A soft stone tick on each linear march step in scenes 3–4, pitched by depth, with a lighter tick on each secant refinement.
-  - A low airy swell for the unroll morph.
-  - Gravel crunch for the barrel settling in scene 8.
-  - Wind and distant surf room tone under the beach shots (Mondello HDRI).
-- **Music:** a sparse bed that ducks under the VO.
+- **Voiceover:** ElevenLabs. Best: an instant clone of your own voice. Otherwise an energetic but natural British voice, not shouty. One take per scene, with the same voice and settings throughout.
+- **Sound effects (ElevenLabs):**
+  - Taps as lines hit stone.
+  - Whoosh as they slip past.
+  - Zoom swishes and a freeze stop.
+  - Riser and ticks on the hook.
+  - Gravel crunch.
+  - Wind and surf under the beach.
+- **Music:** an upbeat, light bed with a drop on the reveal (scene 2) and on the aha (scene 6), ducked under the voice.
 - **Mix:** −14 LUFS integrated, −1 dBTP.
+
+## Assembly
+
+The animatic and final cut are assembled in [HyperFrames](https://github.com/heygen-com/hyperframes) (HTML, CSS and JS rendered to deterministic MP4; needs Node 22.19+ and FFmpeg):
+- One composition per scene, with kinetic captions as HTML.
+- The Short is built from the same compositions at 1080×1920.
 
 ## Order of work
 
-1. Approve the triptych stills and diagram stills: the shots in progress now.
-2. Animatic: all scenes as stills or rough motion, with temporary ElevenLabs VO, to lock timing.
-3. Final renders: the orbit, the breakdown layers and the Contact scene, then the final VO and sound.
-4. Test the cut on 3–5 Blender users who haven't seen Hewn, then fix and publish.
+1. Approve the triptych stills and diagram stills (in progress).
+2. Animatic with temporary ElevenLabs VO and captions, to lock pacing (check: no shot held longer than about 6 s without a change).
+3. Final renders, VO and sound.
+4. Show it to 3–5 beginners. They should spot the fake edge after watching, and say in one sentence why. Then publish.

@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Hewn explainer storyboard</title>
+<meta name="claude:search" content="Storyboard for a short, beginner-friendly viral-style explainer video about a Blender add-on that makes stone textures look real at the edges. Eleven numbered frames, each a sketch or diagram with its on-screen caption, voiceover line, sound cues, timing and production status, on a dark slate page. Also called a shot list, animatic plan or video board.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Source+Sans+3:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#151618;--el:#1D1F23;--sf:#272A30;--rule:#343840;--ink:#F2F3F5;--mut:#B8BCC4;--acc:#EA855D;--accd:#A83E1A;--sky:#6fb6d9}
+*{box-sizing:border-box;min-width:0}
+html,body{background:var(--bg);color:var(--ink)}
+body{margin:0;font:16px/1.55 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Bricolage Grotesque",system-ui,sans-serif;line-height:1.05;margin:0}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+header h1{font-size:clamp(32px,5vw,52px);letter-spacing:-.02em;max-width:18ch}
+header p{color:var(--mut);max-width:62ch;margin:14px 0 0;font-size:17px}
+.facts{display:flex;flex-wrap:wrap;gap:10px 28px;margin-top:22px;color:var(--mut)}
+.facts b{color:var(--ink);font-weight:700}
+.timeline{display:flex;height:14px;margin-top:26px;border-radius:2px;overflow:hidden;gap:2px}
+.timeline a{display:block;background:var(--sf);flex:var(--d) 1 0}
+.timeline a.core{background:var(--accd)}
+.timeline a:hover,.timeline a:focus-visible{background:var(--acc);outline:none}
+.tl-l{display:flex;justify-content:space-between;color:var(--mut);font-size:13px;margin-top:6px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:34px 26px}
+.card{display:flex;flex-direction:column}
+.frame{position:relative;aspect-ratio:16/9;background:var(--el);border:1px solid var(--rule);overflow:hidden}
+.frame img,.frame svg{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:cover}
+.frame img{transform:scale(1.2);transform-origin:50% 100%}
+.cap{position:absolute;left:50%;top:6%;transform:translateX(-50%);width:max-content;max-width:90%;text-align:center;font:800 clamp(15px,2.1vw,22px)/1.1 "Bricolage Grotesque",sans-serif;color:#fff;background:rgba(10,10,12,.72);padding:6px 12px;border-radius:3px}
+.cap em{font-style:normal;color:var(--acc)}
+.meta{display:flex;align-items:baseline;gap:10px;margin-top:12px}
+.no{font:800 22px/1 "Bricolage Grotesque",sans-serif;color:var(--acc)}
+.t{color:var(--mut);font-size:14px}
+.card h3{font-size:21px;margin-top:6px}
+.vo{margin:8px 0 0;font-style:italic;color:var(--ink)}
+.vo::before{content:"VO  ";font-style:normal;font-weight:700;color:var(--mut);font-size:13px}
+.note{margin:6px 0 0;color:var(--mut);font-size:15px}
+.st{display:inline-block;margin-top:10px;font-size:13px;font-weight:700;padding:2px 8px;border-radius:2px;background:var(--sf);color:var(--mut);align-self:flex-start}
+.st.in{background:#3a2a22;color:var(--acc)}.st.ready{background:#22332b;color:#8fd3a8}.st.you{background:#2a2f3a;color:var(--sky)}
+.short{display:grid;grid-template-columns:minmax(0,220px) minmax(0,1fr);gap:28px;align-items:center}
+.phone{aspect-ratio:9/16;background:var(--el);border:1px solid var(--rule);position:relative;overflow:hidden}
+.phone svg{position:absolute;inset:0;width:100%;height:100%}
+.steps{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.steps span{background:var(--sf);padding:6px 10px;border-radius:2px;font-size:15px}
+.steps i{font-style:normal;color:var(--mut);align-self:center}
+footer{color:var(--mut);font-size:14px}
+h2{font-size:clamp(26px,3.4vw,36px);margin-bottom:18px}
+@media(max-width:600px){.short{grid-template-columns:1fr}.phone{max-width:220px}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+<h1>Hewn explainer storyboard</h1>
+<p>About 2:30, beginner friendly, viral pacing. It opens on a puzzle (“one of these posts is fake”), shows why the usual trick gives itself away at the edge, then shows how Hewn fixes it. Sketched frames are placeholders for new renders. The diagram frames are drawn by the verified port of the shader on the real stone height map.</p>
+<div class="facts"><span><b>11</b> scenes</span><span><b>2:30</b> main cut, 4K</span><span><b>0:45</b> vertical Short</span><span>Voice and sound: <b>ElevenLabs</b></span><span>Assembly: <b>HyperFrames</b></span></div>
+<nav class="timeline" id="tl" aria-label="Scene timeline"></nav>
+<div class="tl-l"><span>0:00</span><span>Shaded: the core explanation</span><span>2:30</span></div>
+</div></header>
+
+<main class="band" style="padding-top:8px"><div class="wrap">
+<div class="grid" id="grid"></div>
+</div></main>
+
+<section class="band" style="background:var(--el)"><div class="wrap">
+<h2>The 45-second Short</h2>
+<div class="short">
+<div class="phone" id="phone"></div>
+<div>
+<p style="margin:0;max-width:60ch">Vertical, with captions burned in large and centred in the safe area. Built from the same scenes, recomposed for 9:16 rather than cropped.</p>
+<div class="steps"><span>“Real or fake?” edge close-up</span><i>→</i><span>Busted zoom</span><i>→</i><span>The fix animation</span><i>→</i><span>Look again</span><i>→</i><span>Free, link in bio</span></div>
+</div>
+</div>
+</div></section>
+
+<footer class="band"><div class="wrap">Sketches stand in for renders still in progress; none of the repo's earlier renders are used. Thumbnail plan: two post edges against the sky, smooth against stony, with “Which is fake?”.</div></footer>
+
+<script>
+{
+const S=[
+{n:1,t:'0:00',d:5,title:'Hook',cap:'One of these is <em>fake</em>.',vo:'One of these stone posts is fake. Can you spot it?',note:'Riser, a tick per count. Three posts on a sunny beach.',st:'in',f:'three'},
+{n:2,t:'0:05',d:10,title:'Reveal',cap:'It’s a <em>tube</em>. With a picture on it.',vo:'Trick question. The fake one is the middle one. It’s a smooth tube with a picture on it, and it weighs almost nothing. By the end you’ll know how it works, and you can use it for free.',note:'Middle post flashes to wireframe. “8 thousand” against “21 million” triangles slam in. Music drop.',st:'in',f:'reveal'},
+{n:3,t:'0:15',d:13,title:'The picture',cap:'White = high. Black = deep.',vo:'Stone textures come with a grey picture called a height map. White is high, black is deep.',note:'Textures deal onto a table; the grey map lifts into a 3D strip.',st:'in',img:'s2_heightmap.jpg'},
+{n:4,t:'0:28',d:17,title:'Busted',cap:'The edge gives it <em>away</em>.',vo:'Blender’s usual trick looks deep from the front. But zoom in on the edge. Perfectly smooth. Real stone doesn’t look like that.',note:'Fast zoom, freeze frame, red circle round the smooth edge. Whoosh, then a hard stop.',st:'in',f:'busted'},
+{n:5,t:'0:45',d:20,title:'Why',cap:'Every line stops on stone.',vo:'Here’s why. For each pixel, the trick follows your line of sight into the stone until it hits something. At the edge it always hits something, so the edge never changes.',note:'Top-down slice of the post. A tap on every hit.',st:'in',img:'s3_plain_slice.jpg',core:1},
+{n:6,t:'1:05',d:25,title:'The fix',cap:'Hewn lets it <em>slip past</em>.',vo:'Hewn knows the post is round. Near the edge, your line of sight slips past the stones, and you see the sky between them. Exactly like real stone.',note:'Lines fly out past the stones with a whoosh, and the sky pixels light up. A quick flattened view: the line curves up and out. Music drop.',st:'in',img:'s4b_hewn_slice.jpg',img2:'s4_unrolled.jpg',core:1},
+{n:7,t:'1:30',d:10,title:'Pixel by pixel',cap:'The edge follows the stones.',vo:'Do that for every pixel, and the edge follows the stones.',note:'One row fills in fast, then a match-cut into the real render.',st:'in',img:'s5_row.jpg',core:1},
+{n:8,t:'1:40',d:15,title:'Look again',cap:'Now you know which one is the <em>tube</em>.',vo:'Now look again. Same light, same camera. One is 21 million triangles. One is a tube.',note:'Back to the hook’s three posts. Slow wipe between Hewn and real geometry.',st:'in',f:'wipe'},
+{n:9,t:'1:55',d:17,title:'And it gets better',cap:'Floating? <em>Fixed.</em>',vo:'And it gets better. Put a barrel on stones and it usually floats. Hewn sinks it in. Still no extra geometry.',note:'New place: a wine barrel on cobbles, before and after. Gravel crunch.',st:'',stl:'to build',f:'barrel'},
+{n:10,t:'2:12',d:8,title:'Good to know',cap:'Quick heads-up',vo:'Quick heads-up before you try it.',note:'Three cards, read fast.',st:'ready',f:'cards'},
+{n:11,t:'2:20',d:10,title:'Get it',cap:'<em>Free.</em> Link below.',vo:'It’s free. Link below. One click on the textures you already have.',note:'Real Blender: Hewn tab, Generate Hewn Material, the stones pop out. End card: Gumroad (tracked) and GitHub.',st:'you',f:'blender'}
+];
+const LBL={in:'in progress',ready:'ready',you:'needs you: UI capture'};
+let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+
+// sketch pieces, viewBox 1600x900
+const sky=(h=520)=>`<defs><linearGradient id="g${++seed%9999}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2f5d8a"/><stop offset="1" stop-color="#9cc0db"/></linearGradient></defs>`;
+function beach(){const id='sk'+Math.floor(rnd()*1e6);return `<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2d5a86"/><stop offset="1" stop-color="#a9c8de"/></linearGradient></defs><rect width="1600" height="900" fill="url(#${id})"/><rect y="470" width="1600" height="60" fill="#3f8aa6"/><rect y="530" width="1600" height="370" fill="#cdb894"/><circle cx="1330" cy="150" r="46" fill="#fff6dc" opacity=".9"/>`}
+function stones(x,y,w,h,edge){let s='';const rows=Math.round(h/36);for(let r=0;r<rows;r++){let cx=x;const yy=y+r*h/rows;while(cx<x+w){const sw=40+rnd()*70,ww=Math.min(sw,x+w-cx);const tone=150+Math.floor(rnd()*60);s+=`<rect x="${cx+3}" y="${yy+3}" width="${Math.max(ww-6,4)}" height="${h/rows-6}" rx="5" fill="rgb(${tone+30},${tone+10},${tone-25})" stroke="#5a4a38" stroke-width="2"/>`;cx+=sw}}
+ const clip='c'+Math.floor(rnd()*1e6);let path;
+ if(edge==='smooth'){path=`M${x} ${y}H${x+w}V${y+h}H${x}Z`}else{let L=`M${x} ${y}`;let R='';const n=Math.round(h/18);for(let i=0;i<=n;i++){R+=` L${x+w-(i%2?0:6+rnd()*22)} ${y+i*h/n}`}let Lp='';for(let i=n;i>=0;i--){Lp+=` L${x+(i%2?0:6+rnd()*22)} ${y+i*h/n}`}path=`M${x} ${y}${R}${Lp}Z`}
+ return `<defs><clipPath id="${clip}"><path d="${path}"/></clipPath></defs><ellipse cx="${x+w*.9}" cy="${y+h}" rx="${w*1.1}" ry="26" fill="#000" opacity=".22"/><g clip-path="url(#${clip})"><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#6b5a45"/>${s}<rect x="${x}" y="${y}" width="${w*.28}" height="${h}" fill="#fff" opacity=".10"/><rect x="${x+w*.72}" y="${y}" width="${w*.28}" height="${h}" fill="#000" opacity=".25"/></g>`}
+function wire(x,y,w,h){let s=`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#1d1f23" stroke="#EA855D" stroke-width="3"/>`;for(let i=1;i<8;i++)s+=`<line x1="${x+w*i/8}" y1="${y}" x2="${x+w*i/8}" y2="${y+h}" stroke="#EA855D" stroke-width="2" opacity=".8"/>`;for(let j=1;j<4;j++)s+=`<line x1="${x}" y1="${y+h*j/4}" x2="${x+w}" y2="${y+h*j/4}" stroke="#EA855D" stroke-width="2" opacity=".8"/>`;return s}
+const txt=(x,y,t,sz=64,c='#fff',a='middle')=>`<text x="${x}" y="${y}" text-anchor="${a}" font-family="Bricolage Grotesque,sans-serif" font-weight="800" font-size="${sz}" fill="${c}" stroke="#151618" stroke-width="${sz/9}" paint-order="stroke">${t}</text>`;
+const F={
+three:()=>beach()+stones(250,200,190,600,'stone')+stones(705,200,190,600,'stone')+stones(1160,200,190,600,'stone')+`<circle cx="1480" cy="800" r="62" fill="#151618" stroke="#EA855D" stroke-width="6"/>`+txt(1480,826,'3',78,'#fff'),
+reveal:()=>beach()+stones(250,200,190,600,'stone')+wire(705,200,190,600)+stones(1160,200,190,600,'stone')+txt(800,870,'8 thousand',56,'#EA855D')+txt(1255,870,'21 million',56,'#fff'),
+busted:()=>beach()+stones(-200,-100,1080,1150,'smooth')+`<ellipse cx="880" cy="470" rx="120" ry="330" fill="none" stroke="#e5484d" stroke-width="10"/>`+txt(1250,560,'smooth = fake',62,'#fff'),
+wipe:()=>beach()+stones(250,200,190,600,'smooth')+stones(705,200,190,600,'stone')+stones(1160,200,190,600,'stone')+`<line x1="1030" y1="0" x2="1030" y2="900" stroke="#fff" stroke-width="6"/>`,
+barrel:()=>{const b=(x,sink)=>`<g><path d="M${x} ${300+sink} q-30 170 0 340 h300 q30 -170 0 -340 z" fill="#7a4a26" stroke="#3b2414" stroke-width="5"/><rect x="${x-10}" y="${360+sink}" width="320" height="20" fill="#555"/><rect x="${x-10}" y="${560+sink}" width="320" height="20" fill="#555"/></g>`;let c='';for(let i=0;i<16;i++)for(let j=0;j<3;j++)c+=`<rect x="${i*104-(j%2)*50}" y="${640+j*90}" width="96" height="82" rx="18" fill="#9a958a" stroke="#4d4a44" stroke-width="4"/>`;return `<rect width="1600" height="900" fill="#2b2e33"/>`+c+b(190,-20)+`<rect x="780" y="0" width="6" height="900" fill="#fff"/>`+b(1080,40)+`<rect x="1050" y="680" width="380" height="60" fill="#9a958a" opacity=".95"/>`+txt(340,820,'floating',54,'#fff')+txt(1230,860,'sunk in',54,'#EA855D')},
+cards:()=>`<rect width="1600" height="900" fill="#1D1F23"/>`+['stones go inward','no bending or rigs yet','tested on Windows'].map((t,i)=>`<rect x="${110+i*480}" y="300" width="420" height="300" rx="6" fill="#272A30" stroke="#343840" stroke-width="3"/>`+txt(320+i*480,470,t,40,'#F2F3F5')).join(''),
+blender:()=>`<rect width="1600" height="900" fill="#1e1e1e"/><rect x="0" y="0" width="1600" height="50" fill="#2b2b2b"/><rect x="60" y="100" width="1080" height="740" fill="#3a3a3a"/>`+stones(430,180,330,560,'stone')+`<rect x="1170" y="100" width="380" height="740" fill="#2b2b2b"/><rect x="1170" y="100" width="380" height="60" fill="#3d3d3d"/>`+txt(1360,145,'Hewn',38,'#fff')+`<rect x="1200" y="560" width="320" height="80" rx="8" fill="#4772b3"/>`+`<text x="1360" y="612" text-anchor="middle" font-family="Source Sans 3,sans-serif" font-weight="700" font-size="30" fill="#fff">Generate Hewn Material</text><path d="M1450 690 l40 90 l12 -38 l38 -12 z" fill="#fff" stroke="#000" stroke-width="3"/>`
+};
+const tl=document.getElementById('tl'),grid=document.getElementById('grid');
+tl.innerHTML=S.map(s=>`<a href="#s${s.n}" style="--d:${s.d}" class="${s.core?'core':''}" title="${s.n}. ${s.title}" aria-label="Scene ${s.n}, ${s.title}"></a>`).join('');
+grid.innerHTML=S.map(s=>{
+ const fr=s.img?`<img src="${s.img}" alt="${s.title}: diagram drawn from the shader port">`:`<svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" role="img" aria-label="${s.title} sketch">${F[s.f]()}</svg>`;
+ const fr2=s.img2?`<div class="frame" style="margin-top:8px"><img src="${s.img2}" alt="Flattened view: the line of sight curves up and out"></div>`:'';
+ return `<article class="card" id="s${s.n}"><div class="frame">${fr}<div class="cap">${s.cap}</div></div>${fr2}
+ <div class="meta"><span class="no">${s.n}</span><span class="t">${s.t} · ${s.d} s</span></div><h3>${s.title}</h3>
+ <p class="vo">${s.vo}</p><p class="note">${s.note}</p><span class="st ${s.st}">${s.stl||LBL[s.st]}</span></article>`}).join('');
+document.getElementById('phone').innerHTML=`<svg viewBox="0 0 900 1600" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Vertical Short sketch">${beach().replace('height="900"','height="1600"').replace('y="470" width="1600" height="60"','y="900" width="1600" height="80"').replace('y="530" width="1600" height="370"','y="980" width="1600" height="620"')}${stones(80,250,520,1300,'stone')}${txt(450,170,'Real or fake?',92,'#fff')}</svg>`;
+}
+</script>
+</body>
+</html>
