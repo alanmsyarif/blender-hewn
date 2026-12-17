@@ -9,7 +9,8 @@
     0.0,
     3.62
    ],
-   "vo_at": 0.2
+   "vo_at": 0.2,
+   "source": "builder"
   },
   {
    "name": "s02_reveal",
@@ -19,7 +20,8 @@
     3.62,
     21.64
    ],
-   "vo_at": 5.2
+   "vo_at": 5.2,
+   "source": "builder"
   },
   {
    "name": "s03_heightmap",
@@ -29,7 +31,8 @@
     21.64,
     27.14
    ],
-   "vo_at": 23.8
+   "vo_at": 23.8,
+   "source": "builder"
   },
   {
    "name": "s04_busted",
@@ -39,7 +42,8 @@
     27.14,
     34.36
    ],
-   "vo_at": 29.8
+   "vo_at": 29.8,
+   "source": "builder"
   },
   {
    "name": "s05_why",
@@ -49,7 +53,8 @@
     34.36,
     43.8
    ],
-   "vo_at": 37.35
+   "vo_at": 37.35,
+   "source": "hero2d_busted.mp4"
   },
   {
    "name": "s06_fix",
@@ -59,7 +64,8 @@
     43.8,
     52.18
    ],
-   "vo_at": 47.25
+   "vo_at": 47.25,
+   "source": "motion3_fix.mp4"
   },
   {
    "name": "s07_pixels",
@@ -69,7 +75,8 @@
     52.18,
     55.36
    ],
-   "vo_at": 56.2
+   "vo_at": 56.2,
+   "source": "hero2d_pixels.mp4"
   },
   {
    "name": "s08_lookagain",
@@ -79,7 +86,8 @@
     55.36,
     61.86
    ],
-   "vo_at": 62.3
+   "vo_at": 62.3,
+   "source": "builder"
   },
   {
    "name": "s09_barrel",
@@ -89,7 +97,8 @@
     61.86,
     68.76
    ],
-   "vo_at": 69.5
+   "vo_at": 69.5,
+   "source": "builder"
   },
   {
    "name": "s10_goodtoknow",
@@ -99,7 +108,8 @@
     68.76,
     77.14
    ],
-   "vo_at": 76.9
+   "vo_at": 76.9,
+   "source": "builder"
   },
   {
    "name": "s11_getit",
@@ -109,7 +119,8 @@
     77.14,
     81.2
    ],
-   "vo_at": 85.5
+   "vo_at": 85.5,
+   "source": "builder"
   }
  ]
 }
