@@ -10,6 +10,7 @@ export const EYE_X = -1350;                 // the camera marker : a cut-away, t
 export const SHX = 54.4;                    // the last stone's shoulder, where the slipping lines pass closest (clearance 42 px = 4.2 mm)
 
 export function buildWorld3(stage, W, H, o = {}) {
+  const CY = o.cy ?? H / 2;                   // screen y of the camera's centre : the middle of the frame, or (portrait) lower, under the headline
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   svg.style.cssText = 'position:absolute;left:0;top:0;';
@@ -102,7 +103,7 @@ export function buildWorld3(stage, W, H, o = {}) {
 
   // ---- screen-space layers --------------------------------------------------------------------------------------------------------------------------
   const view = { x: 0, y: 0, z: 1 };
-  const toScreen = (wx, wy) => [W / 2 + (wx - view.x) * view.z, H / 2 + (wy - view.y) * view.z];
+  const toScreen = (wx, wy) => [W / 2 + (wx - view.x) * view.z, CY + (wy - view.y) * view.z];
   const hud = new HUD(stage, W, H);
   const marks = new Marks(screen, toScreen);
 
@@ -110,7 +111,7 @@ export function buildWorld3(stage, W, H, o = {}) {
     W, H, svg, defs, cam, screen, hud, marks, view, toScreen, top, dome, c, st, xL, xR, idxAt, stoneG, rim,
     camera(x, y, z) {
       view.x = x; view.y = y; view.z = z;
-      cam.setAttribute('transform', `translate(${f2(W / 2)} ${f2(H / 2)}) scale(${f2(z)}) translate(${f2(-x)} ${f2(-y)})`);
+      cam.setAttribute('transform', `translate(${f2(W / 2)} ${f2(CY)}) scale(${f2(z)}) translate(${f2(-x)} ${f2(-y)})`);
       hatch.setAttribute('patternTransform', `scale(${(1 / z).toFixed(4)})`);
     },
     // stone mass + rim opacity

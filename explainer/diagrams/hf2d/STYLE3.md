@@ -160,5 +160,34 @@ python3 explainer/diagrams/verify_diagrams.py                                 # 
 HyperFrames `check` (lint, runtime, layout, contrast) on the three pages : 0 errors. Remaining warnings, all by design : `text_below_floor` (26 px mono labels, 3.2),
 Fix `line_unread` (the clip's last label "hewn · sky" is held 1.5 s; in the cut another scene follows).
 
-Not yet in this look : the full-length Busted and Pixels clips (the pages exist and render, only the style frames were produced), the vertical (1080×1920) versions,
-the Busted opening on `hero_post_plain.jpg` (smooth-edge trace → dome), sound. The old look (`*.html`, `assets/scenes.js`, …) is untouched and still renders.
+Not yet in this look : sound, and a vertical Busted opening on a real vertical *plain* render (it is cut from the landscape still, see 10). The old look (`*.html`, `assets/scenes.js`, …)
+is untouched and still renders.
+
+## 10. The final clips of the cut (landscape and vertical)
+
+The pages of sections 1-9 are the style frames and the motion test; the clips of the rough cut are their full-length versions, in the same look, at the exact slot lengths :
+
+| clip | slot | pages (`hf2d/`) | files (`out/`) |
+|---|---|---|---|
+| Busted | 9.9 s | `hero3_busted.html`, `hero3_busted_vertical.html` | `hero3_busted.mp4`, `hero3_busted_vertical.mp4` (+ `.beats.json`) |
+| Fix | 8.8 s | `hero3_fix.html`, `hero3_fix_vertical.html` | `hero3_fix.mp4`, `hero3_fix_vertical.mp4` (+ `.beats.json`) |
+| Pixels | 6.2 s | `hero3_pixels.html` | `hero3_pixels.mp4` (+ `.beats.json`) |
+
+All H.264 yuv420p, 30 fps, `-q looks` (CRF 16); landscape 1920×1080, vertical 1080×1920. The clip plays from t = 0, the voice-over starts 0.15-0.3 s in, and the cues land on the words :
+**Busted** first line stops on the skin 2.9 s ("line of sight"), last tick 7.2 s, "Every line stops on stone" at 6.6 s ("always hits"), the edge never changes from 8.12 s;
+**Fix** "Slips past" 3.87 s ("slips"), the tile flips to sky 5.79 s ("sky"), "Like real stone" 7.05 s; **Pixels** the seven changed pixels flip 2.35-3.19 s, the row is through by 3.3 s, the last frame is clean.
+The Busted opening is the plain render's smooth edge, traced and laid down into the skin (the same device as 6).
+
+**The vertical cuts** tell the same story at the same times (their `.beats.json` carry the same word / pixel / tap cues as the landscape clips; `verify_diagrams.py` asserts it, so one voice-over serves both).
+Only the layout changes, for a phone :
+
+* the opening is a vertical still (Fix : the repository's `short_hewn_edge_1080x1920.jpg`; Busted : a 607×1080 window of the plain still scaled 1.7778× (Lanczos), because there is no vertical plain render
+  and Blender is not part of this machine), under a portrait grade; the traced edge is `edge_hewn_v.js` / `edge_plain_v.js` (`make_edge.py hewn_v plain_v`);
+* the diagram sits in the lower middle (the camera's centre is at y = 1040), the camera's wide view is wider (0.5-0.55× where the landscape clips' is 0.62-0.66×) and it follows the line more, the labels are 32 px;
+* headlines : Bricolage Grotesque Bold **100 px, x = 120, y = 480**, line height 1.04, two lines when long ("Sky between / the stones", "Every line stops / on stone", "The edge / never changes") : text y 474-701.
+* **safe zones** : nothing in the top 18 % (y < 346) or the bottom 25 % (y > 1440), headlines inside y 380-900, headlines inside x 120-888 and labels inside x 120-772 (a callout's elbow slides along to keep its
+  label inside, the side never flips) : the intersection of the clear areas TikTok, Instagram Reels and YouTube Shorts use (HyperFrames' `safeAreas.ts`), the labels being narrower because they sit low
+  (TikTok's lower band is 120-780). `make_beats3.mjs` runs each vertical page frame by frame and writes the measured boxes to `out/*.layout.json`; `verify_diagrams.py` (G) asserts them.
+
+HyperFrames `check` on the final pages : 0 errors. Remaining warnings, all by design : the 26 px label floor (landscape mono labels), `line_unread` for the short callouts (0.5-0.9 s, the voice-over says the same)
+and for the closing lines (1.7 s, they land with the voice-over's last words).

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <title>Hewn explainer : The fix, Hewn, final clip (8.8 s slot), 1080x1920 (vertical), premium look</title>
+    <script src="assets/gsap-3.14.2.min.js"></script>
+    <style>
+      @font-face { font-family: "Bricolage Grotesque"; font-weight: 700; src: url("assets/fonts/BricolageGrotesque-Bold.ttf"); }
+      @font-face { font-family: "JetBrains Mono"; font-weight: 400; src: url("assets/fonts/JetBrainsMono-Regular.ttf"); }
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      html, body { width: 1080px; height: 1920px; overflow: hidden; background: #151618; }
+      #root { position: relative; width: 1080px; height: 1920px; overflow: hidden; }
+      #stages { position: absolute; inset: 0; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="hero3-fix-vertical" data-start="0" data-duration="8.8" data-width="1080" data-height="1920">
+      <section id="stages" class="clip" data-start="0" data-duration="8.8" data-track-index="1"></section>
+    </div>
+    <script type="module">
+      import { boot3 } from "./assets/p3/boot3.js";
+      import { makeFix3 } from "./assets/p3/scenes3.js";
+      import { K } from "./assets/p3/look.js";
+      import { track } from "./assets/kit.js";
+      import EDGE_V from "./assets/p3/edge_hewn_v.js";
+      // The vertical cut of hero3_fix.html : the same story, the same times (the rough-cut slot is 8.8 s ; voice-over and sync cues as in the landscape clip : "Slips past"
+      // lands on "slips" 3.87 s, the sky tile flips on "sky" 5.79 s), set for a phone : the opening is the real vertical render (the Hewn post against the sky), the
+      // headlines sit in the upper-middle band (y 380-900, nothing in the top 18 % or the bottom 25 % of the frame), the diagram is the lower middle, and the
+      // camera is wider than in the landscape clip (a 1080 px wide frame holds about 2000 px of the slice at 0.5x) and follows the line more.
+      const L = {
+        duration: 8.8, vertical: true, cy: 1040, labelPx: 32,
+        hud: { x: 120, y: 480, size: 100, lh: 1.04 },
+        open: { src: "assets/img/short_hewn_edge_1080x1920.jpg", EDGE: EDGE_V, PV: [690, 420], grade: "linear-gradient(to bottom, rgba(11,12,14,.6) 0%, rgba(11,12,14,.72) 17%, rgba(11,12,14,.7) 30%, rgba(11,12,14,.3) 41%, rgba(11,12,14,0) 52%)" },
+        co: { gap: [10, -150], gapSide: "right" },
+        cam0: { x: -520, y: 150, z: 0.5 },
+        T: { launch: 2.4, xin: 3.15, shoulder: 3.9, xout: 4.5, hend: 4.95, wide: 4.95, dim0: 4.75, dim1: 5.1, sw0: 4.7, sw1: 5.3, ret0: 5.25, arr: 5.75, tile: 4.75, flip: 5.79, wipe: 2.6, camHold: 0.25, paint0: 0.0, paintHold: -0.4, skinLate: -0.22, skinHold: -0.95, gap0: 0.0, gap1: 0.75 },
+        close: { t0: 6.35, t1: 7.35, cam: [-450, 130, 0.5], cam2: [-420, 128, 0.51], scan: [7.05, 8.55], tileOut: 6.95 },
+        cam: (C) => ({
+          camX: track([[0, -520], [C.T_MORPH1, -520], [C.T_SKIN, -740, "power2.inOut"], [C.T_NEAR, 10, "power3.inOut"], [C.T_EXIT, 330, "power2.inOut"], [C.T.wide, -450, "power3.inOut"], [C.T_SW1, -450], [C.T_ARR + 0.05, -1000, "power3.inOut"], [C.CL.t0, -980, "sine.out"], [C.CL.t1, C.CL.cam[0], "power2.inOut"], [C.D, C.CL.cam2[0], "sine.out"]]),
+          camY: track([[0, 150], [C.T_MORPH1, 150], [C.T_SKIN, 115, "power2.inOut"], [C.T_NEAR, 90, "power3.inOut"], [C.T_EXIT, 80, "power2.inOut"], [C.T.wide, 125, "power3.inOut"], [C.T_SW1, 125], [C.T_ARR + 0.05, 95, "power3.inOut"], [C.CL.t0, 90, "sine.out"], [C.CL.t1, C.CL.cam[1], "power2.inOut"], [C.D, C.CL.cam2[1], "sine.out"]]),
+          camZ: track([[0, 0.5], [C.T_MORPH1, 0.5], [C.T_SKIN, 0.78, "power2.inOut"], [C.T_NEAR, 1.1, "power3.inOut"], [C.T_EXIT, 0.85, "power2.inOut"], [C.T.wide, 0.5, "power3.inOut"], [C.T_SW1, 0.5], [C.T_ARR + 0.05, 0.74, "power3.inOut"], [C.CL.t0, 0.76, "sine.out"], [C.CL.t1, C.CL.cam[2], "power2.inOut"], [C.D, C.CL.cam2[2], "sine.out"]]),
+        }),
+        heads: () => [
+          { parts: [{ s: "The " }, { s: "fix", c: K.sky }], t0: 0.25, t1: 2.3, label: "The fix" },
+          { parts: [{ s: "Slips " }, { s: "past", c: K.sky }], t0: 3.87, t1: 5.0, label: "Slips past" },
+          { parts: [{ s: "Sky " }, { s: "between", c: K.sky }, { s: "\nthe stones" }], t0: 5.3, t1: 6.8, label: "Sky between the stones" },
+          { parts: [{ s: "Like " }, { s: "real", c: K.sky }, { s: " stone" }], t0: 7.05, t1: 1e9, label: "Like real stone" },
+        ],
+      };
+      await boot3({ id: "hero3-fix-vertical", W: 1080, H: 1920, duration: 8.8, make: makeFix3, L });
+    </script>
+  </body>
+</html>

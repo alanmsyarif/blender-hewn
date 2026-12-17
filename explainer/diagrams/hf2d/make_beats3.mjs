@@ -5,6 +5,10 @@
 // usage : PUPPETEER_EXECUTABLE_PATH=/path/to/chrome [PUPPETEER_CORE=/path/to/puppeteer-core/lib/puppeteer/puppeteer-core.js] node make_beats3.mjs [outDir] [page,page,...]
 //         pages : fix3 (the 8 s motion test), hero3_busted, hero3_fix, hero3_pixels (the three final landscape clips), hero3_busted_vertical, hero3_fix_vertical
 //         default : the three final landscape clips
+//         The vertical pages (hero3_*_vertical) also get out/<name>.layout.json : the box of every headline and label while it is visible (the page is run frame by frame,
+//         the elements that are on screen at that frame are measured), so that the safe zones of a phone (the top 18 % and the bottom 25 % of the frame stay free of text,
+//         the headlines sit in the band y 380-900, every text stays in the columns TikTok, Reels and Shorts leave clear : x 120..888, and x 120..780 for the labels, which sit
+//         low in the frame) are checked on what the page really draws, not on what its source says.
 import http from 'http'; import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -31,7 +35,8 @@ const KIND = { type: 'word', cut: 'whoosh', launch: 'whoosh', sweep: 'whoosh', r
 
 for (const key of pages) {
   const pg = await browser.newPage();
-  await pg.setViewport({ width: 1920, height: 1080 });
+  const vertical = key.endsWith('_vertical');
+  await pg.setViewport(vertical ? { width: 1080, height: 1920 } : { width: 1920, height: 1080 });
   pg.on('pageerror', (e) => console.error('pageerror', key, e.message));
   await pg.goto(`http://localhost:${srv.address().port}/${key}.html`, { waitUntil: 'load' });
   await pg.waitForFunction('window.__S && window.__S.beats', { timeout: 60000 });
@@ -39,6 +44,37 @@ for (const key of pages) {
     const el = document.querySelector('[data-composition-id]');
     return { raw: window.__S.beats(), W: +el.dataset.width, H: +el.dataset.height, D: +el.dataset.duration };
   });
+  // vertical pages : measure every text element on every frame (headline words, mono labels) ; the union of the boxes while it is visible is what is kept
+  let layout = null;
+  if (vertical) {
+    layout = await pg.evaluate((frames) => {
+      const S = window.__S, hud = S.w.hud, root = hud.root;
+      const heads = hud.items.filter((it) => it.kind === 'headline'), boxes = new Set(heads.map((it) => it.box));
+      const acc = new Map();
+      const add = (key, kind, text, t, r) => {
+        let a = acc.get(key);
+        if (!a) { a = { kind, text, t0: t, t1: t, box: [r.left, r.top, r.right, r.bottom] }; acc.set(key, a); }
+        a.t0 = Math.min(a.t0, t); a.t1 = Math.max(a.t1, t);
+        a.box = [Math.min(a.box[0], r.left), Math.min(a.box[1], r.top), Math.max(a.box[2], r.right), Math.max(a.box[3], r.bottom)];
+      };
+      for (let i = 0; i <= frames; i++) {
+        const t = i / 30;
+        window.__renderAt(t);
+        heads.forEach((it, k) => {
+          for (const w of it.words) {
+            if (parseFloat(w.el.style.opacity || '0') < 0.04) continue;
+            add('h' + k, 'headline', hud.beats[k].label, t, w.el.getBoundingClientRect());
+          }
+        });
+        Array.from(root.children).forEach((c, k) => {
+          if (boxes.has(c) || !c.textContent.trim()) return;
+          if (parseFloat(c.style.opacity || '0') < 0.04) return;
+          add('l' + k, 'label', c.textContent.trim(), t, c.getBoundingClientRect());
+        });
+      }
+      return Array.from(acc.values());
+    }, Math.round(D * 30));
+  }
   await pg.close();
   const frames = Math.round(D * FPS), out = [];
   for (const b of raw.slice().sort((a, c) => a.t - c.t)) {
@@ -62,5 +98,16 @@ for (const key of pages) {
   fs.writeFileSync(path.join(outDir, `${name}.beats.json`), JSON.stringify(doc, null, 1) + '\n');
   const cnt = {}; out.forEach((o) => (cnt[o.kind] = (cnt[o.kind] || 0) + 1));
   console.log(name, frames, 'frames', out.length, 'beats', JSON.stringify(cnt));
+  if (layout) {
+    const r1 = (v) => Math.round(v * 10) / 10;
+    const ldoc = {
+      animation: name, size: [W, H], fps: FPS, frames,
+      safe: { top: Math.round(H * 0.18), bottom: Math.round(H * 0.75), headline_band: [380, 900], headline_x: [120, 888], label_x: [120, 780] },
+      note: 'box = [x0, y0, x1, y1] in px, the union of the boxes of the element over the frames where it is visible (opacity >= 0.04) ; t0 / t1 = the first and last such time (s). headline : the words of one headline. label : a mono label (callouts, the pixel tile).',
+      text: layout.map((a) => ({ kind: a.kind, text: a.text, t0: r1(a.t0 * 100) / 100, t1: r1(a.t1 * 100) / 100, box: a.box.map(r1) })).sort((a, c) => a.t0 - c.t0),
+    };
+    fs.writeFileSync(path.join(outDir, `${name}.layout.json`), JSON.stringify(ldoc, null, 1) + '\n');
+    console.log(name, 'layout :', ldoc.text.length, 'text elements ; y range', Math.min(...ldoc.text.map((a) => a.box[1])), '..', Math.max(...ldoc.text.map((a) => a.box[3])));
+  }
 }
 await browser.close(); srv.close();

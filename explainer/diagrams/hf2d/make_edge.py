@@ -30,16 +30,17 @@ TARGETS = {
     'hewn':    dict(src=os.path.join(STILLS, 'hero_post_hewn.jpg'), rel='explainer/stills/hero_post_hewn.jpg', y0=0, y1=600, step=2, x_start=1262, x_min=1100, y_scan=470, note='the Fix'),
     'plain':   dict(src=os.path.join(STILLS, 'hero_post_plain.jpg'), rel='explainer/stills/hero_post_plain.jpg', y0=0, y1=640, step=2, x_start=1262, x_min=1100, y_scan=470, note='the Busted'),
     'hewn_v':  dict(src=os.path.join(STILLS, 'short_hewn_edge_1080x1920.jpg'), rel='explainer/stills/short_hewn_edge_1080x1920.jpg', y0=0, y1=1120, step=2, x_start=800, x_min=560, y_scan=900, note='the vertical Fix'),
-    'plain_v': dict(src=os.path.join(IMG, 'hero_post_plain_v.jpg'), rel='explainer/diagrams/hf2d/assets/img/hero_post_plain_v.jpg', y0=0, y1=1130, step=2, x_start=1000, x_min=500, y_scan=900, note='the vertical Busted'),
+    'plain_v': dict(src=os.path.join(IMG, 'hero_post_plain_v.jpg'), rel='explainer/diagrams/hf2d/assets/img/hero_post_plain_v.jpg', y0=0, y1=1040, step=2, x_start=1000, x_min=500, y_scan=900, note='the vertical Busted'),
 }
 THR = 18.0
 
 
 def make_plain_v():
-    """The vertical Busted opens on a crop of the plain landscape render (there is no vertical plain render) : a 607x1080 window around the post,
-    scaled 1.7778x to 1080x1920 (Lanczos).  It is a dissolve-length opening under a dim grade, softness is fine."""
+    """The vertical Busted opens on a crop of the plain landscape render (there is no vertical plain render : Blender is not part of this machine, the stills
+    take 1.5 h of Cycles) : a 607x1080 window on the post's right limb, scaled 1.7778x to 1080x1920 (Lanczos).  It is a dissolve-length opening under a dim
+    grade, so the softness of the 1.78x scale is acceptable ; it is disclosed in the report."""
     src = Image.open(os.path.join(STILLS, 'hero_post_plain.jpg')).convert('RGB')
-    x0 = 880 - 303                                    # the post spans x ~ 748..1190 : its middle is ~ 969 ; window centred a little left of it so the right edge sits at ~ 0.69 of the width
+    x0 = 1191 - 388                                   # the post's right edge is at x ~ 1191 of the landscape still ; the window puts it at 388 of 607 (x 690 of 1080 once scaled), where the vertical Hewn still has its edge (x ~ 690)
     crop = src.crop((x0, 0, x0 + 607, 1080)).resize((1080, 1920), Image.LANCZOS)
     os.makedirs(IMG, exist_ok=True)
     crop.save(os.path.join(IMG, 'hero_post_plain_v.jpg'), quality=94)

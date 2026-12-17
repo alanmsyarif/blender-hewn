@@ -25,6 +25,11 @@ What is asserted (exit code 1 when anything fails) :
      5.79 s, the row fill ends by about 3.3 s and the last frame carries no headline), the port's data behind every pixel the clips show, and for the
      vertical versions the safe zones (headlines inside y 380..900, nothing in the top 18 % / bottom 25 %).
 
+  G. the vertical cuts (hero3_busted_vertical.mp4, hero3_fix_vertical.mp4 : 1080x1920, the same slots as the landscape clips) : specs and frame counts, beats.json,
+     the same story at the same times as the landscape clips (the same headline, pixel and hit cues, so one voice-over serves both), the safe zones measured on what the
+     pages really draw (out/*.layout.json : headlines inside y 380..900, no text in the top 18 % or the bottom 25 %, every text inside the columns TikTok, Instagram Reels
+     and YouTube Shorts leave clear), and the stills the openings are cut from (the vertical Hewn still is the repository's, the plain one is its documented crop).
+
 The stylisations that are NOT asserted are listed in the report : the colours, Ray / the eye / the pixel tile (story elements), and the
 ~1 mm smoothing of the outline line (C shows it changes no verdict).
 """
@@ -453,6 +458,95 @@ if b:
     pgx = open(os.path.join(HERE, 'hf2d', 'hero3_pixels.html')).read()
     hh = [[float(v) for v in m.split(',')] for m in re.findall(r'h\d: \[([0-9., e]+)\]', pgx)]
     check('hero3_pixels : the last headline is gone %.2f s before the end : the final frame is clean (no headline)' % (6.2 - max(h[1] for h in hh)), bool(hh) and 6.2 - max(h[1] for h in hh) >= 0.8)
+
+# ---- G -------------------------------------------------------------------------------------------------------------------------------
+print('G. the vertical cuts (1080x1920 : hero3_busted_vertical.mp4, hero3_fix_vertical.mp4)')
+VW, VH = 1080, 1920
+V_TOP, V_BOT = round(VH * 0.18), round(VH * 0.75)       # no text in the top 18 % (y < 346) nor in the bottom 25 % (y > 1440) : the platforms' buttons and captions live there
+V_HEAD = (380, 900)                                      # the headlines sit in the upper-middle band
+V_HEAD_X, V_LABEL_X = (120, 888), (120, 780)             # the columns TikTok, Instagram Reels and YouTube Shorts leave clear (HyperFrames' safe areas, intersected) ; the labels sit low (y > 840), where TikTok's band is narrower
+
+
+def vertical_layout(name):
+    """the text a vertical page really draws (out/<name>.layout.json, written by hf2d/make_beats3.mjs which runs the page frame by frame and measures every headline / label while it is visible)"""
+    lj = os.path.join(OUT, name + '.layout.json')
+    if not os.path.exists(lj):
+        check(name + '.layout.json', False, 'missing (node hf2d/make_beats3.mjs)')
+        return
+    ld = json.load(open(lj))
+    tx = ld['text']
+    hd, lb = [a for a in tx if a['kind'] == 'headline'], [a for a in tx if a['kind'] == 'label']
+    sf = ld['safe']
+    check('%s.layout.json : %d headlines and %d labels measured, for a %dx%d frame, with the safe zones this check asserts (top %d, bottom %d, headline band %s, columns %s / %s)' % (name, len(hd), len(lb), *ld['size'], sf['top'], sf['bottom'], sf['headline_band'], sf['headline_x'], sf['label_x']),
+          ld['size'] == [VW, VH] and sf['top'] == V_TOP and sf['bottom'] == V_BOT and tuple(sf['headline_band']) == V_HEAD and tuple(sf['headline_x']) == V_HEAD_X and tuple(sf['label_x']) == V_LABEL_X and len(hd) >= 4 and len(lb) >= 2)
+    badh = [a['text'] for a in hd if not (a['box'][1] >= V_HEAD[0] and a['box'][3] <= V_HEAD[1])]
+    check('%s : every headline sits in the upper-middle band y %d..%d (measured y %.0f..%.0f)' % (name, *V_HEAD, min(a['box'][1] for a in hd), max(a['box'][3] for a in hd)), not badh, str(badh) if badh else '')
+    bady = [a['text'] for a in tx if not (a['box'][1] >= V_TOP and a['box'][3] <= V_BOT)]
+    check('%s : no text in the top 18 %% (y < %d) nor in the bottom 25 %% (y > %d) : all %d text boxes are inside, y %.0f..%.0f' % (name, V_TOP, V_BOT, len(tx), min(a['box'][1] for a in tx), max(a['box'][3] for a in tx)), not bady, str(bady) if bady else '')
+    badx = [a['text'] for a in hd if not (a['box'][0] >= V_HEAD_X[0] - 0.05 and a['box'][2] <= V_HEAD_X[1] + 0.05)] + [a['text'] for a in lb if not (a['box'][0] >= V_LABEL_X[0] - 0.05 and a['box'][2] <= V_LABEL_X[1] + 0.05)]
+    check('%s : headlines stay in x %d..%d (measured %.0f..%.0f), labels in x %d..%d (measured %.0f..%.0f) : clear of the side buttons of TikTok / Reels / Shorts' % (name, *V_HEAD_X, min(a['box'][0] for a in hd), max(a['box'][2] for a in hd), *V_LABEL_X, min(a['box'][0] for a in lb), max(a['box'][2] for a in lb)), not badx, str(badx) if badx else '')
+    return ld
+
+
+def same_story(vb, lb_, what):
+    """the vertical cut is the landscape clip's story at the landscape clip's times : every sound cue (kind, label, time) is the same, so one voice-over serves both"""
+    key = lambda b_: sorted((x['kind'], x['label'], round(x['t'], 3)) for x in b_['beats'] if x['kind'] in ('word', 'pixel', 'tap'))
+    kv, kl = key(vb), key(lb_)
+    check('%s : the word / pixel / tap cues of the vertical cut are those of the landscape clip (%d cues, same labels, same times)' % (what, len(kv)), kv == kl and len(kv) > 0, '' if kv == kl else 'differ : %s' % sorted(set(kv) ^ set(kl))[:6])
+
+
+# the stills the openings are cut from
+vh = os.path.join(HERE, 'hf2d', 'assets', 'img', 'short_hewn_edge_1080x1920.jpg')
+vs = os.path.join(REPO, 'explainer', 'stills', 'short_hewn_edge_1080x1920.jpg')
+check('hf2d/assets/img/short_hewn_edge_1080x1920.jpg is the repository\'s explainer/stills/short_hewn_edge_1080x1920.jpg (the vertical Fix opens on the real vertical render)',
+      os.path.exists(vh) and os.path.exists(vs) and hashlib.sha1(open(vh, 'rb').read()).hexdigest() == hashlib.sha1(open(vs, 'rb').read()).hexdigest())
+if Image is not None:
+    # there is no vertical plain render (Blender is not on this machine, the stills take 1.5 h of Cycles) : the vertical Busted opens on a 607x1080 window of the plain landscape still, scaled 1.7778x
+    pl = Image.open(os.path.join(REPO, 'explainer', 'stills', 'hero_post_plain.jpg')).convert('RGB')
+    cr = np.asarray(pl.crop((1191 - 388, 0, 1191 - 388 + 607, 1080)).resize((VW, VH), Image.LANCZOS)).astype(float)
+    pv = Image.open(os.path.join(HERE, 'hf2d', 'assets', 'img', 'hero_post_plain_v.jpg')).convert('RGB')
+    dd = np.abs(np.asarray(pv).astype(float) - cr).mean()
+    check('hero_post_plain_v.jpg is the documented crop of the plain still (607x1080 window on the right limb, x 1.7778 Lanczos : mean difference %.2f / 255, JPEG only)' % dd, pv.size == (VW, VH) and dd < 2.0)
+    for en, why in (('edge_hewn_v.js', 'Hewn'), ('edge_plain_v.js', 'plain, smooth')):
+        e_ = load_js(os.path.join(P3, en))
+        st = np.asarray(Image.open(os.path.join(REPO, e_['src'])).convert('RGB')).astype(float)
+        vb_ = st[..., 2] - st[..., 0]
+        on_ = sum(1 for k, x in enumerate(e_['x']) if vb_[e_['y0'] + k * e_['step'], int(math.floor(x)) - 3] <= 18 < vb_[e_['y0'] + k * e_['step'], int(math.floor(x)) + 4])
+        sp_ = max(e_['x']) - min(e_['x'])
+        check('%s : the %d traced points of the vertical opening (%s outline) lie on the stone / sky boundary of its still (%s)%s' % (en, len(e_['x']), why, os.path.basename(e_['src']), ' ; the smooth outline, spread %.2f px' % sp_ if 'plain' in en else ''),
+              (e_['w'], e_['h']) == (VW, VH) and on_ == len(e_['x']) and (sp_ < 3.0 if 'plain' in en else True), '%d/%d' % (on_, len(e_['x'])))
+
+# -- Busted vertical : the same cues as the landscape clip (9.9 s slot)
+vb = final_clip('hero3_busted_vertical', 'hero3_busted_vertical.html', VW, VH, 9.9)
+lb0 = json.load(open(os.path.join(OUT, 'hero3_busted.beats.json'))) if os.path.exists(os.path.join(OUT, 'hero3_busted.beats.json')) else None
+if vb and lb0:
+    hits = sorted(x['t'] for x in vb['beats'] if x['kind'] == 'pixel')
+    pxs = sorted({x['pixel'] for x in vb['beats'] if x['kind'] == 'pixel'})
+    check('hero3_busted_vertical.beats.json : the pixel beats are the volley %d..%d, each a mesh pixel with alpha_plain = 1, and each lands once' % (pxs[0], pxs[-1]),
+          pxs == vol and len(hits) == len(vol) and all(p in set(mesh) and a_p[p] == 1 for p in pxs) and HERO in pxs)
+    sync('hero3_busted_vertical', 'the first line stops on the skin ("line of sight")', hits[0], 2.9, 0.1)
+    check('hero3_busted_vertical : the last tick is down at %.2f s, by about 7.6 s' % hits[-1], hits[-1] <= 7.6)
+    ev = cue(vb, 'word', 'Every line stops on stone')
+    sync('hero3_busted_vertical', '"Every line stops on stone" lands ("always hits")', ev[0]['t'] + 0.15 if ev else -1, 6.6, 0.15)
+    same_story(vb, lb0, 'hero3_busted_vertical')
+vertical_layout('hero3_busted_vertical')
+
+# -- Fix vertical : the same cues as the landscape clip (8.8 s slot)
+vf = final_clip('hero3_fix_vertical', 'hero3_fix_vertical.html', VW, VH, 8.8)
+lf0 = json.load(open(os.path.join(OUT, 'hero3_fix.beats.json'))) if os.path.exists(os.path.join(OUT, 'hero3_fix.beats.json')) else None
+if vf and lf0:
+    ev = cue(vf, 'word', 'Slips past')
+    sync('hero3_fix_vertical', '"Slips past" lands ("slips")', ev[0]['t'] if ev else -1, 3.87, 0.03)
+    px = cue(vf, 'pixel')
+    sync('hero3_fix_vertical', 'the pixel tile flips to sky ("sky")', px[0]['t'] if px else -1, 5.79, 0.03)
+    check('hero3_fix_vertical.beats.json : the pixel that turns sky is %s = the hero pixel %d, one of the port\'s slipping pixels' % ([x['pixel'] for x in px], HERO), [x['pixel'] for x in px] == [HERO] and HERO in slips)
+    same_story(vf, lf0, 'hero3_fix_vertical')
+    # the timeline of the page (what the line of sight does, when) is the landscape page's ; only the callout holds (layout) and the camera differ
+    tl = lambda f_: dict((k, float(v)) for k, v in re.findall(r'(\w+): (-?[0-9.]+)', re.search(r'\bT: \{([^}]*)\}', open(os.path.join(HERE, 'hf2d', f_)).read()).group(1)))
+    tv, tl_ = tl('hero3_fix_vertical.html'), tl('hero3_fix.html')
+    story = ('launch', 'xin', 'shoulder', 'xout', 'hend', 'wide', 'dim0', 'dim1', 'sw0', 'sw1', 'ret0', 'arr', 'tile', 'flip', 'wipe')
+    check('hero3_fix_vertical.html : the line of sight\'s timeline (%s) is the landscape page\'s' % ', '.join(story), all(tv.get(k) == tl_.get(k) is not None for k in story))
+vertical_layout('hero3_fix_vertical')
 
 print('\n%s' % ('ALL CHECKS PASSED' if not FAILS else 'FAILED : ' + '; '.join(FAILS)))
 sys.exit(1 if FAILS else 0)

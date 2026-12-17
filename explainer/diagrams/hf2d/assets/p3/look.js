@@ -117,15 +117,16 @@ export class HUD {
     this.items = []; this.beats = [];
   }
   // parts : [{ s: 'The ', c: accent colour or undefined }, ...] ; words slide in one after the other (stagger s)
-  headline({ parts, x, y, size = 84, t0, t1 = 1e9, stagger = 0.075, align = 'left', label }) {
+  headline({ parts, x, y, size = 84, t0, t1 = 1e9, stagger = 0.075, align = 'left', label, lh = 1.08 }) {
     const box = document.createElement('div');
-    box.style.cssText = `position:absolute;top:${y}px;${align === 'center' ? `left:${x}px;transform:translateX(-50%);` : align === 'right' ? `right:${this.W - x}px;` : `left:${x}px;`}white-space:nowrap;font:700 ${size}px/1.08 ${FONT_DISPLAY};letter-spacing:-0.025em;color:${K.chalk};text-shadow:${SHADOW};`;
+    box.style.cssText = `position:absolute;top:${y}px;${align === 'center' ? `left:${x}px;transform:translateX(-50%);` : align === 'right' ? `right:${this.W - x}px;` : `left:${x}px;`}white-space:nowrap;font:700 ${size}px/${lh} ${FONT_DISPLAY};letter-spacing:-0.025em;color:${K.chalk};text-shadow:${SHADOW};`;
     const words = [];
     let wi = 0;
     for (const p of parts) {
       const toks = p.s.split(/(\s+)/);
       for (const tk of toks) {
         if (!tk) continue;
+        if (tk.includes('\n')) { box.appendChild(document.createElement('br')); continue; }          // a line break (portrait headlines)
         if (/^\s+$/.test(tk)) { box.appendChild(document.createTextNode('\u00a0')); continue; }
         const sp = document.createElement('span');
         sp.textContent = tk; sp.style.cssText = `display:inline-block;opacity:0;${p.c ? `color:${p.c};` : ''}`;
@@ -134,7 +135,7 @@ export class HUD {
     }
     this.root.appendChild(box);
     this.items.push({ kind: 'headline', box, words, t1 });
-    this.beats.push({ kind: 'type', t: t0, label: label || parts.map((p) => p.s).join('') });
+    this.beats.push({ kind: 'type', t: t0, label: label || parts.map((p) => p.s).join('').replace(/\s*\n\s*/g, ' ') });
     return box;
   }
   // a mono label whose position is set every frame (see Callout)
@@ -159,7 +160,7 @@ export class HUD {
 // ---- a callout : an anchor ring on the picture, a thin leader, a mono label sitting on a short rule --------------------------------------------------
 export class Callout {
   constructor(hud, svgG, text, o = {}) {
-    this.hud = hud; this.size = o.size ?? LABEL_PX; this.text = text; this.side = o.side ?? 'right';
+    this.hud = hud; this.size = o.size ?? LABEL_PX; this.text = text; this.side = o.side ?? 'right'; this.fit = o.fit ?? null;        // fit : { x0, x1 } the span (px) the label must stay inside (portrait : the platforms' safe area)
     this.g = el('g', { style: 'display:none' }, svgG);
     this.line = el('path', { d: '', fill: 'none', stroke: K.muted, 'stroke-width': 1, 'stroke-opacity': 0.8 }, this.g);
     this.dot = el('circle', { r: 2.6, fill: K.chalk }, this.g);
@@ -169,9 +170,14 @@ export class Callout {
   }
   // p : draw progress 0..1 ; f : overall opacity ; (ax, ay) : anchor on the picture ; (ox, oy) : where the elbow is, relative to the anchor
   set(p, f, ax, ay, ox, oy) {
-    if (p <= 0.001 || f <= 0.002) { this.g.style.display = 'none'; this.lab.style.opacity = '0'; return; }
+    if (p <= 0.001 || f <= 0.002) { this.g.style.display = 'none'; this.lab.style.opacity = '0'; if (this.line.getAttribute('d')) this.line.setAttribute('d', ''); return; }
     this.g.style.display = '';
-    const ex = ax + ox, ey = ay + oy, dir = this.side === 'left' ? -1 : 1, x2 = ex + dir * (this.w + 14);
+    const side = this.side, ey = ay + oy;
+    let ex = ax + ox;
+    // the label stays inside the span fit = { x0, x1 } : the elbow slides along (the leader's angle changes, continuously), the side never flips
+    if (this.fit) ex = side === 'left' ? Math.min(Math.max(ex, this.fit.x0 + this.w + 7), this.fit.x1 + 7) : Math.min(Math.max(ex, this.fit.x0 - 7), this.fit.x1 - this.w - 7);
+    ox = ex - ax;
+    const dir = side === 'left' ? -1 : 1, x2 = ex + dir * (this.w + 14);
     const L1 = Math.hypot(ox, oy), L2 = Math.abs(x2 - ex), tot = L1 + L2, d = p * tot;
     let path;
     if (d <= L1) path = `M${f2(ax)} ${f2(ay)} L${f2(ax + ox * d / L1)} ${f2(ay + oy * d / L1)}`;
@@ -181,7 +187,7 @@ export class Callout {
     this.dot.setAttribute('cx', f2(ax)); this.dot.setAttribute('cy', f2(ay)); this.ring.setAttribute('cx', f2(ax)); this.ring.setAttribute('cy', f2(ay));
     const ta = clamp((p - 0.4) / 0.6) * f, slide = (1 - E('power3.out')(clamp((p - 0.4) / 0.6))) * 10;
     this.lab.style.opacity = ta.toFixed(3);
-    const lx = this.side === 'left' ? x2 + 7 : ex + 7;
+    const lx = side === 'left' ? x2 + 7 : ex + 7;
     this.lab.style.transform = `translate(${f2(lx)}px, ${f2(ey - this.size - 9 + slide)}px)`;
   }
 }

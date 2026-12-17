@@ -10,6 +10,8 @@ import EDGE_PLAIN from './edge_plain.js';
 
 const ease = (n) => E(n);
 const eo3 = ease('power3.out'), eoX = ease('expo.out'), eio2 = ease('power2.inOut'), eio3 = ease('power3.inOut'), eioX = ease('expo.inOut');
+// portrait (1080x1920) : the columns the platforms leave clear (TikTok's lower band is 120..780 wide, Shorts' and Reels' are wider ; 8 px of margin on the right) ; every label of the portrait cuts stays inside
+const SAFE_X = { x0: 120, x1: 772 };
 const rgbCss = (c, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
 
 // y of pixel p's line of sight at world x (the lines are straight : the position is affine in the distance)
@@ -91,25 +93,26 @@ export function crossT(fn, x, lo, hi) { for (let i = 0; i < 40; i++) { const m =
 //    o : { EDGE, PV (pivot of the push-in), cam0, curveY(x), W, H, tm }  with  tm = { s0, sd : the trace starts / lasts, m0, m1 : the morph, push : [t, scale],
 //    dim0, dimD, fade0, fadeD : the render dims, then fades out, g0, g1 : the top grade fades in }
 // ---------------------------------------------------------------------------------------------------------------------------------------------------
-export async function makeRender(stage, W, H, src, PV) {
+export async function makeRender(stage, W, H, src, PV, gradeCss) {
   const img = new Image(); img.src = src; await img.decode();
   img.style.cssText = `position:absolute;left:0;top:0;width:${W}px;height:${H}px;transform-origin:${PV[0]}px ${PV[1]}px;`;
   stage.appendChild(img);
   // a soft graduated grade on the top of the render (like an ND grad) : keeps the headline, set in chalk and accent tone, readable over the bright sky
   const grade0 = document.createElement('div');
-  grade0.style.cssText = `position:absolute;left:0;top:0;width:${W}px;height:${H}px;pointer-events:none;opacity:0;background:linear-gradient(to bottom, rgba(11,12,14,.62) 0%, rgba(11,12,14,.44) 15%, rgba(11,12,14,.16) 30%, rgba(11,12,14,0) 42%);`;
+  grade0.style.cssText = `position:absolute;left:0;top:0;width:${W}px;height:${H}px;pointer-events:none;opacity:0;background:${gradeCss ?? 'linear-gradient(to bottom, rgba(11,12,14,.62) 0%, rgba(11,12,14,.44) 15%, rgba(11,12,14,.16) 30%, rgba(11,12,14,0) 42%)'};`;
   stage.appendChild(grade0);
   return { img, grade0 };
 }
 // the trace itself (drawn on w.screen, so it must be created at the point of the stacking order where the scene wants it)
 export function openingTrace(w, o) {
   const { EDGE: ED, PV, cam0, curveY, W, H, tm } = o;
+  const CY = o.CY ?? H / 2;
   const N = ED.x.length;
   const A0 = ED.x.map((x, k) => [x, ED.y0 + k * ED.step]);
   const rS = track([[0, 1], [tm.push[0], tm.push[1], 'power2.out']]);
-  const scrOf = (wx, wy, c) => [W / 2 + (wx - c.x) * c.z, H / 2 + (wy - c.y) * c.z];
-  // the curve as it is on screen at the end of the match cut (static camera)
-  const xa = (() => { let x = -2000; while (x < 0 && scrOf(x, curveY(x), cam0)[1] > H + 40) x += 5; return x; })();
+  const scrOf = (wx, wy, c) => [W / 2 + (wx - c.x) * c.z, CY + (wy - c.y) * c.z];
+  // the curve as it is on screen at the end of the match cut (static camera) ; in a portrait frame it runs from the frame's left edge (o.clipLeft)
+  const xa = (() => { let x = -2000; while (x < 0 && scrOf(x, curveY(x), cam0)[1] > H + 40) x += 5; return o.clipLeft ? Math.max(x, cam0.x - (W / 2 + 60) / cam0.z) : x; })();
   const xb = cam0.x + (W / 2 + 60) / cam0.z;
   const B0 = []; for (let i = 0; i < N; i++) { const x = lerp(xa, xb, i / (N - 1)); B0.push(scrOf(x, curveY(x), cam0)); }
   const frameOf = (P) => {
@@ -137,6 +140,7 @@ export function openingTrace(w, o) {
       const f = eoX(clamp((t - tm.s0) / tm.sd)), tau = clamp((t - tm.m0) / (tm.m1 - tm.m0));
       const on = t > tm.s0 && t < tm.m1 + 0.12;
       traceG.style.display = on ? '' : 'none';
+      if (!on && traceP[0].getAttribute('d')) for (const p of traceP) p.setAttribute('d', '');          // (nothing left in the hidden group for an audit to mistake for a line)
       const hand = smooth(tm.m1 - 0.08, tm.m1 + 0.08, t);
       head.set(0, 0, 0);
       if (on) {
@@ -171,11 +175,14 @@ export async function makeFix3(stage, W, H, L = {}) {
   // the timeline : the defaults are the motion test's (motion3_fix.mp4) ; the final clip (hero3_fix.html) overrides what its voice-over needs through L.T
   const T = { launch: 1.8, xin: 2.52, shoulder: 3.22, xout: 3.92, hend: 4.45, wide: 4.5, dim0: 4.3, dim1: 4.7, sw0: 4.7, sw1: 5.65, ret0: 5.7, arr: 6.2, tile: 5.5, flip: 6.24, wipe: 3.0, ...(L.T || {}) };
   const ko = T.launch / 1.8, O = (x) => x * ko;                    // the opening (render, trace, match cut) is stretched with the launch time
-  // the real render, behind everything at first
-  const PV = [1180, 300];
-  const { img, grade0 } = await makeRender(stage, W, H, 'assets/img/hero_post_hewn.jpg', PV);
-  const w = buildWorld3(stage, W, H);
+  // the real render, behind everything at first (L.open : the still, its traced edge and the pivot of the push-in, for the portrait cut)
+  const OP = L.open || {};
+  const PV = OP.PV ?? [1180, 300];
+  const { img, grade0 } = await makeRender(stage, W, H, OP.src ?? 'assets/img/hero_post_hewn.jpg', PV, OP.grade);
+  const w = buildWorld3(stage, W, H, { cy: L.cy });
   const { hud, marks } = w;
+  const LP = L.labelPx ?? LABEL_PX, co = { cam: [30, 62], paint: [70, -150], skin: [-20, -120], gap: [-60, 50], ...(L.co || {}) };
+  const fit = L.vertical ? (L.safe ?? SAFE_X) : null;                         // portrait : every label stays inside the platforms' clear columns
 
   // ---- times ----------------------------------------------------------------------------------------------------------------------------------------
   const T_LAUNCH = T.launch;
@@ -189,14 +196,15 @@ export async function makeFix3(stage, W, H, L = {}) {
   const CL = L.close || null;                                      // the closing : a slow second pass of the real edge, the camera pulls back, the pixel tile steps aside
 
   // ---- camera : slow, continuous, expo / power eases, no roll, no shake ----------------------------------------------------------------------------------
-  const cam0 = { x: -330, y: 170, z: 0.62 };
-  const camX = track([[0, cam0.x], [T_MORPH1, cam0.x], [T_SKIN, -392, 'power2.inOut'], [T_NEAR, 14, 'power3.inOut'], [T_EXIT, 330, 'power2.inOut'], [T.wide, 0, 'power3.inOut'], [T_SW1, 0], [T_ARR + 0.05, -905, 'power3.inOut'], ...(CL ? [[CL.t0, -880, 'sine.out'], [CL.t1, CL.cam[0], 'power2.inOut'], [D, CL.cam2[0], 'sine.out']] : [[D, -880, 'sine.out']])]);
-  const camY = track([[0, cam0.y], [T_MORPH1, cam0.y], [T_SKIN, 120, 'power2.inOut'], [T_NEAR, 80, 'power3.inOut'], [T_EXIT, 76, 'power2.inOut'], [T.wide, 190, 'power3.inOut'], [T_SW1, 190], [T_ARR + 0.05, 90, 'power3.inOut'], ...(CL ? [[CL.t0, 85, 'sine.out'], [CL.t1, CL.cam[1], 'power2.inOut'], [D, CL.cam2[1], 'sine.out']] : [[D, 85, 'sine.out']])]);
-  const camZ = track([[0, cam0.z], [T_MORPH1, cam0.z], [T_SKIN, 1.0, 'power2.inOut'], [T_NEAR, 1.75, 'power3.inOut'], [T_EXIT, 1.2, 'power2.inOut'], [T.wide, 0.66, 'power3.inOut'], [T_SW1, 0.66], [T_ARR + 0.05, 0.95, 'power3.inOut'], ...(CL ? [[CL.t0, 1.0, 'sine.out'], [CL.t1, CL.cam[2], 'power2.inOut'], [D, CL.cam2[2], 'sine.out']] : [[D, 1.0, 'sine.out']])]);
+  const cam0 = L.cam0 ?? { x: -330, y: 170, z: 0.62 };
+  const CT = L.cam ? L.cam({ T, T_LAUNCH, T_SKIN, T_NEAR, T_EXIT, T_MORPH1, T_ARR, T_SW1, T_SW0, T_RET0, T_FLIP, CL, D, cam0 }) : null;       // the portrait cut brings its own camera
+  const camX = CT ? CT.camX : track([[0, cam0.x], [T_MORPH1, cam0.x], [T_SKIN, -392, 'power2.inOut'], [T_NEAR, 14, 'power3.inOut'], [T_EXIT, 330, 'power2.inOut'], [T.wide, 0, 'power3.inOut'], [T_SW1, 0], [T_ARR + 0.05, -905, 'power3.inOut'], ...(CL ? [[CL.t0, -880, 'sine.out'], [CL.t1, CL.cam[0], 'power2.inOut'], [D, CL.cam2[0], 'sine.out']] : [[D, -880, 'sine.out']])]);
+  const camY = CT ? CT.camY : track([[0, cam0.y], [T_MORPH1, cam0.y], [T_SKIN, 120, 'power2.inOut'], [T_NEAR, 80, 'power3.inOut'], [T_EXIT, 76, 'power2.inOut'], [T.wide, 190, 'power3.inOut'], [T_SW1, 190], [T_ARR + 0.05, 90, 'power3.inOut'], ...(CL ? [[CL.t0, 85, 'sine.out'], [CL.t1, CL.cam[1], 'power2.inOut'], [D, CL.cam2[1], 'sine.out']] : [[D, 85, 'sine.out']])]);
+  const camZ = CT ? CT.camZ : track([[0, cam0.z], [T_MORPH1, cam0.z], [T_SKIN, 1.0, 'power2.inOut'], [T_NEAR, 1.75, 'power3.inOut'], [T_EXIT, 1.2, 'power2.inOut'], [T.wide, 0.66, 'power3.inOut'], [T_SW1, 0.66], [T_ARR + 0.05, 0.95, 'power3.inOut'], ...(CL ? [[CL.t0, 1.0, 'sine.out'], [CL.t1, CL.cam[2], 'power2.inOut'], [D, CL.cam2[2], 'sine.out']] : [[D, 1.0, 'sine.out']])]);
 
   // ---- the opening : the render's right edge, traced, then laid down to become the outline ------------------------------------------------------------------
   const tm = { s0: O(0.32), sd: O(0.62), m0: T_MORPH0, m1: T_MORPH1, push: [T_MORPH1 + 0.2, 1.06], dim0: O(0.95), dimD: O(0.65), fade0: O(1.45), fadeD: O(0.55), g0: 0.08, g1: 0.45 };
-  const op = openingTrace(w, { EDGE, PV, cam0, curveY: (x) => w.topY(x), W, H, tm });
+  const op = openingTrace(w, { EDGE: OP.EDGE ?? EDGE, PV, cam0, curveY: (x) => w.topY(x), W, H, CY: L.cy, clipLeft: !!L.vertical, tm });
   const hBeam = makeHead(w), hRet = makeHead(w);
 
   // ---- the beam and its pieces ----------------------------------------------------------------------------------------------------------------------------
@@ -218,22 +226,22 @@ export async function makeFix3(stage, W, H, L = {}) {
   const gapL = el('path', { d: '', fill: 'none', stroke: K.chalk, 'stroke-width': 1.25, 'stroke-opacity': 0.95 }, gapG);
   const gapC = el('path', { d: '', fill: 'none', stroke: K.chalk, 'stroke-width': 1.25, 'stroke-opacity': 0.95 }, gapG);
   // callouts
-  const cCam = new Callout(hud, w.screen, 'camera', { size: LABEL_PX });
-  const cPaint = new Callout(hud, w.screen, 'painted, not there', { size: LABEL_PX });
-  const cSkin = new Callout(hud, w.screen, 'old smooth edge', { size: LABEL_PX });
-  const cGap = new Callout(hud, w.screen, 'just clears the stone', { size: LABEL_PX, side: 'left' });
-  const cTile1 = hud.mono('ordinary \u00b7 stone', LABEL_PX), cTile2 = hud.mono('hewn \u00b7 sky', LABEL_PX);
-  const tile = makeTile(w.screen, w.defs, 76);
+  const cCam = new Callout(hud, w.screen, 'camera', { size: LP, fit });
+  const cPaint = new Callout(hud, w.screen, 'painted, not there', { size: LP, fit });
+  const cSkin = new Callout(hud, w.screen, 'old smooth edge', { size: LP, fit });
+  const cGap = new Callout(hud, w.screen, 'just clears the stone', { size: LP, side: co.gapSide ?? 'left', fit });
+  const cTile1 = hud.mono('ordinary \u00b7 stone', LP), cTile2 = hud.mono('hewn \u00b7 sky', LP), cTileW = 'ordinary \u00b7 stone'.length * 0.62 * LP;
+  const tile = makeTile(w.screen, w.defs, L.tile?.size ?? 76);
   const tileLine = el('path', { d: '', fill: 'none', stroke: K.muted, 'stroke-width': 1, 'stroke-opacity': 0.6 }, w.screen);
   const stoneCol = grade(pix(HERO).colPlain);
   // headlines (top left, sentence case, one accent word in the sky tone : Hewn / real)
-  const HX = 120, HY = 84, HS = 84;
+  const HX = L.hud?.x ?? 120, HY = L.hud?.y ?? 84, HS = L.hud?.size ?? 84;
   const heads = typeof L.heads === 'function' ? L.heads({ T_NEAR, T_SKIN, T_EXIT, T_SW0, T_ARR, T_FLIP }) : [
     { parts: [{ s: 'The ' }, { s: 'fix', c: K.sky }], t0: 0.25, t1: 2.15, label: 'The fix' },
     { parts: [{ s: 'Slips ' }, { s: 'past', c: K.sky }], t0: T_NEAR - 0.1, t1: 4.3, label: 'Slips past' },
     { parts: [{ s: 'The ' }, { s: 'real', c: K.sky }, { s: ' edge' }], t0: T_SW0 - 0.05, t1: T_ARR - 0.1, label: 'The real edge' },
   ];
-  for (const h of heads) hud.headline({ parts: h.parts, x: HX, y: HY, size: HS, t0: h.t0, t1: h.t1 ?? 1e9, label: h.label });
+  for (const h of heads) hud.headline({ parts: h.parts, x: HX, y: HY, size: HS, t0: h.t0, t1: h.t1 ?? 1e9, label: h.label, lh: L.hud?.lh });
 
   const callP = (t, t0, t1, tin = 0.42) => ({ p: eoX(clamp((t - t0) / tin)), f: 1 - eio2(clamp((t - t1) / 0.3)) });
 
@@ -301,16 +309,16 @@ export async function makeFix3(stage, W, H, L = {}) {
     {
       const [sx, sy] = w.toScreen(EYE_X, yAtX(338, EYE_X));
       const a = callP(t, T_LAUNCH - 0.25, T_LAUNCH + 0.5 + (T.camHold ?? 0));
-      cCam.set(a.p, a.f, sx, sy + 12, 30, 62);
+      cCam.set(a.p, a.f, sx, sy + 12, co.cam[0], co.cam[1]);
       const b = callP(t, T_LAUNCH + (T.paint0 ?? 0.15), T_SKIN + 0.45 + (T.paintHold ?? 0));
-      const [px, py] = w.toScreen(-300, 78);
-      cPaint.set(b.p, b.f, px, py, 70, -150);
+      const [px, py] = w.toScreen(...(co.paintAt ?? [-300, 78]));
+      cPaint.set(b.p, b.f, px, py, co.paint[0], co.paint[1]);
       const c = callP(t, T_SKIN + 0.55 + (T.skinLate ?? 0), T_NEAR + 1.0 + (T.skinHold ?? 0));
-      const [kx, ky] = w.toScreen(-250, 13);
-      cSkin.set(c.p, c.f, kx, ky, -20, -120);
+      const [kx, ky] = w.toScreen(...(co.skinAt ?? [-250, 13]));
+      cSkin.set(c.p, c.f, kx, ky, co.skin[0], co.skin[1]);
       const d = callP(t, T_NEAR + (T.gap0 ?? 0.12), T_NEAR + (T.gap1 ?? 1.35));
       const [gx, gy] = w.toScreen(SHX, (shY + LINE_Y) / 2);
-      cGap.set(d.p, d.f, gx, gy, -60, 50);
+      cGap.set(d.p, d.f, gx, gy, co.gap[0], co.gap[1]);
     }
 
     // ---- the pixel at the camera : stone (what ordinary paints), then sky
@@ -319,11 +327,12 @@ export async function makeFix3(stage, W, H, L = {}) {
       const out = CL ? 1 - eio2(clamp((t - CL.tileOut) / 0.3)) : 1;
       const a = eo3(clamp((t - T_TILE) / 0.36)) * out, fl = clamp((t - T_FLIP) / 0.14), ulP = eoX(clamp((t - T_FLIP - 0.04) / 0.34));
       const col = [lerp(stoneCol[0], SKY_RGB[0], eo3(fl)), lerp(stoneCol[1], SKY_RGB[1], eo3(fl)), lerp(stoneCol[2], SKY_RGB[2], eo3(fl))];
-      const tx = sx + 168, ty = sy - 150 + (1 - eo3(clamp((t - T_TILE) / 0.36))) * 12;
+      let tx = sx + (L.tile?.dx ?? 168); const ty = sy + (L.tile?.dy ?? -150) + (1 - eo3(clamp((t - T_TILE) / 0.36))) * 12;
+      if (fit) tx = Math.min(tx, fit.x1 - cTileW - 56);                            // portrait : the tile and its label stay inside the safe columns
       tile.set({ x: tx, y: ty, a, col, glowA: t > T_FLIP ? 1 - eo3(clamp((t - T_FLIP) / 0.55)) : 0, ulP: ulP * out });
       tileLine.setAttribute('d', a > 0.01 ? `M${f2(sx + 20)} ${f2(sy - 12)} L${f2(lerp(sx + 20, tx - 38, eoX(clamp((t - T_TILE) / 0.4))))} ${f2(lerp(sy - 12, ty + 24, eoX(clamp((t - T_TILE) / 0.4))))}` : '');
       tileLine.setAttribute('stroke-opacity', f2(0.6 * out));
-      const lx = tx + 56, ly = ty - 12;
+      const lx = fit ? Math.max(tx + 56, fit.x0) : tx + 56, ly = ty - 12;
       const la = clamp((t - T_TILE - 0.04) / 0.2) * (1 - smooth(T_FLIP - 0.05, T_FLIP + 0.1, t)), lb = clamp((t - T_FLIP - 0.06) / 0.28) * out;
       cTile1.style.opacity = la.toFixed(3); cTile1.style.transform = `translate(${f2(lx)}px, ${f2(ly + (1 - clamp((t - T_TILE - 0.04) / 0.2)) * 8)}px)`;
       cTile2.style.opacity = lb.toFixed(3); cTile2.style.transform = `translate(${f2(lx)}px, ${f2(ly + (1 - lb) * 8)}px)`;
@@ -419,7 +428,7 @@ export async function makeBusted3(stage, W, H, L = {}) {
       const k = eoX(clamp((t - T_TILE) / 0.4));
       tileLine.setAttribute('d', a > 0.01 ? `M${f2(sx + 20)} ${f2(sy - 12)} L${f2(lerp(sx + 20, tx - 38, k))} ${f2(lerp(sy - 12, ty + 24, k))}` : '');
       const la = clamp((t - T_TILE - 0.1) / 0.3);
-      cTile.style.opacity = la.toFixed(3); cTile.style.transform = `translate(${f2(tx + 56)}px, ${f2(ty - 12 + (1 - la) * 8)}px)`;
+      cTile.style.opacity = la.toFixed(3); cTile.style.transform = `translate(${f2(fit ? Math.max(tx + 56, fit.x0) : tx + 56)}px, ${f2(ty - 12 + (1 - la) * 8)}px)`;
     }
     marks.render(t); hud.render(t);
   }
@@ -445,19 +454,24 @@ export async function makeBusted3F(stage, W, H, L = {}) {
     flight: 0.42, tile: 7.95, sweep: [8.1, 9.2],
     ...(L.T || {}),
   };
-  const PV = [1190, 300];
-  const { img, grade0 } = await makeRender(stage, W, H, 'assets/img/hero_post_plain.jpg', PV);
-  const w = buildWorld3(stage, W, H);
+  // (L.open : the still, its traced edge, the pivot of the push-in ; L.cy : the screen y of the camera's centre ; L.cam0 / L.camK : the portrait cut's own camera)
+  const OP = L.open || {};
+  const PV = OP.PV ?? [1190, 300];
+  const { img, grade0 } = await makeRender(stage, W, H, OP.src ?? 'assets/img/hero_post_plain.jpg', PV, OP.grade);
+  const w = buildWorld3(stage, W, H, { cy: L.cy });
   const { hud, marks } = w;
-  const cam0 = { x: -560, y: 150, z: 0.66 };
+  const LP = L.labelPx ?? LABEL_PX, co = { cam: [30, 62], paint: [60, -190], ...(L.co || {}) };
+  const fit = L.vertical ? (L.safe ?? SAFE_X) : null;                         // portrait : every label stays inside the platforms' clear columns
+  const cam0 = L.cam0 ?? { x: -560, y: 150, z: 0.66 };
   const tm = { s0: T.trace0, sd: T.traceD, m0: T.morph0, m1: T.morph1, push: [T.morph1 + 0.2, 1.06], dim0: 0.9, dimD: 0.65, fade0: 1.4, fadeD: 0.55, g0: 0.08, g1: 0.45 };
-  const op = openingTrace(w, { EDGE: EDGE_PLAIN, PV, cam0, curveY: domeY, W, H, tm });
+  const op = openingTrace(w, { EDGE: OP.EDGE ?? EDGE_PLAIN, PV, cam0, curveY: domeY, W, H, CY: L.cy, clipLeft: !!L.vertical, tm });
 
   // ---- camera : wide while the render gives way, pushes in on the first stop, falls back for the volley, closes in on the edge, then the whole picture ----
   const K1 = [0, T.morph1, T.bonk, 3.4, 3.78, 5.3, 6.05, 7.4, 8.15, D];
-  const cx = [-560, -560, -520, -505, -650, -640, -360, -330, -625, -600];
-  const cy = [150, 150, 100, 95, 100, 95, 48, 45, 80, 78];
-  const cz = [0.66, 0.66, 1.25, 1.3, 1.02, 1.06, 1.55, 1.6, 0.95, 0.97];
+  const KV = L.camK ?? {};
+  const cx = KV.cx ?? [-560, -560, -520, -505, -650, -640, -360, -330, -625, -600];
+  const cy = KV.cy ?? [150, 150, 100, 95, 100, 95, 48, 45, 80, 78];
+  const cz = KV.cz ?? [0.66, 0.66, 1.25, 1.3, 1.02, 1.06, 1.55, 1.6, 0.95, 0.97];
   const EA = ['none', 'none', 'power2.inOut', 'sine.inOut', 'power3.inOut', 'sine.inOut', 'power3.inOut', 'sine.inOut', 'power3.inOut', 'none'];
   const mkTrack = (v) => track(K1.map((t, i) => [t, v[i], EA[i]]));
   const camX = mkTrack(cx), camY = mkTrack(cy), camZ = mkTrack(cz);
@@ -475,22 +489,22 @@ export async function makeBusted3F(stage, W, H, L = {}) {
   };
   add(HERO, T.launch, T.bonk, 'power1.in', true);
   for (const p of Object.keys(T.land).map(Number)) add(p, T.land[p] - T.flight, T.land[p], 'power2.in', p >= 346);
-  const callout = [new Callout(hud, w.screen, 'camera', { size: LABEL_PX }), new Callout(hud, w.screen, 'painted, not there', { size: LABEL_PX, side: 'left' })];
+  const callout = [new Callout(hud, w.screen, 'camera', { size: LP, fit }), new Callout(hud, w.screen, 'painted, not there', { size: LP, side: 'left', fit })];
   const [cCam, cPaint] = callout;
-  const cTile = hud.mono('ordinary \u00b7 stone', LABEL_PX);
-  const tile = makeTile(w.screen, w.defs, 76);
+  const cTile = hud.mono('ordinary \u00b7 stone', LP), cTileW = 'ordinary \u00b7 stone'.length * 0.62 * LP;
+  const tile = makeTile(w.screen, w.defs, L.tile?.size ?? 76);
   const tileLine = el('path', { d: '', fill: 'none', stroke: K.muted, 'stroke-width': 1, 'stroke-opacity': 0.6 }, w.screen);
   const stoneCol = grade(pix(HERO).colPlain);
 
   // ---- headlines ------------------------------------------------------------------------------------------------------------------------------------
-  const HX = 120, HY = 84, HS = 84;
+  const HX = L.hud?.x ?? 120, HY = L.hud?.y ?? 84, HS = L.hud?.size ?? 84;
   const heads = typeof L.heads === 'function' ? L.heads() : [
     { parts: [{ s: 'Fake', c: K.ox2 }, { s: ' edge' }], t0: 0.4, t1: 2.0, label: 'Fake edge' },
     { parts: [{ s: 'The usual ' }, { s: 'trick', c: K.ox2 }], t0: 2.1, t1: 6.15, label: 'The usual trick' },
     { parts: [{ s: 'Every line ' }, { s: 'stops', c: K.ox2 }, { s: ' on stone' }], t0: 6.45, t1: 7.9, label: 'Every line stops on stone' },
     { parts: [{ s: 'The edge ' }, { s: 'never changes', c: K.ox2 }], t0: 8.12, t1: 1e9, label: 'The edge never changes' },
   ];
-  for (const h of heads) hud.headline({ parts: h.parts, x: HX, y: HY, size: HS, t0: h.t0, t1: h.t1 ?? 1e9, label: h.label });
+  for (const h of heads) hud.headline({ parts: h.parts, x: HX, y: HY, size: HS, t0: h.t0, t1: h.t1 ?? 1e9, label: h.label, lh: L.hud?.lh });
   const callP = (t, t0, t1, tin = 0.42) => ({ p: eoX(clamp((t - t0) / tin)), f: 1 - eio2(clamp((t - t1) / 0.3)) });
 
   function frame(t) {
@@ -525,9 +539,9 @@ export async function makeBusted3F(stage, W, H, L = {}) {
     // ---- callouts
     {
       const [sx, sy] = w.toScreen(EYE_X, yAtX(338, EYE_X));
-      const a = callP(t, T.ripple + 0.1, T.launch + 0.4); cCam.set(a.p, a.f, sx, sy + 12, 30, 62);
+      const a = callP(t, T.ripple + 0.1, T.launch + (co.camEnd ?? 0.4)); cCam.set(a.p, a.f, sx, sy + 12, co.cam[0], co.cam[1]);
       const b = callP(t, 4.05, 5.8);
-      const [px, py] = w.toScreen(-60, 100); cPaint.set(b.p, b.f, px, py, 60, -190);
+      const [px, py] = w.toScreen(...(co.paintAt ?? [-60, 100])); cPaint.set(b.p, b.f, px, py, co.paint[0], co.paint[1]);
     }
 
     // ---- the closing : the smooth skin is lit once (it is the edge, and it does not change) ; the pixel at the camera, painted with stone
@@ -535,7 +549,9 @@ export async function makeBusted3F(stage, W, H, L = {}) {
       const su = clamp((t - T.sweep[0]) / (T.sweep[1] - T.sweep[0])), s1 = lerp(-1780, 520, eio2(su));
       w.skinSweep(s1 - 900, s1, t > T.sweep[0] ? 1 - smooth(T.sweep[1] - 0.15, T.sweep[1] + 0.25, t) : 0);
       const [sx, sy] = w.toScreen(EYE_X, LINE_Y);
-      const a = eo3(clamp((t - T.tile) / 0.36)), tx = sx + 168, ty = sy - 150 + (1 - a) * 12;
+      const a = eo3(clamp((t - T.tile) / 0.36)), ty = sy + (L.tile?.dy ?? -150) + (1 - a) * 12;
+      let tx = sx + (L.tile?.dx ?? 168);
+      if (fit) tx = Math.min(tx, fit.x1 - cTileW - 56);                            // portrait : the tile and its label stay inside the safe columns
       tile.set({ x: tx, y: ty, a, col: stoneCol, glowA: 0, ulP: 0 });
       const k = eoX(clamp((t - T.tile) / 0.4));
       tileLine.setAttribute('d', a > 0.01 ? `M${f2(sx + 20)} ${f2(sy - 12)} L${f2(lerp(sx + 20, tx - 38, k))} ${f2(lerp(sy - 12, ty + 24, k))}` : '');
