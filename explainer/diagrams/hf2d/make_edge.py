@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-"""Trace the right-hand silhouette (the limb) of the post in a real render and write it as data for the 'Fix' opening shot.
+"""Trace the right-hand silhouette (the limb) of the post in a real render and write it as data for the opening shots.
 
-The opening of the new-look Fix starts ON the real render (explainer/stills/hero_post_hewn.jpg). A thin line follows the post's right edge,
-lies down and turns into the outline the diagram studies : a match cut, a device, NOT a registration between render and diagram.
+The new-look Fix opens ON the real Hewn render (explainer/stills/hero_post_hewn.jpg), the new-look Busted ON the plain one
+(explainer/stills/hero_post_plain.jpg).  A thin line follows the post's right edge, lies down and turns into the outline (Fix) or the smooth
+skin (Busted) the diagram studies : a match cut, a device, NOT a registration between render and diagram.
 
 Method : above the horizon the render's background is sky, which is clearly bluer than the stone (sky mask : B - R > 18).  For every row
 the first non-sky pixel found scanning left from the sky is the silhouette ; the crossing is placed at sub-pixel precision by linear
 interpolation of (B - R) between the last sky pixel and the first stone pixel.  A [1 2 1] filter removes JPEG noise (the stone's bumps, which are
 6 to 10 px, are kept).
 
-usage : python3 make_edge.py   ->   assets/p3/edge_hewn.js
+usage : python3 make_edge.py [target ...] [--sheet out.png]
+        targets : hewn (default), plain, hewn_v, plain_v, all.   Each writes assets/p3/edge_<target>.js
+        hewn_v / plain_v are the vertical (1080x1920) stills ; plain_v is a crop of the plain landscape still, see make_plain_v() below.
 """
 import json
 import os
@@ -19,49 +22,87 @@ import numpy as np
 from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SRC = os.path.join(HERE, '..', '..', 'stills', 'hero_post_hewn.jpg')
-OUT = os.path.join(HERE, 'assets', 'p3', 'edge_hewn.js')
+STILLS = os.path.join(HERE, '..', '..', 'stills')
+IMG = os.path.join(HERE, 'assets', 'img')
 
-Y0, Y1, STEP = 0, 600, 2           # rows traced (all above the horizon, y ~ 650, where the background is still sky)
-X_START, X_MIN, THR = 1262, 1100, 18.0
-Y_SCAN = 470                       # the row the scan line (the beam, in the diagram) runs along
+# target -> (source image, output module, rows traced (all above the horizon, where the background is still sky), start x of the scan (in the sky), stop x, scan row)
+TARGETS = {
+    'hewn':    dict(src=os.path.join(STILLS, 'hero_post_hewn.jpg'), rel='explainer/stills/hero_post_hewn.jpg', y0=0, y1=600, step=2, x_start=1262, x_min=1100, y_scan=470, note='the Fix'),
+    'plain':   dict(src=os.path.join(STILLS, 'hero_post_plain.jpg'), rel='explainer/stills/hero_post_plain.jpg', y0=0, y1=640, step=2, x_start=1262, x_min=1100, y_scan=470, note='the Busted'),
+    'hewn_v':  dict(src=os.path.join(STILLS, 'short_hewn_edge_1080x1920.jpg'), rel='explainer/stills/short_hewn_edge_1080x1920.jpg', y0=0, y1=1120, step=2, x_start=800, x_min=560, y_scan=900, note='the vertical Fix'),
+    'plain_v': dict(src=os.path.join(IMG, 'hero_post_plain_v.jpg'), rel='explainer/diagrams/hf2d/assets/img/hero_post_plain_v.jpg', y0=0, y1=1130, step=2, x_start=1000, x_min=500, y_scan=900, note='the vertical Busted'),
+}
+THR = 18.0
 
 
-def main():
-    im = np.asarray(Image.open(SRC).convert('RGB')).astype(np.float64)
+def make_plain_v():
+    """The vertical Busted opens on a crop of the plain landscape render (there is no vertical plain render) : a 607x1080 window around the post,
+    scaled 1.7778x to 1080x1920 (Lanczos).  It is a dissolve-length opening under a dim grade, softness is fine."""
+    src = Image.open(os.path.join(STILLS, 'hero_post_plain.jpg')).convert('RGB')
+    x0 = 880 - 303                                    # the post spans x ~ 748..1190 : its middle is ~ 969 ; window centred a little left of it so the right edge sits at ~ 0.69 of the width
+    crop = src.crop((x0, 0, x0 + 607, 1080)).resize((1080, 1920), Image.LANCZOS)
+    os.makedirs(IMG, exist_ok=True)
+    crop.save(os.path.join(IMG, 'hero_post_plain_v.jpg'), quality=94)
+
+
+def trace(name):
+    t = TARGETS[name]
+    if name == 'plain_v':
+        make_plain_v()
+    img = Image.open(t['src']).convert('RGB')
+    im = np.asarray(img).astype(np.float64)
+    h, w = im.shape[:2]
     v = im[..., 2] - im[..., 0]                      # B - R : large for sky, small or negative for sunlit stone
     xs = []
-    for y in range(Y0, Y1 + 1):
-        x = X_START
-        while x > X_MIN and v[y, x] > THR:
+    for y in range(t['y0'], t['y1'] + 1):
+        x = t['x_start']
+        while x > t['x_min'] and v[y, x] > THR:
             x -= 1
-        if x <= X_MIN:
-            raise SystemExit(f'row {y}: no silhouette found')
+        if x <= t['x_min']:
+            raise SystemExit(f'{name} row {y}: no silhouette found')
         v0, v1 = v[y, x], v[y, x + 1]                # v0 <= THR (stone side), v1 > THR (sky side)
         frac = (THR - v0) / (v1 - v0) if v1 != v0 else 0.0
         xs.append(x + frac + 0.5)
     xs = np.asarray(xs)
     sm = xs.copy()
     sm[1:-1] = 0.25 * xs[:-2] + 0.5 * xs[1:-1] + 0.25 * xs[2:]
-    ys = np.arange(Y0, Y1 + 1)
-    idx = np.arange(0, len(ys), STEP)
+    ys = np.arange(t['y0'], t['y1'] + 1)
+    idx = np.arange(0, len(ys), t['step'])
     data = {
-        'src': 'explainer/stills/hero_post_hewn.jpg', 'w': 1920, 'h': 1080, 'y0': Y0, 'step': STEP,
-        'yScan': Y_SCAN, 'xScan': round(float(np.interp(Y_SCAN, ys, sm)), 2),
+        'src': t['rel'], 'w': w, 'h': h, 'y0': t['y0'], 'step': t['step'],
+        'yScan': t['y_scan'], 'xScan': round(float(np.interp(t['y_scan'], ys, sm)), 2),
         'x': [round(float(sm[i]), 2) for i in idx],
     }
-    with open(OUT, 'w') as f:
-        f.write('// right silhouette of the post in the real render (make_edge.py) : x of the edge for rows y0, y0+step, ... ; used by the opening match cut of the new-look Fix\n')
+    out = os.path.join(HERE, 'assets', 'p3', f'edge_{name}.js')
+    with open(out, 'w') as f:
+        f.write(f'// right silhouette of the post in the real render ({t["note"]}), make_edge.py : x of the edge for rows y0, y0+step, ... ; used by the opening match cut\n')
         f.write('export default ' + json.dumps(data) + ';\n')
-    print('rows', len(idx), 'x range', data['x'][0], '..', min(data['x']), max(data['x']), 'scan row', Y_SCAN, 'at x', data['xScan'])
-    # a contact sheet for a quick visual check (not part of the deliverables)
-    if len(sys.argv) > 1:
-        from PIL import ImageDraw
-        crop = Image.open(SRC).convert('RGB')
-        d = ImageDraw.Draw(crop)
-        pts = [(data['x'][k], Y0 + k * STEP) for k in range(len(data['x']))]
-        d.line(pts, fill=(255, 0, 80), width=1)
-        crop.crop((1000, 0, 1400, 700)).resize((800, 1400), Image.LANCZOS).save(sys.argv[1])
+    print(name, 'rows', len(idx), 'x', min(data['x']), '..', max(data['x']), 'scan row', t['y_scan'], 'at x', data['xScan'], '->', os.path.relpath(out, HERE))
+    return img, data, t
+
+
+def sheet(img, data, t, path):
+    from PIL import ImageDraw
+    crop = img.copy()
+    d = ImageDraw.Draw(crop)
+    pts = [(data['x'][k], t['y0'] + k * t['step']) for k in range(len(data['x']))]
+    d.line(pts, fill=(255, 0, 80), width=1)
+    cx = int(min(data['x']))
+    crop.crop((max(0, cx - 200), 0, min(img.width, cx + 200), min(img.height, 700))).resize((800, 1400), Image.LANCZOS).save(path)
+
+
+def main():
+    args = [a for a in sys.argv[1:] if not a.startswith('--')]
+    sheet_path = sys.argv[sys.argv.index('--sheet') + 1] if '--sheet' in sys.argv else None
+    if sheet_path and sheet_path in args:
+        args.remove(sheet_path)
+    names = args or ['hewn']
+    if 'all' in names:
+        names = list(TARGETS)
+    for n in names:
+        img, data, t = trace(n)
+        if sheet_path:
+            sheet(img, data, t, sheet_path.replace('.png', f'_{n}.png'))
 
 
 if __name__ == '__main__':

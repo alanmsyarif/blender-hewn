@@ -2,13 +2,14 @@
 // (headline words landing, the line leaving, a hit, the edge lighting up, the pixel turning sky ...), so that sound and picture cannot drift apart.
 // Same file format and rule as make_beats.mjs : frame = round(t * fps), halves rounding up (JavaScript Math.round).
 //
-// usage : PUPPETEER_EXECUTABLE_PATH=/path/to/chrome [PUPPETEER_CORE=/path/to/puppeteer-core/lib/puppeteer/puppeteer-core.js] node make_beats3.mjs [outDir] [fix3,busted3,pixels3]
-//         default : only the Fix (the one clip rendered so far, out/motion3_fix.mp4)
+// usage : PUPPETEER_EXECUTABLE_PATH=/path/to/chrome [PUPPETEER_CORE=/path/to/puppeteer-core/lib/puppeteer/puppeteer-core.js] node make_beats3.mjs [outDir] [page,page,...]
+//         pages : fix3 (the 8 s motion test), hero3_busted, hero3_fix, hero3_pixels (the three final landscape clips), hero3_busted_vertical, hero3_fix_vertical
+//         default : the three final landscape clips
 import http from 'http'; import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const outDir = path.resolve(process.argv[2] || path.join(here, '..', 'out'));
-const pages = (process.argv[3] || 'fix3').split(',');
+const pages = (process.argv[3] || 'hero3_busted,hero3_fix,hero3_pixels').split(',');
 const puppeteer = (await import(process.env.PUPPETEER_CORE || 'puppeteer-core')).default;
 const FPS = 30;
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.ttf': 'font/ttf', '.json': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png' };
@@ -17,7 +18,14 @@ const srv = http.createServer((req, res) => {
   fs.readFile(f, (e, b) => { if (e) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': mime[path.extname(f)] || 'application/octet-stream' }); res.end(b); });
 }).listen(0);
 const browser = await puppeteer.launch({ executablePath: process.env.PUPPETEER_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] });
-const FILES = { fix3: ['motion3_fix', 'The fix (premium look) : Hewn lets the line slip past the last stone', 'motion3_fix.mp4'], busted3: ['hero3_busted', 'Busted (premium look) : ordinary parallax stops every line on the smooth skin', 'hero3_busted.mp4'], pixels3: ['hero3_pixels', 'Pixel by pixel (premium look) : the row of the picture at the limb', 'hero3_pixels.mp4'] };
+const FILES = {
+  fix3: ['motion3_fix', 'The fix (premium look, 8 s motion test) : Hewn lets the line slip past the last stone', 'motion3_fix.mp4'],
+  hero3_busted: ['hero3_busted', 'Busted (final clip, premium look) : ordinary parallax stops every line on the smooth skin', 'hero3_busted.mp4'],
+  hero3_fix: ['hero3_fix', 'The fix (final clip, premium look) : Hewn lets the line slip past the last stone', 'hero3_fix.mp4'],
+  hero3_pixels: ['hero3_pixels', 'Pixel by pixel (final clip, premium look) : the row of the picture at the limb', 'hero3_pixels.mp4'],
+  hero3_busted_vertical: ['hero3_busted_vertical', 'Busted (final clip, vertical, premium look) : ordinary parallax stops every line on the smooth skin', 'hero3_busted_vertical.mp4'],
+  hero3_fix_vertical: ['hero3_fix_vertical', 'The fix (final clip, vertical, premium look) : Hewn lets the line slip past the last stone', 'hero3_fix_vertical.mp4'],
+};
 // scene cue kinds -> the kinds of the old beats files (word, tap, pixel, whoosh, sparkle) : the sound design reads one vocabulary
 const KIND = { type: 'word', cut: 'whoosh', launch: 'whoosh', sweep: 'whoosh', return: 'whoosh', cross: 'tap', near: 'tap', hit: 'tap', tile: 'tap', flip: 'tap' };
 

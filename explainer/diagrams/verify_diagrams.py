@@ -20,6 +20,11 @@ What is asserted (exit code 1 when anything fails) :
      the changed tiles 342..348 = the port's slips, the pixel that turns sky = the hero pixel 345), the caption sample is reproducible from
      caption3.py, and the numbers in STYLE3.md are the ones in the code.
 
+  F. the final clips of the cut in the premium look (hero3_*.mp4, exact rough-cut slot lengths) : specs and frame counts, page durations, beats.json, the
+     voice-over sync cues the beats must hit (first line stops at 2.9 s, "Every line stops on stone" at 6.6 s, "Slips past" at 3.87 s, the pixel turns sky at
+     5.79 s, the row fill ends by about 3.3 s and the last frame carries no headline), the port's data behind every pixel the clips show, and for the
+     vertical versions the safe zones (headlines inside y 380..900, nothing in the top 18 % / bottom 25 %).
+
 The stylisations that are NOT asserted are listed in the report : the colours, Ray / the eye / the pixel tile (story elements), and the
 ~1 mm smoothing of the outline line (C shows it changes no verdict).
 """
@@ -348,6 +353,106 @@ need = ['%g px' % c3.SIZE, 'baseline y = %d' % c3.BASELINE, '%g em' % c3.TRACKIN
 need += ['%d px' % int(re.search(r'size = (\d+), t0, t1', look).group(1)), '%d ms' % round(float(re.search(r'stagger = ([0-9.]+)', look).group(1)) * 1000), '%d px' % int(re.search(r'LABEL_PX = (\d+)', look).group(1))]
 miss = [n for n in need if n not in md]
 check('STYLE3.md quotes the numbers of caption3.py (size, tracking, baseline, timings, scrim) and look.js (headline, label size)', not miss, 'missing %s' % miss if miss else '')
+
+# ---- F -------------------------------------------------------------------------------------------------------------------------------
+print('F. the final clips of the cut, premium look (hero3_*.mp4, the exact rough-cut slot lengths)')
+SYNC = {}          # name -> list of (what, t measured, t wanted, tolerance)
+
+
+def final_clip(name, page, W_, H_, slot):
+    """specs + frame count + page duration + beats.json of one final clip ; returns the beats (or None)"""
+    pg = os.path.join(HERE, 'hf2d', page)
+    src = open(pg).read() if os.path.exists(pg) else ''
+    pd = set(re.findall(r'data-duration="([0-9.]+)"', src))
+    check('%s : data-duration %s = the slot (%g s), %dx%d' % (page, sorted(pd), slot, W_, H_), pd == {'%g' % slot} and ('data-width="%d" data-height="%d"' % (W_, H_)) in src)
+    mp = os.path.join(OUT, name + '.mp4')
+    if not os.path.exists(mp):
+        check(name + '.mp4', False, 'missing')
+        return None
+    s_ = probe(mp)
+    num, den = map(int, s_['r_frame_rate'].split('/'))
+    fps_, crf_ = num / den, crf_of(mp)
+    nf = int(s_['nb_read_frames'])
+    check('%s.mp4 : h264 yuv420p %sx%s @ %g fps, %d frames = %.2f s (the slot is %g s = %d frames), CRF %s' % (name, s_['width'], s_['height'], fps_, nf, nf / 30.0, slot, round(slot * 30), crf_),
+          s_['codec_name'] == 'h264' and s_['pix_fmt'] == 'yuv420p' and (int(s_['width']), int(s_['height'])) == (W_, H_) and fps_ == 30 and crf_ is not None and crf_ <= 16 and nf == round(slot * 30))
+    bj = os.path.join(OUT, name + '.beats.json')
+    if not os.path.exists(bj):
+        check(name + '.beats.json', False, 'missing (node hf2d/make_beats3.mjs)')
+        return None
+    b = json.load(open(bj))
+    bad = [x for x in b['beats'] if x['frame'] != int(math.floor(x['t'] * b['fps'] + 0.5 + 1e-9)) or not 0 <= x['frame'] < nf]
+    check('%s.beats.json : %d beats (%s), frame = round(t * fps), all inside the video, %g s' % (name, len(b['beats']), ', '.join(sorted({x['kind'] for x in b['beats']})), b['duration_s']),
+          not bad and b['frames'] == nf and abs(b['duration_s'] - slot) < 1e-9 and tuple(b['size']) == (W_, H_))
+    return b
+
+
+def cue(b, kind, label=None, pixel=None):
+    return [x for x in b['beats'] if x['kind'] == kind and (label is None or x['label'] == label) and (pixel is None or x.get('pixel') == pixel)]
+
+
+def sync(name, what, t, want, tol):
+    ok = abs(t - want) <= tol
+    check('%s : %s at %.3f s (voice-over cue %.2f s, tolerance %.2f s)' % (name, what, t, want, tol), ok)
+
+
+# the stills the openings are cut from are the repository's stills, untouched
+import hashlib
+for still in ('hero_post_plain.jpg', 'hero_post_hewn.jpg'):
+    a_ = os.path.join(REPO, 'explainer', 'stills', still)
+    c_ = os.path.join(HERE, 'hf2d', 'assets', 'img', still)
+    check('hf2d/assets/img/%s is the repository\'s explainer/stills/%s (the opening is cut from the real render)' % (still, still),
+          os.path.exists(a_) and os.path.exists(c_) and hashlib.sha1(open(a_, 'rb').read()).hexdigest() == hashlib.sha1(open(c_, 'rb').read()).hexdigest())
+
+# the traced silhouette of the plain render (Busted opening) lies on its stone / sky boundary, like the Hewn one above
+ep = load_js(os.path.join(P3, 'edge_plain.js'))
+if Image is not None:
+    still = Image.open(os.path.join(REPO, ep['src'])).convert('RGB')
+    vbr = np.asarray(still).astype(float)
+    vbr = vbr[..., 2] - vbr[..., 0]
+    onedge = sum(1 for k, x in enumerate(ep['x']) if vbr[ep['y0'] + k * ep['step'], int(math.floor(x)) - 3] <= 18 < vbr[ep['y0'] + k * ep['step'], int(math.floor(x)) + 4])
+    check('edge_plain.js : the %d traced points of the Busted opening lie on the stone / sky boundary of the plain render (and it is the smooth outline : spread %.2f px)' % (len(ep['x']), max(ep['x']) - min(ep['x'])),
+          still.size == (ep['w'], ep['h']) and onedge == len(ep['x']) and max(ep['x']) - min(ep['x']) < 3.0, '%d/%d' % (onedge, len(ep['x'])))
+
+# -- Busted : the first line stops at 2.9 s, the volley is every pixel ordinary parallax paints (338..348), the last tick is down by 7.6 s, the headline lands at 6.6 s
+b = final_clip('hero3_busted', 'hero3_busted.html', 1920, 1080, 9.9)
+fnb = s3[s3.index('export async function makeBusted3F'):s3.index('//  Pixel by pixel : the row of the picture at the limb')]
+mland = re.search(r'land: \{([^}]*)\}', fnb)
+land = [int(k) for k in re.findall(r'(\d+):', mland.group(1))] if mland else []
+vol = sorted(land + [HERO])
+check('Busted (final) : the volley %s = the first line (%d) + the land table %s, contiguous, and every one is a mesh pixel that ordinary parallax stops and paints (alpha_plain = 1)' % ('%d..%d' % (vol[0], vol[-1]) if vol else '?', HERO, land),
+      bool(vol) and vol == list(range(vol[0], vol[-1] + 1)) and 'b: q.in' in fnb and all(p in set(mesh) and a_p[p] == 1 for p in vol) and HERO in vol)
+if b:
+    hits = sorted(x['t'] for x in b['beats'] if x['kind'] == 'pixel')
+    pxs = sorted({x['pixel'] for x in b['beats'] if x['kind'] == 'pixel'})
+    check('hero3_busted.beats.json : the pixel beats are the volley %d..%d, each a mesh pixel with alpha_plain = 1, and each lands once' % (pxs[0], pxs[-1]),
+          pxs == vol and len(hits) == len(vol) and all(p in set(mesh) and a_p[p] == 1 for p in pxs) and HERO in pxs)
+    sync('hero3_busted', 'the first line stops on the skin ("line of sight")', hits[0], 2.9, 0.1)
+    check('hero3_busted : the last tick is down at %.2f s, by about 7.6 s' % hits[-1], hits[-1] <= 7.6)
+    ev = cue(b, 'word', 'Every line stops on stone')
+    sync('hero3_busted', '"Every line stops on stone" lands ("always hits")', ev[0]['t'] + 0.15 if ev else -1, 6.6, 0.15)
+    check('hero3_busted : the landing times are increasing, no two lines stop at the same instant (min gap %.2f s)' % min(np.diff(hits)), all(np.diff(hits) > 0.2))
+
+# -- Fix : "Slips past" lands on "slips" (3.87 s), the sky tile flips on "sky" (5.79 s), the port's slipping pixel
+b = final_clip('hero3_fix', 'hero3_fix.html', 1920, 1080, 8.8)
+if b:
+    ev = cue(b, 'word', 'Slips past')
+    sync('hero3_fix', '"Slips past" lands ("slips")', ev[0]['t'] if ev else -1, 3.87, 0.03)
+    px = cue(b, 'pixel')
+    sync('hero3_fix', 'the pixel tile flips to sky ("sky")', px[0]['t'] if px else -1, 5.79, 0.03)
+    check('hero3_fix.beats.json : the pixel that turns sky is %s = the hero pixel %d, one of the port\'s slipping pixels' % ([x['pixel'] for x in px], HERO), [x['pixel'] for x in px] == [HERO] and HERO in slips)
+    nr = cue(b, 'tap', 'just clears the last stone')
+    check('hero3_fix : the line clears the last stone (%.2f s) right with the headline "Slips past" (%.2f s)' % (nr[0]['t'], ev[0]['t']), bool(nr) and bool(ev) and abs(nr[0]['t'] - ev[0]['t']) <= 0.06)
+    check('hero3_fix : the answer arrives and the sky is held %.2f s before the end of the slot (at least 2 s)' % (8.8 - px[0]['t']), 8.8 - px[0]['t'] >= 2.0)
+
+# -- Pixels : the seven changed pixels turn sky, the row fill is through by about 3.3 s, the last frame carries no headline
+b = final_clip('hero3_pixels', 'hero3_pixels.html', 1920, 1080, 6.2)
+if b:
+    px = cue(b, 'pixel')
+    check('hero3_pixels.beats.json : the pixels that turn sky are exactly the %d the port changes (%d..%d)' % (len(slips), slips[0], slips[-1]), [x['pixel'] for x in px] == slips, '%s' % [x['pixel'] for x in px])
+    check('hero3_pixels : the row fill (tiles in, seven pixels turn sky) is through at %.2f s, by about 3.3 s' % (px[-1]['t'] + 0.12), 3.1 <= px[-1]['t'] + 0.12 <= 3.4)
+    pgx = open(os.path.join(HERE, 'hf2d', 'hero3_pixels.html')).read()
+    hh = [[float(v) for v in m.split(',')] for m in re.findall(r'h\d: \[([0-9., e]+)\]', pgx)]
+    check('hero3_pixels : the last headline is gone %.2f s before the end : the final frame is clean (no headline)' % (6.2 - max(h[1] for h in hh)), bool(hh) and 6.2 - max(h[1] for h in hh) >= 0.8)
 
 print('\n%s' % ('ALL CHECKS PASSED' if not FAILS else 'FAILED : ' + '; '.join(FAILS)))
 sys.exit(1 if FAILS else 0)

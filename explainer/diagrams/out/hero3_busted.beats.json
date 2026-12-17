@@ -1,0 +1,146 @@
+{
+ "animation": "hero3_busted",
+ "title": "Busted (final clip, premium look) : ordinary parallax stops every line on the smooth skin (1920x1080)",
+ "video": "hero3_busted.mp4",
+ "size": [
+  1920,
+  1080
+ ],
+ "fps": 30,
+ "duration_s": 9.9,
+ "frames": 297,
+ "note": "frame = round(t * fps) with halves rounding up, taken from the same cue list that draws the lines and the words. kinds : word (a headline word lands), tap (a hit, a crossing, a label), pixel (a pixel of the picture is decided or changes colour; \"pixel\" is its number across the limb), whoosh (a fast move or sweep). Decoration (glows, hatch, grain) is not listed.",
+ "beats": [
+  {
+   "t": 0.32,
+   "frame": 10,
+   "kind": "whoosh",
+   "label": "trace of the plain render’s smooth edge starts"
+  },
+  {
+   "t": 0.4,
+   "frame": 12,
+   "kind": "word",
+   "label": "Fake edge"
+  },
+  {
+   "t": 0.95,
+   "frame": 29,
+   "kind": "whoosh",
+   "label": "the edge lies down into the smooth skin"
+  },
+  {
+   "t": 1.95,
+   "frame": 59,
+   "kind": "whoosh",
+   "label": "first line of sight (pixel 345) leaves the camera"
+  },
+  {
+   "t": 2.1,
+   "frame": 63,
+   "kind": "word",
+   "label": "The usual trick"
+  },
+  {
+   "t": 2.9,
+   "frame": 87,
+   "kind": "pixel",
+   "label": "line 345 stops on the skin",
+   "pixel": 345
+  },
+  {
+   "t": 3.7,
+   "frame": 111,
+   "kind": "pixel",
+   "label": "line 338 stops on the skin",
+   "pixel": 338
+  },
+  {
+   "t": 3.98,
+   "frame": 119,
+   "kind": "pixel",
+   "label": "line 339 stops on the skin",
+   "pixel": 339
+  },
+  {
+   "t": 4.26,
+   "frame": 128,
+   "kind": "pixel",
+   "label": "line 340 stops on the skin",
+   "pixel": 340
+  },
+  {
+   "t": 4.54,
+   "frame": 136,
+   "kind": "pixel",
+   "label": "line 341 stops on the skin",
+   "pixel": 341
+  },
+  {
+   "t": 4.82,
+   "frame": 145,
+   "kind": "pixel",
+   "label": "line 342 stops on the skin",
+   "pixel": 342
+  },
+  {
+   "t": 5.1,
+   "frame": 153,
+   "kind": "pixel",
+   "label": "line 343 stops on the skin",
+   "pixel": 343
+  },
+  {
+   "t": 5.38,
+   "frame": 161,
+   "kind": "pixel",
+   "label": "line 344 stops on the skin",
+   "pixel": 344
+  },
+  {
+   "t": 6.05,
+   "frame": 182,
+   "kind": "pixel",
+   "label": "line 346 stops on the skin",
+   "pixel": 346
+  },
+  {
+   "t": 6.45,
+   "frame": 194,
+   "kind": "word",
+   "label": "Every line stops on stone"
+  },
+  {
+   "t": 6.6,
+   "frame": 198,
+   "kind": "pixel",
+   "label": "line 347 stops on the skin",
+   "pixel": 347
+  },
+  {
+   "t": 7.2,
+   "frame": 216,
+   "kind": "pixel",
+   "label": "line 348 stops on the skin",
+   "pixel": 348
+  },
+  {
+   "t": 7.95,
+   "frame": 239,
+   "kind": "tap",
+   "label": "pixel 345 painted with stone"
+  },
+  {
+   "t": 8.1,
+   "frame": 243,
+   "kind": "whoosh",
+   "label": "the smooth skin is lit : the edge does not change"
+  },
+  {
+   "t": 8.12,
+   "frame": 244,
+   "kind": "word",
+   "label": "The edge never changes"
+  }
+ ]
+}

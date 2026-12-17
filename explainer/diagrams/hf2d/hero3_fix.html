@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Hewn explainer : The fix, Hewn, final clip (8.8 s slot), 1920x1080, premium look</title>
+    <script src="assets/gsap-3.14.2.min.js"></script>
+    <style>
+      @font-face { font-family: "Bricolage Grotesque"; font-weight: 700; src: url("assets/fonts/BricolageGrotesque-Bold.ttf"); }
+      @font-face { font-family: "JetBrains Mono"; font-weight: 400; src: url("assets/fonts/JetBrainsMono-Regular.ttf"); }
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      html, body { width: 1920px; height: 1080px; overflow: hidden; background: #151618; }
+      #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; }
+      #stages { position: absolute; inset: 0; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="hero3-fix-final" data-start="0" data-duration="8.8" data-width="1920" data-height="1080">
+      <section id="stages" class="clip" data-start="0" data-duration="8.8" data-track-index="1"></section>
+    </div>
+    <script type="module">
+      import { boot3 } from "./assets/p3/boot3.js";
+      import { makeFix3 } from "./assets/p3/scenes3.js";
+      import { K } from "./assets/p3/look.js";
+      // The rough-cut slot : 8.8 s ; the voice-over (times from the clip's start) :
+      //   "Hewn knows the post is round." 0.19-2.27  .  "Near the edge, your line of sight slips past the stones," 2.35-5.07  .  "and you see the sky between them." 5.11-6.75
+      //   .  "Exactly like real stone." 7.03-8.51.     Sync cues : the headline "Slips past" lands on "slips" (3.87 s), the sky tile flips on "sky" (5.79 s).
+      const L = {
+        duration: 8.8,
+        T: { launch: 2.4, xin: 3.15, shoulder: 3.9, xout: 4.5, hend: 4.95, wide: 4.95, dim0: 4.75, dim1: 5.1, sw0: 4.7, sw1: 5.3, ret0: 5.25, arr: 5.75, tile: 4.75, flip: 5.79, wipe: 2.6, camHold: 0.25, paint0: 0.0, paintHold: -0.1, skinLate: -0.05, skinHold: -0.25, gap0: -0.2, gap1: 1.2 },
+        close: { t0: 6.35, t1: 7.35, cam: [-60, 170, 0.64], cam2: [-20, 168, 0.66], scan: [7.05, 8.55], tileOut: 6.95 },
+        heads: () => [
+          { parts: [{ s: "The " }, { s: "fix", c: K.sky }], t0: 0.25, t1: 2.3, label: "The fix" },
+          { parts: [{ s: "Slips " }, { s: "past", c: K.sky }], t0: 3.87, t1: 5.0, label: "Slips past" },
+          { parts: [{ s: "Sky " }, { s: "between", c: K.sky }, { s: " the stones" }], t0: 5.3, t1: 6.8, label: "Sky between the stones" },
+          { parts: [{ s: "Like " }, { s: "real", c: K.sky }, { s: " stone" }], t0: 7.05, t1: 1e9, label: "Like real stone" },
+        ],
+      };
+      await boot3({ id: "hero3-fix-final", W: 1920, H: 1080, duration: 8.8, make: makeFix3, L });
+    </script>
+  </body>
+</html>

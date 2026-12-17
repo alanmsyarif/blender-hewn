@@ -54,7 +54,7 @@
     43.8
    ],
    "vo_at": 37.35,
-   "source": "hero2d_busted.mp4"
+   "source": "hero3_busted.mp4"
   },
   {
    "name": "s06_fix",
@@ -65,7 +65,7 @@
     52.18
    ],
    "vo_at": 47.25,
-   "source": "motion3_fix.mp4"
+   "source": "hero3_fix.mp4"
   },
   {
    "name": "s07_pixels",
@@ -76,7 +76,7 @@
     55.36
    ],
    "vo_at": 56.2,
-   "source": "hero2d_pixels.mp4"
+   "source": "hero3_pixels.mp4"
   },
   {
    "name": "s08_lookagain",

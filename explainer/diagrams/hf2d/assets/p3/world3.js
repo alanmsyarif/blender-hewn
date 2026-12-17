@@ -93,6 +93,12 @@ export function buildWorld3(stage, W, H, o = {}) {
   const sweepPaths = [];
   for (const [w, a, inside] of [[220, 0.022, true], [150, 0.026, true], [100, 0.03, true], [66, 0.034, true], [42, 0.04, true], [26, 0.05, true], [22, 0.07, false], [9, 0.16, false], [2.6, 1, false]]) sweepPaths.push(el('path', { d: '', fill: 'none', stroke: 'url(#sweepGrad)', 'stroke-width': w, 'stroke-opacity': a, ...ns }, inside ? sweepIn : sweepG));
   const idxAt = (x) => { let lo = 0, hi = top.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (top[m][0] < x) lo = m + 1; else hi = m; } return lo; };
+  // the same pass along the smooth skin, in the iron-oxide tone (the "ordinary" accent) : what ordinary parallax shows as the edge, lit once
+  const ssw = el('linearGradient', { id: 'skinSweepGrad', gradientUnits: 'userSpaceOnUse', x1: 0, y1: 0, x2: 1, y2: 0 }, defs);
+  el('stop', { offset: 0, 'stop-color': K.ox2, 'stop-opacity': 0 }, ssw); el('stop', { offset: 0.55, 'stop-color': K.ox2, 'stop-opacity': 0.6 }, ssw); el('stop', { offset: 1, 'stop-color': '#fff1e9', 'stop-opacity': 1 }, ssw);
+  const skinSweepG = el('g', { style: 'display:none' }, cam);
+  const skinSweepPaths = [[46, 0.05], [20, 0.12], [7, 0.3], [2.6, 1]].map(([wd, a]) => el('path', { d: '', fill: 'none', stroke: 'url(#skinSweepGrad)', 'stroke-width': wd, 'stroke-opacity': a, ...ns }, skinSweepG));
+  const dIdx = (x) => Math.max(0, Math.min(dome.length - 1, Math.round((x - xL) / 25)));
 
   // ---- screen-space layers --------------------------------------------------------------------------------------------------------------------------
   const view = { x: 0, y: 0, z: 1 };
@@ -136,6 +142,15 @@ export function buildWorld3(stage, W, H, o = {}) {
       const d = poly(top.slice(i0, i1 + 1).filter((_, i) => i % 2 === 0));
       for (const p of sweepPaths) p.setAttribute('d', d);
       sw.setAttribute('x1', f2(x0)); sw.setAttribute('x2', f2(x1));
+    },
+    // the sweep along the smooth skin, from x0 (tail, transparent) to x1 (head)
+    skinSweep(x0, x1, a = 1) {
+      if (a <= 0.003 || x1 <= x0 + 2) { skinSweepG.style.display = 'none'; return; }
+      skinSweepG.style.display = '';
+      skinSweepG.setAttribute('opacity', f2(a));
+      const d = poly(dome.slice(dIdx(x0), dIdx(x1) + 1));
+      for (const p of skinSweepPaths) p.setAttribute('d', d);
+      ssw.setAttribute('x1', f2(x0)); ssw.setAttribute('x2', f2(x1));
     },
     // y of the real outline at world x
     topY(x) { const i = idxAt(x); if (i <= 0) return top[0][1]; const a = top[i - 1], b = top[i]; return lerp(a[1], b[1], (x - a[0]) / Math.max(1e-6, b[0] - a[0])); },

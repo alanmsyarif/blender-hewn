@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Hewn explainer : Pixel by pixel, final clip (6.2 s slot), 1920x1080, premium look</title>
+    <script src="assets/gsap-3.14.2.min.js"></script>
+    <style>
+      @font-face { font-family: "Bricolage Grotesque"; font-weight: 700; src: url("assets/fonts/BricolageGrotesque-Bold.ttf"); }
+      @font-face { font-family: "JetBrains Mono"; font-weight: 400; src: url("assets/fonts/JetBrainsMono-Regular.ttf"); }
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      html, body { width: 1920px; height: 1080px; overflow: hidden; background: #151618; }
+      #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; }
+      #stages { position: absolute; inset: 0; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="hero3-pixels-final" data-start="0" data-duration="6.2" data-width="1920" data-height="1080">
+      <section id="stages" class="clip" data-start="0" data-duration="6.2" data-track-index="1"></section>
+    </div>
+    <script type="module">
+      import { boot3 } from "./assets/p3/boot3.js";
+      import { makePixels3 } from "./assets/p3/scenes3.js";
+      import { track, lerp } from "./assets/kit.js";
+      // The rough-cut slot : 6.2 s ; the voice-over : "Do that for every pixel, and the edge follows the stones." 0.32-3.32.
+      // The row fills until about 3.3 s (the tiles come in 0.35-2.1, the seven Hewn pixels turn sky 2.35-3.3), then a slow push-in holds to the end,
+      // on a clean frame (no headline) : the next shot is the photoreal one.
+      const L = {
+        duration: 6.2,
+        T: { fill0: 0.35, fillK: 0.045, fillR: 0.18, p0: 2.35, dp: 0.14, wave: 4.3, edgeA: 1.7, labA: 0.45, labB: 0.57, labC0: 0.6, labC1: 2.65, labE0: 1.75, labE1: 2.6, h1: [0.35, 2.05], h2: [2.4, 5.0] },
+        cam: ({ W, H, mid, yA, yB }) => ({
+          camX: track([[0, W / 2], [3.0, W / 2, "none"], [6.2, lerp(W / 2, mid, 0.8), "sine.inOut"]]),
+          camY: track([[0, H * 0.5], [3.0, H * 0.5, "none"], [6.2, lerp(H * 0.5, (yA + yB) / 2, 0.6), "sine.inOut"]]),
+          camZ: track([[0, 1.0], [3.0, 1.0, "none"], [6.2, 1.3, "sine.inOut"]]),
+        }),
+      };
+      await boot3({ id: "hero3-pixels-final", W: 1920, H: 1080, duration: 6.2, make: makePixels3, L });
+    </script>
+  </body>
+</html>
