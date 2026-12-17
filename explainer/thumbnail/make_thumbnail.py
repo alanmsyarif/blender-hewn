@@ -119,13 +119,76 @@ def thumb_b():
     tag(im)
     return finish(im, "thumb_b")
 
+BLENDER_ORANGE = (232, 125, 13)
+
+def pill(im, cx, cy, text, px=40, fill=BLENDER_ORANGE, colour=(255, 255, 255)):
+    d = ImageDraw.Draw(im)
+    f = font("BricolageGrotesque-ExtraBold.ttf", px)
+    w = d.textlength(text, font=f)
+    h = px * 1.45 * S
+    d.rounded_rectangle((cx - w / 2 - 22 * S, cy - h / 2, cx + w / 2 + 22 * S, cy + h / 2), h / 2, fill=fill)
+    d.text((cx, cy + 2 * S), text, font=f, fill=colour, anchor="mm")
+
+def wireframe(im, cx=962, r=112, y_top=0, y_bot=838, horizon=630, segs=32, ring=88, half="right"):
+    """Edit-mode style wireframe of the middle post's low-poly tube, drawn over its right half (source px)."""
+    lay = Image.new("RGBA", im.size, (0, 0, 0, 0)); d = ImageDraw.Draw(lay)
+    shade = Image.new("RGBA", im.size, (0, 0, 0, 0)); ds = ImageDraw.Draw(shade)
+    sag = lambda y: 0.05 * (y - horizon)            # ellipse half-height of a ring at height y
+    def P(x, y):
+        return to_thumb(x, y)
+    # darken the half so the wires read
+    poly = [P(cx, y_top)] + [P(cx + r * np.sin(a), y_bot + sag(y_bot) * np.cos(a)) for a in np.linspace(0, np.pi / 2, 20)] + [P(cx + r, y_top)]
+    poly = [P(cx, y_top), P(cx + r + 1, y_top)] + [P(cx + r * np.sin(a), y_bot + sag(y_bot) * np.cos(a)) for a in np.linspace(np.pi / 2, 0, 20)]
+    ds.polygon(poly, fill=(10, 12, 16, 95))
+    im.alpha_composite(shade)
+    col = (235, 238, 242, 170)
+    for k in range(segs // 4 + 1):                  # verticals on the front-right quarter
+        a = k * 2 * np.pi / segs
+        x = cx + r * np.sin(a)
+        yb = y_bot + sag(y_bot) * np.cos(a)
+        d.line([P(x, y_top), P(x, yb)], fill=col, width=2 * S if k else 3 * S)
+    y = y_bot
+    while y > y_top:                                 # rings
+        pts = [P(cx + r * np.sin(a), y + sag(y) * np.cos(a)) for a in np.linspace(0, np.pi / 2, 24)]
+        d.line(pts, fill=col, width=2 * S)
+        for a in np.arange(0, np.pi / 2 + 1e-6, 2 * np.pi / segs):   # vertices
+            vx, vy = P(cx + r * np.sin(a), y + sag(y) * np.cos(a))
+            d.rectangle((vx - 3 * S, vy - 3 * S, vx + 3 * S, vy + 3 * S), fill=(0, 0, 0, 255), outline=(255, 255, 255, 230), width=1 * S)
+        y -= ring
+    im.alpha_composite(lay)
+    # the split line down the middle of the post, in Blender's active-orange
+    d2 = ImageDraw.Draw(im)
+    d2.line([P(cx, y_top), P(cx, y_bot + sag(y_bot))], fill=BLENDER_ORANGE, width=4 * S)
+
+def thumb_c():
+    im = base()
+    wireframe(im)
+    scrim_top(im, 0.46, 0.85)
+    pill(im, W * S / 2, 54 * S, "BLENDER", px=42)
+    shadow_text(im, (W * S / 2, 178 * S), [("Only one is", CHALK), ("real.", SKY)],
+                font("BricolageGrotesque-ExtraBold.ttf", 112))
+    numbered(im)
+    # mono call-out on the wire half
+    d = ImageDraw.Draw(im)
+    f = font("JetBrainsMono-SemiBold.ttf", 24)
+    x, y = to_thumb(962 + 125, 760)
+    lab = "just a tube"
+    lw = d.textlength(lab, font=f)
+    d.rounded_rectangle((x, y - 21 * S, x + lw + 28 * S, y + 21 * S), 8 * S, fill=BASALT + (230,))
+    d.text((x + 14 * S, y), lab, font=f, fill=ORANGE, anchor="lm")
+    tag(im)
+    return finish(im, "thumb_c")
+
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
     a, b = thumb_a(), thumb_b()
+    c = thumb_c()
     sheet = Image.new("RGB", (W, H * 2 + 20), BASALT)
     sheet.paste(a, (0, 0)); sheet.paste(b, (0, H + 20))
     sheet.save(OUT / "thumb_compare.jpg", quality=90)
     # the small size people actually see in a feed
-    small = Image.new("RGB", (2 * 336 + 20, 188), BASALT)
+    small = Image.new("RGB", (3 * 336 + 40, 188), BASALT)
+    small.paste(c.resize((336, 188), Image.LANCZOS), (712, 0))
     small.paste(a.resize((336, 188), Image.LANCZOS), (0, 0)); small.paste(b.resize((336, 188), Image.LANCZOS), (356, 0))
+    small.paste(c.resize((336, 188), Image.LANCZOS), (712, 0))
     small.save(OUT / "thumb_feed_size.png")
