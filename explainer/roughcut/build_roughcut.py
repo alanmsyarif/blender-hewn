@@ -314,6 +314,195 @@ CLIP_SCENES = {  # name: (clip file, duration, vo window, vo offset)
 ORDER = ["s01_hook", "s02_reveal", "s03_heightmap", "s04_busted", "s05_why", "s06_fix",
          "s07_pixels", "s08_lookagain", "s09_barrel", "s10_goodtoknow", "s11_getit"]
 
+# ---------------------------------------------------------------- sound
+AUD = RC / "audio"
+SFX = {  # name: (file, gain dB)  -- raw loudness: whoosh -23.5, tick -28.9, shimmer -25.4, boom -17.1, clock -26.5 LUFS
+    "whoosh": ("sfx_whoosh.mp3", -3.0), "whoosh_soft": ("sfx_whoosh.mp3", -11.0),
+    "tick": ("sfx_tick.mp3", -2.0), "tick_soft": ("sfx_tick.mp3", -8.0),
+    "shimmer": ("sfx_shimmer.mp3", 1.0), "boom": ("sfx_boom.mp3", -4.0), "boom_soft": ("sfx_boom.mp3", -12.0),
+    "clock": ("sfx_clock.mp3", -1.0),
+}
+AMBIENT_SCENES = ("s01_hook", "s02_reveal", "s04_busted", "s08_lookagain")  # the photoreal beach shots
+MUSIC_DB, AMB_DB = -9.0, 4.0
+MUSIC_SKIP = 2.6  # start the bed 2.6 s in, so its drop (9.0 s into the track) lands on the reveal boom at 6.4 s
+
+def vo_stem(plan, t0):
+    """VO slices placed per scene -> out/vo_track.wav, levelled to -16 LUFS."""
+    vo = AUD / "vo_full.mp3"
+    inputs, filt = [], []
+    for k, p in enumerate(plan):
+        a, b = p["vo"]
+        inputs += ["-ss", f"{a:.3f}", "-to", f"{b:.3f}", "-i", str(vo)]
+        ms = int(p["vo_at"] * 1000)
+        filt.append(f"[{k}:a]aresample=48000,afade=t=in:d=0.02,afade=t=out:st={b - a - 0.04:.3f}:d=0.04,adelay={ms}|{ms}[a{k}]")
+    mix = "".join(f"[a{k}]" for k in range(len(plan)))
+    filt.append(f"{mix}amix=inputs={len(plan)}:normalize=0,apad,atrim=0:{t0:.3f},loudnorm=I=-16:TP=-2:LRA=11,aresample=48000[vo]")
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", *inputs, "-filter_complex", ";".join(filt),
+                    "-map", "[vo]", "-ar", "48000", "-ac", "2", str(OUT / "vo_track.wav")], check=True)
+
+def sound_cues(plan):
+    """(time s, sfx name, pitch ratio) for the whole cut, from scene cuts, hand cues and the clips' beats.json."""
+    st = {p["name"]: p["start"] for p in plan}
+    cues = []
+    add = lambda t, n, pitch=1.0: cues.append([round(t, 3), n, pitch])
+    for p in plan[2:]:                                   # a whoosh into every cut (s02 gets the boom instead)
+        add(p["start"] - 0.28, "whoosh")
+    s = st["s01_hook"]
+    for k in range(3):                                   # the 3-2-1 countdown
+        add(s + 3.0 + 0.66 * k, "clock", 1.0 + 0.06 * k)
+    s = st["s02_reveal"]
+    add(s + 1.40, "boom")                                # "Two are fake."
+    add(s + 4.05, "tick"); add(s + 6.55, "tick")         # caption beats
+    add(s + 9.0, "tick"); add(s + 11.0, "shimmer")       # 8 thousand / 6 million triangles
+    add(s + 16.45, "shimmer")                            # "And it's free."
+    s = st["s03_heightmap"]
+    add(s + 0.7, "tick_soft"); add(s + 1.1, "tick_soft", 1.12)
+    add(s + 3.3, "tick", 1.15); add(s + 4.5, "tick", 0.85)   # white is high / black is deep
+    s = st["s04_busted"]
+    add(s + 4.6, "boom_soft"); add(s + 4.6, "tick")      # freeze on the smooth edge
+    add(s + 5.7, "whoosh_soft"); add(s + 5.8, "shimmer") # swap to real geometry
+    s = st["s08_lookagain"]
+    add(s + 3.25, "shimmer"); add(s + 5.4, "tick")
+    s = st["s10_goodtoknow"]
+    add(s + 0.4, "tick_soft")
+    s = st["s11_getit"]
+    add(s + 0.35, "boom_soft"); add(s + 0.35, "shimmer"); add(s + 1.0, "tick_soft"); add(s + 2.6, "tick_soft")
+    cuts = [p["start"] for p in plan]
+    for scene_name, fname in (("s05_why", "hero3_busted"), ("s06_fix", "hero3_fix"), ("s07_pixels", "hero3_pixels")):
+        f = CLIPS / f"{fname}.beats.json"
+        if not f.exists():
+            continue
+        s, n_pix = st[scene_name], 0
+        for b in json.load(open(f))["beats"]:
+            t, kind, lab = s + b["t"], b["kind"], b.get("label", "")
+            if kind == "whoosh":
+                if min(abs(t - c) for c in cuts) > 0.5:
+                    add(t, "whoosh_soft")
+            elif kind == "word":
+                add(t, "tick_soft")
+            elif kind == "tap":
+                add(t, "tick")
+            elif kind == "sparkle":
+                add(t, "shimmer")
+            elif kind == "pixel":
+                if "sky" in lab and scene_name == "s06_fix":
+                    add(t, "shimmer")
+                else:                                     # a run of pixels: ticks that climb in pitch
+                    add(t, "tick_soft" if scene_name == "s05_why" else "tick", round(1.0 + 0.06 * n_pix, 3))
+                    n_pix += 1
+        if scene_name == "s07_pixels":
+            add(s + 3.3, "shimmer")                       # the whole edge has moved in
+    cues.sort()
+    return cues
+
+def _loudnorm(args_in, chain, target):
+    """Two-pass loudnorm: measure, then apply linearly."""
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-y", *args_in, "-filter_complex",
+                        chain + f",loudnorm=I={target}:TP=-1.5:LRA=11:print_format=json[o]", "-map", "[o]", "-f", "null", "-"],
+                       capture_output=True, text=True, check=True)
+    m = json.loads(r.stderr[r.stderr.rindex("{"):r.stderr.rindex("}") + 1])
+    return (f",loudnorm=I={target}:TP=-1.5:LRA=11:linear=true:measured_I={m['input_i']}:measured_TP={m['input_tp']}"
+            f":measured_LRA={m['input_lra']}:measured_thresh={m['input_thresh']}:offset={m['target_offset']}")
+
+SR = 48000
+
+def _decode(path):
+    """any audio file -> float32 stereo array (n, 2) at 48 kHz."""
+    r = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(path), "-f", "f32le", "-ac", "2", "-ar", str(SR), "-"],
+                       capture_output=True, check=True)
+    return np.frombuffer(r.stdout, np.float32).reshape(-1, 2).copy()
+
+def _db(x):
+    return 10 ** (x / 20)
+
+def _ramp(n, spans, f=0.6):
+    t = np.arange(n) / SR
+    g = np.zeros(n, np.float32)
+    for a, b in spans:
+        g = np.maximum(g, np.clip(np.minimum((t - a) / f, (b - t) / f), 0, 1))
+    return g
+
+def _duck_env(vo, n, hold=0.25, att=0.08, rel=0.45):
+    """0..1 envelope that is 1 while the VO speaks (50 ms RMS gate, hold, attack/release smoothing)."""
+    hop = SR // 100
+    mono = vo[:, 0] if vo.ndim == 2 else vo
+    frames = len(mono) // hop
+    rms = np.sqrt(np.mean(mono[:frames * hop].reshape(frames, hop) ** 2, axis=1) + 1e-12)
+    on = (20 * np.log10(rms) > -42).astype(np.float32)
+    k = int(hold * 100)
+    on = np.array([on[max(0, i - k):i + 1].max() for i in range(frames)], np.float32)  # hold
+    env = np.zeros(frames, np.float32); e = 0.0
+    ca, cr = 1 - math.exp(-1 / (att * 100)), 1 - math.exp(-1 / (rel * 100))
+    for i in range(frames):
+        e += (on[i] - e) * (ca if on[i] > e else cr)
+        env[i] = e
+    full = np.interp(np.arange(n) / hop, np.arange(frames), env).astype(np.float32)
+    return full
+
+def _write(path, x):
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "f32le", "-ar", str(SR), "-ac", "2", "-i", "-",
+                    "-c:a", "pcm_s24le", str(path)], input=np.ascontiguousarray(x, np.float32).tobytes(), check=True)
+
+def mix_audio(t0, cues):
+    """VO + music bed ducked under the VO + beach ambience under the photoreal shots + SFX -> out/mix.wav (-14 LUFS)."""
+    n = int(round(t0 * SR))
+    fit = lambda x: np.pad(x, ((0, max(0, n - len(x))), (0, 0)))[:n]
+    vo = fit(_decode(OUT / "vo_track.wav"))
+    # music: skip the first MUSIC_SKIP s, -9 dB, ducked a further 7 dB while the VO speaks, 0.4 s fade in, 3 s fade out at the end
+    mus = fit(_decode(AUD / "music_bed.mp3")[int(MUSIC_SKIP * SR):]) * _db(MUSIC_DB)
+    duck = _duck_env(vo, n)
+    t = np.arange(n) / SR
+    mus *= (1 - (1 - _db(-7)) * duck)[:, None]
+    mus *= np.clip(t / 0.4, 0, 1)[:, None] * np.clip((t0 - t) / 3.0, 0, 1)[:, None]
+    # ambience: the 20 s loop tiled with a 1 s crossfade, on during the photoreal scenes
+    loop = _decode(AUD / "amb_beach.mp3"); xf = SR
+    amb = loop.copy()
+    while len(amb) < n:
+        w = np.linspace(0, 1, xf, dtype=np.float32)[:, None]
+        amb = np.concatenate([amb[:-xf], amb[-xf:] * (1 - w) + loop[:xf] * w, loop[xf:]])
+    amb = amb[:n] * _db(AMB_DB) * _ramp(n, AMB_SPANS)[:, None]
+    # sfx
+    sfx = np.zeros((n, 2), np.float32)
+    cache = {}
+    for tc, name, pitch in cues:
+        f, gain = SFX[name]
+        if f not in cache:
+            cache[f] = _decode(AUD / f)
+        x = cache[f]
+        if pitch != 1.0:  # varispeed: higher pitch, shorter
+            idx = np.arange(0, len(x) - 1, pitch)
+            x = np.stack([np.interp(idx, np.arange(len(x)), x[:, c]) for c in (0, 1)], 1)
+        i0 = int(tc * SR)
+        if i0 >= n:
+            continue
+        seg = x[:n - i0] * _db(gain)
+        sfx[i0:i0 + len(seg)] += seg
+    for nm, x in (("vo", vo), ("music", mus), ("amb", amb), ("sfx", sfx)):
+        _write(OUT / f"stem_{nm}.wav", x)
+    pre = OUT / "mix_pre.wav"
+    _write(pre, vo + mus + amb + sfx)
+    ln = _loudnorm(["-i", str(pre)], "[0:a]anull", -14)
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(pre), "-filter_complex", "[0:a]anull" + ln + ",aresample=48000[o]",
+                    "-map", "[o]", "-ar", "48000", "-c:a", "pcm_s24le", str(OUT / "mix.wav")], check=True)
+    pre.unlink()
+
+AMB_SPANS = []
+def _merge(spans):
+    out = []
+    for a, b in spans:
+        if out and a <= out[-1][1] + 1e-6:
+            out[-1] = (out[-1][0], b)
+        else:
+            out.append((a, b))
+    return out
+def _amb_spans(t0):
+    return AMB_SPANS
+
+def _smooth_gate(spans, f=0.6):
+    """volume expression: 1 inside each span with linear f-second ramps, 0 outside."""
+    parts = [f"clip(min((t-{a:.2f})/{f},({b:.2f}-t)/{f}),0,1)" for a, b in spans]
+    return "max(" * (len(parts) - 1) + parts[0] + "".join(f",{p})" for p in parts[1:]) if parts else "0"
+
 def main():
     global TEXCACHE
     only = set(sys.argv[1:])  # optional: render only these scene names (others reuse their segments)
@@ -341,20 +530,14 @@ def main():
     lst.write_text("".join(f"file '{p['name']}.mp4'\n" for p in plan))
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lst),
                     "-c", "copy", str(OUT / "video_only.mp4")], check=True)
-    vo = RC / "audio" / "vo_full.mp3"
-    inputs, filt = [], []
-    for k, p in enumerate(plan):
-        a, b = p["vo"]
-        inputs += ["-ss", f"{a:.3f}", "-to", f"{b:.3f}", "-i", str(vo)]
-        ms = int(p["vo_at"] * 1000)
-        filt.append(f"[{k}:a]aresample=48000,afade=t=in:d=0.02,afade=t=out:st={b - a - 0.04:.3f}:d=0.04,adelay={ms}|{ms}[a{k}]")
-    mix = "".join(f"[a{k}]" for k in range(len(plan)))
-    filt.append(f"{mix}amix=inputs={len(plan)}:normalize=0,apad,atrim=0:{t0:.3f},loudnorm=I=-14:TP=-1.5:LRA=11[vo]")
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", *inputs, "-filter_complex", ";".join(filt),
-                    "-map", "[vo]", "-ar", "48000", str(OUT / "vo_track.wav")], check=True)
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(OUT / "video_only.mp4"), "-i", str(OUT / "vo_track.wav"),
+    AMB_SPANS[:] = _merge([(p['start'], p['start'] + p['dur']) for p in plan if p['name'] in AMBIENT_SCENES])
+    vo_stem(plan, t0)
+    cues = sound_cues(plan)
+    mix_audio(t0, cues)
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(OUT / "video_only.mp4"), "-i", str(OUT / "mix.wav"),
                     "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart",
                     str(OUT / "hewn_roughcut.mp4")], check=True)
+    (OUT / "sound_cues.json").write_text(json.dumps(cues, indent=1))
     (OUT / "edl.json").write_text(json.dumps(dict(total=round(t0, 3), scenes=plan), indent=1))
     print("total", round(t0, 2), "s")
 
