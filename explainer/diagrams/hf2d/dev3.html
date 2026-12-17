@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head><meta charset="UTF-8" /><title>hf2d dev (new look)</title>
+<script src="assets/gsap-3.14.2.min.js"></script>
+<style>
+@font-face { font-family: "Bricolage Grotesque"; font-weight: 700; src: url("assets/fonts/BricolageGrotesque-Bold.ttf"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 400; src: url("assets/fonts/JetBrainsMono-Regular.ttf"); }
+*{box-sizing:border-box;margin:0;padding:0} html,body{overflow:hidden;background:#151618}
+#root{position:relative;width:1920px;height:1080px;overflow:hidden} #stages{position:absolute;inset:0}
+</style></head><body>
+<div id="root"><section id="stages"></section></div>
+<script type="module">
+import { boot3 } from './assets/p3/boot3.js';
+import * as SC from './assets/p3/scenes3.js';
+const q = new URLSearchParams(location.search);
+const name = q.get('scene') || 'fix';
+const make = { fix: SC.makeFix3, busted: SC.makeBusted3, pixels: SC.makePixels3 }[name];
+await boot3({ id: 'dev3', W: 1920, H: 1080, duration: +(q.get('d') || 10), make, L: JSON.parse(q.get('L') || '{}') });
+</script></body></html>

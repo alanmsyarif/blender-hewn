@@ -15,6 +15,11 @@ What is asserted (exit code 1 when anything fails) :
   D. the deliverables : PNG sizes, MP4 specs (H.264, yuv420p, 30 fps, CRF read from the x264 settings), and every beats.json entry has
      frame == round(t * fps) and lies inside the video.
 
+  E. the premium look (hf2d/STYLE3.md) : its four style PNGs and the Fix motion test (specs, beats), the traced silhouette really lies on the
+     stone / sky boundary of the render, the new scenes take their verdicts from the same data (volley 338..348 = pixels ordinary parallax paints,
+     the changed tiles 342..348 = the port's slips, the pixel that turns sky = the hero pixel 345), the caption sample is reproducible from
+     caption3.py, and the numbers in STYLE3.md are the ones in the code.
+
 The stylisations that are NOT asserted are listed in the report : the colours, Ray / the eye / the pixel tile (story elements), and the
 ~1 mm smoothing of the outline line (C shows it changes no verdict).
 """
@@ -256,6 +261,93 @@ for key, (W_, H_, dur) in cfg.items():
               bool(pxs) and all(p in set(mesh) and a_p[p] == 1 for p in pxs) and 345 in pxs, 'beats %s' % pxs)
     else:
         check('%s : the pixel that turns sky (%d) is one of the port\'s slipping pixels' % (name, HERO), pxs == [HERO] and HERO in slips, 'beats %s' % pxs)
+
+
+# ---- E -------------------------------------------------------------------------------------------------------------------------------
+print('E. the premium look (hf2d/STYLE3.md)')
+P3 = os.path.join(HERE, 'hf2d', 'assets', 'p3')
+for pat in ('style3_busted.png', 'style3_fix.png', 'style3_pixels.png', 'style3_caption.png'):
+    f = os.path.join(OUT, pat)
+    if not os.path.exists(f):
+        check(pat, False, 'missing')
+    elif Image is not None:
+        im = Image.open(f)
+        check('%s is 1920x1080 RGB' % pat, im.size == (1920, 1080) and im.mode == 'RGB', '%s %s' % (im.size, im.mode))
+
+mp = os.path.join(OUT, 'motion3_fix.mp4')
+nfr = None
+if not os.path.exists(mp):
+    check('motion3_fix.mp4', False, 'missing')
+else:
+    s_ = probe(mp)
+    num, den = map(int, s_['r_frame_rate'].split('/'))
+    fps_, dur_, crf_ = num / den, float(s_['duration']), crf_of(mp)
+    nfr = int(s_['nb_read_frames'])
+    check('motion3_fix.mp4 : h264 yuv420p %sx%s @ %g fps, %d frames = %.2f s (a 6..8 s motion test), CRF %s' % (s_['width'], s_['height'], fps_, nfr, dur_, crf_),
+          s_['codec_name'] == 'h264' and s_['pix_fmt'] == 'yuv420p' and (int(s_['width']), int(s_['height'])) == (1920, 1080) and fps_ == 30
+          and crf_ is not None and crf_ <= 16 and nfr == round(dur_ * 30) and 6 <= dur_ <= 8.0001)
+    pdur = set(re.findall(r'data-duration="([0-9.]+)"', open(os.path.join(HERE, 'hf2d', 'fix3.html')).read()))
+    check('fix3.html : data-duration %s = the video (%g s)' % (sorted(pdur), dur_), pdur == {'%g' % dur_})
+    bj = os.path.join(OUT, 'motion3_fix.beats.json')
+    if not os.path.exists(bj):
+        check('motion3_fix.beats.json', False, 'missing (node hf2d/make_beats3.mjs)')
+    else:
+        b = json.load(open(bj))
+        bad = [x for x in b['beats'] if x['frame'] != int(math.floor(x['t'] * b['fps'] + 0.5 + 1e-9)) or not 0 <= x['frame'] < nfr]
+        kinds = sorted({x['kind'] for x in b['beats']})
+        check('motion3_fix.beats.json : %d beats, frame = round(t * fps) and inside the video' % len(b['beats']), not bad and b['frames'] == nfr, 'kinds %s' % kinds)
+        pxs = sorted({x['pixel'] for x in b['beats'] if x['kind'] == 'pixel'})
+        check('motion3_fix.beats.json : the pixel that turns sky is %s = the hero pixel %d, one of the port\'s slipping pixels' % (pxs, HERO), pxs == [HERO] and HERO in slips)
+        flip = [x for x in b['beats'] if x['kind'] == 'pixel'][0]['t']
+        check('the payoff (pixel turns sky, %.2f s) is not the last frame : the label is held %.2f s, at least 1.2 s' % (flip, dur_ - flip), dur_ - flip >= 1.2)
+
+# the new scenes stand on the same data as the old ones
+w3 = open(os.path.join(P3, 'world3.js')).read()
+s3 = open(os.path.join(P3, 'scenes3.js')).read()
+check('world3.js : the line of sight and its crossings come from the port\'s hero line (geo.js), they are not typed in',
+      "from '../geo.js'" in w3 and re.search(r'LINE_Y\s*=\s*hero\.in\[1\]', w3) is not None and re.search(r'X_IN\s*=\s*hero\.in\[0\],\s*X_OUT\s*=\s*hero\.out\[0\]', w3) is not None)
+m = re.search(r'for \(let p = (\d+), i = 0; p <= (\d+); p\+\+, i\+\+\)', s3)
+vol = list(range(int(m.group(1)), int(m.group(2)) + 1)) if m else []
+check('Busted (premium) : the volley %s ends at pix(p).in, and every volley pixel is a mesh pixel that ordinary parallax stops and paints (alpha_plain = 1), the hero pixel among them' % ('%d..%d' % (vol[0], vol[-1]) if vol else '?'),
+      bool(vol) and 'b: q.in' in s3 and all(p in set(mesh) and a_p[p] == 1 for p in vol) and HERO in vol)
+m = re.search(r'changed = p >= (\d+) && p <= (\d+)', s3)
+chg = list(range(int(m.group(1)), int(m.group(2)) + 1)) if m else []
+check('Pixels (premium) : the changed tiles %s are exactly the pixels the port changes (%d..%d), colours from col_plain / col_hewn' % ('%d..%d' % (chg[0], chg[-1]) if chg else '?', slips[0], slips[-1]),
+      chg == slips and 'colPlain' in s3 and 'colHewn' in s3 and 'q.hewnHit' in s3 and 'q.plainHit' in s3)
+
+ed = load_js(os.path.join(P3, 'edge_hewn.js'))
+if Image is not None:
+    still = Image.open(os.path.join(REPO, ed['src'])).convert('RGB')
+    rgb = np.asarray(still).astype(float)
+    vbr = rgb[..., 2] - rgb[..., 0]                   # B - R : the sky mask of make_edge.py (> 18 = sky)
+    onedge = sum(1 for k, x in enumerate(ed['x']) if vbr[ed['y0'] + k * ed['step'], int(math.floor(x)) - 3] <= 18 < vbr[ed['y0'] + k * ed['step'], int(math.floor(x)) + 4])
+    check('edge_hewn.js : the %d traced points of the opening lie on the stone / sky boundary of the real render (stone 3 px inside, sky 4 px outside)' % len(ed['x']),
+          still.size == (ed['w'], ed['h']) and onedge == len(ed['x']), '%d/%d' % (onedge, len(ed['x'])))
+
+# the caption sample is reproducible from caption3.py, and STYLE3.md quotes the numbers of the code
+import importlib.util
+import tempfile
+sys.dont_write_bytecode = True                  # do not leave a __pycache__ next to caption3.py
+spec = importlib.util.spec_from_file_location('caption3', os.path.join(HERE, 'hf2d', 'caption3.py'))
+c3 = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(c3)
+if Image is not None and os.path.exists(os.path.join(OUT, 'style3_caption.png')):
+    with tempfile.TemporaryDirectory() as td:
+        c3.sample(os.path.join(REPO, 'explainer', 'stills', 'hero_post_hewn.jpg'), os.path.join(td, 'c.png'))
+        a_ = np.asarray(Image.open(os.path.join(td, 'c.png')).convert('RGB')).astype(int)
+    b_ = np.asarray(Image.open(os.path.join(OUT, 'style3_caption.png')).convert('RGB')).astype(int)
+    check('style3_caption.png is exactly what caption3.py renders (max pixel difference %d)' % np.abs(a_ - b_).max(), a_.shape == b_.shape and np.abs(a_ - b_).max() == 0)
+md = open(os.path.join(HERE, 'hf2d', 'STYLE3.md')).read().replace('\u2212', '-')
+look = open(os.path.join(P3, 'look.js')).read()
+Kblock = re.search(r'export const K = \{(.*?)\};', look, re.S).group(1)
+hexes = sorted(set(re.findall(r"#[0-9a-fA-F]{6}", Kblock)))
+miss = [h for h in hexes if h.lower() not in md.lower()]
+check('STYLE3.md lists every colour of the palette in look.js (%d)' % len(hexes), not miss, 'missing %s' % miss if miss else '')
+need = ['%g px' % c3.SIZE, 'baseline y = %d' % c3.BASELINE, '%g em' % c3.TRACKING, '%d ms' % round(c3.T_IN * 1000), '%d ms' % round(c3.STAGGER * 1000), '%g px' % c3.SLIDE_IN,
+       '%d ms' % round(c3.T_OUT * 1000), '%g px' % c3.SLIDE_OUT, '%d %%' % round(c3.SCRIM[0] * 100), '%.2f' % c3.SCRIM[1], 'BricolageGrotesque-Bold.ttf']
+need += ['%d px' % int(re.search(r'size = (\d+), t0, t1', look).group(1)), '%d ms' % round(float(re.search(r'stagger = ([0-9.]+)', look).group(1)) * 1000), '%d px' % int(re.search(r'LABEL_PX = (\d+)', look).group(1))]
+miss = [n for n in need if n not in md]
+check('STYLE3.md quotes the numbers of caption3.py (size, tracking, baseline, timings, scrim) and look.js (headline, label size)', not miss, 'missing %s' % miss if miss else '')
 
 print('\n%s' % ('ALL CHECKS PASSED' if not FAILS else 'FAILED : ' + '; '.join(FAILS)))
 sys.exit(1 if FAILS else 0)
