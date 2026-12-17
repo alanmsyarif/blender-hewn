@@ -4,3 +4,6 @@ work/
 explainer/diagrams/cache/
 explainer/**/out/*.mov
 explainer/**/.hyperframes/
+explainer/roughcut/out/seg/
+explainer/roughcut/out/video_only.mp4
+explainer/roughcut/out/vo_track.wav
