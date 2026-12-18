@@ -315,6 +315,8 @@ def make_world(sundir, strength=1.0, glow=14.0, backdrop='green', green_gain=3.0
         # sky light that reaches the forest has been through leaves : green-filtered overhead, so shadows and the fog's ambient get
         # green bounce from the light itself (no colour grade). Weight = elevation of the sky direction.
         wc = G.smooth(zdir, 0.08, 0.6, 0.0, canopy)
+        lpc = G.node('ShaderNodeLightPath')
+        wc = G.math('MULTIPLY', wc, G.math('SUBTRACT', 1.0, lpc.outputs['Is Camera Ray']))   # the visible sky is not green-filtered
         ct = G.vmath('ADD', (1.0, 1.0, 1.0), G.vmath('SCALE', (CANOPY_T[0] - 1, CANOPY_T[1] - 1, CANOPY_T[2] - 1), None, scale=wc))
         hdr = G.vmath('MULTIPLY', hdr, ct)
     # a soft hazy sun : forward-peaked glow round the sun direction (the mist's own scattering is added by the volume)
@@ -363,13 +365,19 @@ def make_fog(density, center_xy, scale_len, height_len, aniso, patchy=0.0, groun
     fall = G.math('EXPONENT', G.math('MULTIPLY', d2, -1.0 / (scale_len * scale_len)))
     zc = G.math('MAXIMUM', z, 0.0)
     hfall = G.math('EXPONENT', G.math('MULTIPLY', zc, -1.0 / height_len))
-    nz = G.noise(nw.outputs['Position'], 0.12, 2.0, 0.5)
-    streak = G.math('ADD', 0.55, G.math('MULTIPLY', nz, 0.9))
-    base = G.math('MULTIPLY', G.math('MULTIPLY', fall, hfall), G.math('MULTIPLY', streak, density))
+    # several scales of noise : big banks, mid streaks, fine wisps ; and thin horizontal layers (z stretched)
+    nz = G.noise(nw.outputs['Position'], 0.12, 2.0, 0.55)
+    cxyz = G.node('ShaderNodeCombineXYZ')
+    G.feed(cxyz, 'X', G.math('MULTIPLY', x, 0.07))
+    G.feed(cxyz, 'Y', G.math('MULTIPLY', y, 0.07))
+    G.feed(cxyz, 'Z', G.math('MULTIPLY', z, 0.9))
+    nzl = G.noise(cxyz.outputs['Vector'], 1.0, 2.0, 0.5, offset=(3.0, 8.0, 1.0))
+    streak = G.math('ADD', 0.30, G.math('ADD', G.math('MULTIPLY', nz, 0.85), (G.math('MULTIPLY', nzl, 0.7) if not os.environ.get('FOG_NOLAYER') else 0.35)))
+    base = G.math('MULTIPLY', G.math('MULTIPLY', fall, hfall), G.math('MULTIPLY', streak, density * 0.95))
     if patchy > 0:
         # patchy mist : banks and clear pockets (large-scale noise, contrast pushed) + a ground-hugging layer
         n2 = G.noise(nw.outputs['Position'], 0.045, 3.0, 0.55, offset=(11.0, 3.0, 0.0))
-        bank = G.smooth(n2, 0.35, 0.68, 1.0 - patchy, 1.0 + 1.6 * patchy)
+        bank = G.smooth(n2, 0.30, 0.70, 1.0 - patchy, 1.0 + 1.6 * patchy)
         base = G.math('MULTIPLY', base, bank)
     if ground > 0:
         gl = G.math('MULTIPLY', G.math('EXPONENT', G.math('MULTIPLY', zc, -1.0 / 0.9)), G.math('MULTIPLY', fall, ground))
@@ -380,7 +388,14 @@ def make_fog(density, center_xy, scale_len, height_len, aniso, patchy=0.0, groun
     vs = G.node('ShaderNodeVolumeScatter')
     G.feed(vs, 'Density', dens)
     vs.inputs['Anisotropy'].default_value = aniso
-    vs.inputs['Color'].default_value = (0.93, 0.95, 1.0, 1.0)
+    # distance colour shift : warm (slightly golden) haze near the lens, cooler / bluer far away
+    lp = G.node('ShaderNodeLightPath')
+    fdist = G.smooth(lp.outputs['Ray Length'], 4.0, 70.0)
+    # NOTE : a camera-distance warm->cool colour shift (Ray Length) was tried : +30 % render time, so it is off by default (FOG_COL=1)
+    if not os.environ.get('FOG_COL'):
+        vs.inputs['Color'].default_value = (0.91, 0.945, 1.0, 1.0)
+    else:
+        G.feed(vs, 'Color', G.mix(fdist, (1.0, 0.95, 0.86, 1.0), (0.80, 0.90, 1.0, 1.0), color=True))
     out = G.node('ShaderNodeOutputMaterial')
     nt.links.new(vs.outputs['Volume'], out.inputs['Volume'])
     box.data.materials.append(mat)
@@ -708,9 +723,9 @@ def parse_args(argv=None):
     ap.add_argument('--green-gain', type=float, default=4.0)
     ap.add_argument('--disc', type=float, default=0.0, help='camera-only sun disc radiance (payoff shot)')
     ap.add_argument('--trees', default='real', choices=('real', 'tubes'))
-    ap.add_argument('--budget', type=float, default=0.8, help='scales the number of plants (0.3 = quick previews)')
+    ap.add_argument('--budget', type=float, default=0.7, help='scales the number of plants (0.3 = quick previews)')
     ap.add_argument('--patchy', type=float, default=0.5)
-    ap.add_argument('--extra-trees', type=int, default=22)
+    ap.add_argument('--extra-trees', type=int, default=10)
     ap.add_argument('--canopy', type=float, default=1.0, help='green filtering of the overhead sky light (0..1)')
     ap.add_argument('--ground-mist', type=float, default=0.01)
     ap.add_argument('--steps', type=int, default=64)

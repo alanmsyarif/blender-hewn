@@ -50,13 +50,37 @@ def fft_gauss(a, sigma):
     return out
 
 
-def finish_linear(a, soft=0.55, bloom=((4, 0.10), (16, 0.07), (64, 0.05)), thr=0.9, vig_ev=-0.45):
+def warp_scale(ch, s):
+    """scale one channel about the image centre by factor s (bilinear) : lateral chromatic aberration"""
+    h, w = ch.shape
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    xs = np.clip((xx - w / 2) / s + w / 2, 0, w - 1.001)
+    ys = np.clip((yy - h / 2) / s + h / 2, 0, h - 1.001)
+    x0, y0 = xs.astype(int), ys.astype(int)
+    fx, fy = xs - x0, ys - y0
+    return (ch[y0, x0] * (1 - fx) * (1 - fy) + ch[y0, x0 + 1] * fx * (1 - fy) + ch[y0 + 1, x0] * (1 - fx) * fy
+            + ch[y0 + 1, x0 + 1] * fx * fy)
+
+
+def finish_linear(a, soft=0.55, bloom=((4, 0.10), (16, 0.07), (64, 0.05)), thr=0.9, vig_ev=-0.45, ca=0.0011):
     h, w = a.shape[:2]
     k = w / W_REF
     a = np.maximum(a, 0)
     a = fft_gauss(a, soft * k)
+    if ca:   # lateral chromatic aberration : red slightly magnified, blue slightly shrunk, growing to the corners
+        a = a.copy()
+        a[..., 0] = warp_scale(a[..., 0], 1 + ca)
+        a[..., 2] = warp_scale(a[..., 2], 1 - ca)
     hi = np.maximum(a - thr, 0)
-    bl = sum(wt * fft_gauss(hi, s * k) for s, wt in bloom)
+    # irregular veiling glare : the bloom source is modulated by a low-frequency random field (dust / smear on a real lens),
+    # plus a faint horizontal smear ; the radial halos are therefore never perfectly round
+    rg = np.random.default_rng(11)
+    fld = fft_gauss(rg.normal(0, 1, (h, w, 1)).astype(np.float32), 70 * k)
+    fld = fld / max(float(fld.std()), 1e-6)
+    hi_m = hi * np.clip(1.0 + 0.55 * fld, 0.25, 2.0)
+    bl = sum(wt * fft_gauss(hi_m, s * k) for s, wt in bloom)
+    sm = np.exp(-0.5 * ((np.arange(w) - w / 2) / (140 * k)) ** 2).astype(np.float32)
+    bl = bl + 0.035 * np.stack([np.convolve(c, sm / sm.sum(), 'same') for c in hi_m[..., 0].reshape(-1, w)]).reshape(h, w, 1) * np.array([1, 0.97, 0.92], np.float32)
     a = a + bl
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
     r2 = ((xx - w / 2) / (w / 2)) ** 2 + ((yy - h / 2) / (w / 2)) ** 2          # 1.0 at the mid-edge, 1.3 at the corner
@@ -81,6 +105,20 @@ def add_grain(img8f, seed, sigma=1.1):
         return m / max(m.std(), 1e-6)
     n = 0.84 * soft(n_l) + 0.54 * soft(n_c)
     return img8f + amp * n
+
+
+def compress_grade(d):
+    """display-referred 0..255 : JPEG-ish chroma softness (chroma blurred 1.4 px, luma untouched) and slightly crushed blacks.
+    Applied to renders and reference photographs alike."""
+    k = d.shape[1] / W_REF
+    y = d @ np.array([0.299, 0.587, 0.114], np.float32)
+    cb, cr = d[..., 2] - y, d[..., 0] - y
+    cb = fft_gauss(cb[..., None], 1.4 * k)[..., 0]
+    cr = fft_gauss(cr[..., None], 1.4 * k)[..., 0]
+    g = y - 0.114 / 0.587 * cb - 0.299 / 0.587 * cr
+    out = np.stack([y + cr, g, y + cb], -1)
+    out = (out - 5.0) * (255.0 / 250.0)
+    return np.maximum(out, 0) ** 1.0
 
 
 def view_transform(lin, ev=0.0, look='AgX - Medium High Contrast'):
@@ -128,6 +166,8 @@ def process(path, outdir, ev=0.0, seed=1, grain=True, tag=None, finish=True, jpg
     if finish:
         lin = finish_linear(lin)
     d = view_transform(lin, ev)
+    if finish:
+        d = compress_grade(d)
     if grain:
         d = add_grain(d, seed)
     name = tag or os.path.splitext(os.path.basename(path))[0]

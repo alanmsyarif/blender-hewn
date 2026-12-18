@@ -1,5 +1,7 @@
 # Green forest look-dev (Hewn explainer, tree concept)
 
+> **Round 2 is the current state** (see the section "Round 2" below). `still_*_r1.jpg` are the round-1 stills; the text between here and "Round 2" describes round 1 and some of its numbers/gaps are superseded.
+
 Goal: make the tree scene a living, green forest that sits next to real photographs, **without** weakening the dark,
 backlit trunk edge against bright haze that the video is built on. This folder holds the three stills, the reference
 stills, the blind-test kit, the metrics and this log. **Nothing here claims "indistinguishable": the blind test decides
@@ -169,3 +171,72 @@ edge shot. `compare_hook/edge/payoff.jpg` = render | real | real.
 * Foliage is sprite/alpha based: no real needles-on-branch parallax; hook foreground sapling is the most obviously CG object.
 * Motion cost 180 s/frame, over target; memory is near the box limit, so a 16 GB machine is the floor for 1080p stills.
 * `anim_tree` frames have no camera finish unless post-processed.
+
+
+## Round 2 (after a blind reviewer called all six blind-test images correctly)
+
+The reviewer's tells, and what was done. Files: `still_hook/edge/payoff.jpg` (round 2), `*_r1.jpg` (round 1).
+
+| # | tell | change | state |
+|---|---|---|---|
+| 1 | uniform haze, round bloom, regular shafts | fog density now has big banks + 2-octave streaks + thin horizontal layers (z-stretched noise) + patchy pockets (`make_fog`); bloom source modulated by a low-frequency random field plus a faint horizontal smear, so halos are not round (`green_post.finish_linear`) | done; shafts are still produced by the sun lamp + trunks, I did not add a canopy gobo, so they are only softer because the density is broken up |
+| 1b | distance colour shift in the fog | implemented (Ray Length driven warm to cool scatter colour, `FOG_COL=1`) but it cost **+30 % render time** (71 s to 50 s at 8 spp), so it is OFF; fog colour is a constant slightly cool (0.91,0.945,1.0) | **not delivered** |
+| 2 | background trees: identical straight cylinders | clustered placement (5 stand centres + loners), diameter/height scaled independently (0.75-1.35 / 0.85-1.2), lean 3x, wider size range, root clusters (`root_cluster_01`, 0.26-0.4 scale) at the feet of visible trees, per-instance bark value variation and dark-green moss/lichen on the lower 4 m of background trunks (`forest_life.barkify`). Hero trunk untouched | partly: no dead lower branches / stubs (the glTF trees have their own dead-branch mesh, I did not add more), no bark detail beyond the Poly Haven texture |
+| 3 | understory clones, plastic leaves | every plant instance now gets per-instance random value (0.72-1.28 x) and hue (+-0.035) through Object Info Random in the leaf shader, mirrored half of the time, width/height scaled independently; leaf saturation x0.93; yellow-green tufts (`grass_medium_*`) re-tinted greener and darker; the foreground fir sapling clone is gone (sapling minimum distance 9.5 m, `fir_sapling_medium` 14 to 5) | done, but with the budget cut (below) the understory is sparser than round 1 |
+| 4 | ground | ground roughness 0.58-0.98 (was 0.15-0.95), specular level 0.2, sheen only on moss; 2.4x dry branches, root clusters; rocks 0.18-0.34 scale and only beyond 10 m (the smooth blob rock is gone from the payoff) | partly: no pine cones (no suitable CC0 cone model found), litter is still a texture, not geometry |
+| 5 | camera | lateral chromatic aberration (0.11 %), chroma softness 1.4 px (JPEG-like) and slightly crushed blacks (-5/255) added to `green_post`, applied identically to renders and refs (all refs were re-finished) | done |
+| - | green glow top-left of the payoff | cause: the canopy tint multiplied the whole world, so the sky seen through a gap was green. The tint now applies only to non-camera rays (Light Path Is Camera Ray) | fixed, gone in the new payoff |
+| - | reddish blotches on the hero bark | **already present in the original** `explainer/concept_tree/renders/edge_hewn.jpg` (stronger there). They come from the pine_bark texture / Hewn colour, not from this work. Not touched | not new |
+| - | green fraction | through light: translucency 0.55-0.6 on broadleaf plants, translucent tint greener, hue shifted toward green, canopy tint kept. No saturation grade | hook 0.03 to 0.05; see the finding below |
+| - | speed | scene budget 0.8 to 0.7, background trees 22 to 10 (also what makes the 1080p edge fit in RAM, though I still render it in two tiles to be safe) | see the table: 24 spp still over |
+| - | blind-test fairness | searched all Poly Haven HDRIs for fog / mist / foggy: the only misty FOREST is **misty_pines**; the others are fields / roads (misty_dawn, spruit_dawn, kloofendal, kloppenheim). misty_pines is also half of this scene's lighting world, so it is NOT independent of the CG. I used it anyway (two views) because nothing else exists, and say so. No mist was added to any photograph | A (phalzer) real, B and F (misty_pines) real; C, D, E renders |
+
+### Finding that changes the target
+The lush refs (river_walk, whipple, green fraction 0.44-0.63, chroma 20-23) are sunlit / overcast scenes. The real **misty** forest
+(misty_pines) has green fraction 0.03-0.06 and chroma 9.5-14. Round-2 hook: 0.05 / 9.3. So on these two numbers the render is now
+inside the range of the real misty photograph; what still differs is that the real one has a vivid lime-green floor under diffuse
+overcast light, while the render is backlit, warm and brown at the floor.
+
+### Round 2 numbers (display, 1920x1080 stills; refs are 30 mm views with the same finish)
+| image | p5 | p50 | p95 | chroma | green | local contrast | haze |
+|---|---|---|---|---|---|---|---|
+| **hook** | .143 | .505 | .934 | 9.3 | .05 | .064 | 1.85 |
+| **edge** | .004 | .401 | .886 | 4.2 | .00 | .032 | 2.21 |
+| **payoff** | .170 | .493 | .951 | 8.6 | .02 | .047 | 1.93 |
+| misty_pines a120 (real) | .207 | .489 | .757 | 9.5 | .03 | .048 | 1.55 |
+| misty_pines a240 (real) | .230 | .518 | .904 | 14.2 | .06 | .048 | 1.75 |
+| phalzer a120 (real) | .133 | .418 | .890 | 12.6 | .00 | .124 | 2.13 |
+| river_walk sun30 (real) | .071 | .218 | .596 | 23.4 | .62 | .103 | 2.74 |
+| whipple a60 (real) | .027 | .152 | .389 | 20.9 | .44 | .070 | 2.57 |
+
+### Edge contrast (must stay above the round-1 12.3)
+Round 2: display ratio **24.8**, diff **0.803** (30 px bands); linear ratio **101.2**, diff **1.145**.
+Round 1: 12.3 / 0.754 and linear 55.3 / 1.095. Original: 9.79 / 0.718 and 46.5 / 1.092.
+Caution: the display numbers include the new crushed blacks (inside band darker), so they overstate the gain; the linear ratio is
+grade-free and also rose. Silhouette metrics unchanged (trunk, material, camera untouched; masks not re-rendered).
+The edge backdrop is now varied far trees (no dark tree directly behind the limb), still low green: edge green fraction 0.00.
+
+### Speed, measured with a real 3-frame `anim_tree` run (1280x720, threshold 0.03, OIDN, persistent data)
+| setting | frames (s) | verdict |
+|---|---|---|
+| 24 spp, hook push | 156.0, 147.5, 147.0 | **over 120 s** |
+| 24 spp, hook push, volume_step_rate 2.5 | 151.4, 143.0 | no real gain |
+| **16 spp**, hook push | 113.7, 97.8, 98.8 | under 120 s |
+| **16 spp**, edge orbit | 121.1, 106.1, 98.9 | frame 1 includes BVH build; steady about 100 s |
+
+So **the 120 s target is met only at 16 spp, not at the 24 spp the brief named**. The trade I applied is scene budget (above) plus
+using `--samples 16` for the motion renders; I could not get 24 spp under 120 s without removing foliage or fog (fog costs about 15 %,
+foliage / trees about 15 %, bounce limits nothing). `anim_tree.py` takes `--samples`, its default is unchanged, so pass `--samples 16`.
+Finals (1920x1080, 64 spp, thr 0.02): hook 911 s, payoff 874 s, edge 1070 s (two tiles; each tile fits in RAM, the full frame was
+OOM-killed in round 1 and I did not retry full-frame this round). All under 25 min.
+
+### Honest remaining gaps after round 2
+* Not re-tested with a reviewer. The blind kit is regenerated (reshuffled; real = A, B, F) but nobody has answered it. Expect a
+  careful reviewer to still sort them: real misty photos have a vivid lime floor and flat overcast light, the renders are warm
+  backlit with a brown floor, and the render's local contrast is still 0.03-0.06 vs 0.05-0.12.
+* Foliage on the foreground ferns/weeds is still clean and smooth; the large foreground leaf (hook, lower left) is the most
+  CG-looking object. Understory is sparser than round 1 (budget cut for speed).
+* Shafts are not canopy-broken (no gobo), fog distance colour shift not delivered, no dead-branch stubs, no cones.
+* Hero bark colour blotches are in the original render too.
+* 24 spp at 1280x720 is still about 147 s per frame.
+* Ground litter is texture, not geometry; the path is rougher but still a flat displaced plane.

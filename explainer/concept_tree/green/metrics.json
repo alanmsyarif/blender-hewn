@@ -1,38 +1,4 @@
 {
- "edge_contrast": {
-  "metric": "30 px octagonal bands outside/inside the limb, mask explainer/concept_tree/alpha/alpha_hewn_mask.png",
-  "before": {
-   "display": {
-    "outside": 0.7998,
-    "inside": 0.0817,
-    "ratio": 9.79,
-    "diff": 0.718
-   },
-   "display_with_finish": {
-    "ratio": 10.89,
-    "diff": 0.723
-   },
-   "linear": {
-    "ratio": 46.5,
-    "diff": 1.092
-   }
-  },
-  "after_final_still_with_finish": {
-   "display": {
-    "outside": 0.8211,
-    "inside": 0.0667,
-    "ratio": 12.32,
-    "diff": 0.7544
-   },
-   "linear": {
-    "outside": 1.1153,
-    "inside": 0.0202,
-    "ratio": 55.32,
-    "diff": 1.0952
-   }
-  },
-  "verdict": "not worse (ratio 12.3 vs 10.9 finished / 9.8 raw; diff 0.754 vs 0.723)"
- },
  "silhouette_metrics": "unchanged: trunk geometry/material/camera untouched, masks not re-rendered, explainer/concept_tree/metrics.json not modified",
  "image_stats_per_round_960x540": {
   "R1_hook": {
@@ -658,30 +624,290 @@
    }
   }
  },
- "motion_settings_1280x720_24spp_thr0.03_oidn": {
-  "hook_render_s": 180.7,
-  "edge_render_s": 179.2,
-  "scene_build_s": 100,
-  "target_s": 120,
-  "peak_rss_gb": {
-   "hook": 12.0,
-   "edge": 13.6
+ "round1_final": {
+  "edge_contrast": {
+   "metric": "30 px octagonal bands outside/inside the limb, mask explainer/concept_tree/alpha/alpha_hewn_mask.png",
+   "before": {
+    "display": {
+     "outside": 0.7998,
+     "inside": 0.0817,
+     "ratio": 9.79,
+     "diff": 0.718
+    },
+    "display_with_finish": {
+     "ratio": 10.89,
+     "diff": 0.723
+    },
+    "linear": {
+     "ratio": 46.5,
+     "diff": 1.092
+    }
+   },
+   "after_final_still_with_finish": {
+    "display": {
+     "outside": 0.8211,
+     "inside": 0.0667,
+     "ratio": 12.32,
+     "diff": 0.7544
+    },
+    "linear": {
+     "outside": 1.1153,
+     "inside": 0.0202,
+     "ratio": 55.32,
+     "diff": 1.0952
+    }
+   },
+   "verdict": "not worse (ratio 12.3 vs 10.9 finished / 9.8 raw; diff 0.754 vs 0.723)"
   },
-  "profile_hook": {
-   "baseline": 180.7,
-   "transparent_max_bounces_8": 177.1,
-   "max_bounces_4": 181.3,
-   "no_fog_volume": 151.9,
-   "budget0.3_no_extra_trees": 150.9,
-   "2spp_fixed_cost": 44.6,
-   "48spp": 357.8
+  "finals_1920x1080_64spp_thr0.02_oidn": {
+   "hook_render_s": 1024.8,
+   "hook_total_wall_s": 1129,
+   "payoff_total_wall_s": 1031,
+   "edge_tiles_total_wall_s": 1290,
+   "edge_note": "two overlapping border tiles (0-0.55, 0.45-1.0) blended, GREEN_DICING=3.0; full-frame edge was OOM-killed at ~14 GB (3 attempts)"
+  },
+  "motion_settings_1280x720_24spp_thr0.03_oidn": {
+   "hook_render_s": 180.7,
+   "edge_render_s": 179.2,
+   "scene_build_s": 100,
+   "target_s": 120,
+   "peak_rss_gb": {
+    "hook": 12.0,
+    "edge": 13.6
+   },
+   "profile_hook": {
+    "baseline": 180.7,
+    "transparent_max_bounces_8": 177.1,
+    "max_bounces_4": 181.3,
+    "no_fog_volume": 151.9,
+    "budget0.3_no_extra_trees": 150.9,
+    "2spp_fixed_cost": 44.6,
+    "48spp": 357.8
+   }
   }
  },
- "finals_1920x1080_64spp_thr0.02_oidn": {
-  "hook_render_s": 1024.8,
-  "hook_total_wall_s": 1129,
-  "payoff_total_wall_s": 1031,
-  "edge_tiles_total_wall_s": 1290,
-  "edge_note": "two overlapping border tiles (0-0.55, 0.45-1.0) blended, GREEN_DICING=3.0; full-frame edge was OOM-killed at ~14 GB (3 attempts)"
+ "round2": {
+  "image_stats_vs_refs": {
+   "hook": {
+    "still_hook.jpg": {
+     "lum_p5": 0.143,
+     "lum_p50": 0.505,
+     "lum_p95": 0.934,
+     "chroma": 9.283,
+     "green_frac": 0.049,
+     "local_contrast": 0.064,
+     "haze_ratio": 1.852
+    },
+    "misty_pines_a120.jpg": {
+     "lum_p5": 0.207,
+     "lum_p50": 0.489,
+     "lum_p95": 0.757,
+     "chroma": 9.507,
+     "green_frac": 0.03,
+     "local_contrast": 0.048,
+     "haze_ratio": 1.549
+    },
+    "misty_pines_a240.jpg": {
+     "lum_p5": 0.23,
+     "lum_p50": 0.518,
+     "lum_p95": 0.904,
+     "chroma": 14.179,
+     "green_frac": 0.056,
+     "local_contrast": 0.048,
+     "haze_ratio": 1.747
+    },
+    "phalzer_forest_01_a120.jpg": {
+     "lum_p5": 0.133,
+     "lum_p50": 0.418,
+     "lum_p95": 0.89,
+     "chroma": 12.575,
+     "green_frac": 0.001,
+     "local_contrast": 0.124,
+     "haze_ratio": 2.131
+    },
+    "river_walk_1_sun30.jpg": {
+     "lum_p5": 0.071,
+     "lum_p50": 0.218,
+     "lum_p95": 0.596,
+     "chroma": 23.419,
+     "green_frac": 0.617,
+     "local_contrast": 0.103,
+     "haze_ratio": 2.736
+    },
+    "whipple_creek_regional_park_04_a60.jpg": {
+     "lum_p5": 0.027,
+     "lum_p50": 0.152,
+     "lum_p95": 0.389,
+     "chroma": 20.895,
+     "green_frac": 0.443,
+     "local_contrast": 0.07,
+     "haze_ratio": 2.565
+    }
+   },
+   "edge": {
+    "still_edge.jpg": {
+     "lum_p5": 0.004,
+     "lum_p50": 0.401,
+     "lum_p95": 0.886,
+     "chroma": 4.222,
+     "green_frac": 0.0,
+     "local_contrast": 0.032,
+     "haze_ratio": 2.208
+    },
+    "misty_pines_a120.jpg": {
+     "lum_p5": 0.207,
+     "lum_p50": 0.489,
+     "lum_p95": 0.757,
+     "chroma": 9.507,
+     "green_frac": 0.03,
+     "local_contrast": 0.048,
+     "haze_ratio": 1.549
+    },
+    "misty_pines_a240.jpg": {
+     "lum_p5": 0.23,
+     "lum_p50": 0.518,
+     "lum_p95": 0.904,
+     "chroma": 14.179,
+     "green_frac": 0.056,
+     "local_contrast": 0.048,
+     "haze_ratio": 1.747
+    },
+    "phalzer_forest_01_a120.jpg": {
+     "lum_p5": 0.133,
+     "lum_p50": 0.418,
+     "lum_p95": 0.89,
+     "chroma": 12.575,
+     "green_frac": 0.001,
+     "local_contrast": 0.124,
+     "haze_ratio": 2.131
+    },
+    "river_walk_1_sun30.jpg": {
+     "lum_p5": 0.071,
+     "lum_p50": 0.218,
+     "lum_p95": 0.596,
+     "chroma": 23.419,
+     "green_frac": 0.617,
+     "local_contrast": 0.103,
+     "haze_ratio": 2.736
+    },
+    "whipple_creek_regional_park_04_a60.jpg": {
+     "lum_p5": 0.027,
+     "lum_p50": 0.152,
+     "lum_p95": 0.389,
+     "chroma": 20.895,
+     "green_frac": 0.443,
+     "local_contrast": 0.07,
+     "haze_ratio": 2.565
+    }
+   },
+   "payoff": {
+    "still_payoff.jpg": {
+     "lum_p5": 0.17,
+     "lum_p50": 0.493,
+     "lum_p95": 0.951,
+     "chroma": 8.596,
+     "green_frac": 0.016,
+     "local_contrast": 0.047,
+     "haze_ratio": 1.929
+    },
+    "misty_pines_a120.jpg": {
+     "lum_p5": 0.207,
+     "lum_p50": 0.489,
+     "lum_p95": 0.757,
+     "chroma": 9.507,
+     "green_frac": 0.03,
+     "local_contrast": 0.048,
+     "haze_ratio": 1.549
+    },
+    "misty_pines_a240.jpg": {
+     "lum_p5": 0.23,
+     "lum_p50": 0.518,
+     "lum_p95": 0.904,
+     "chroma": 14.179,
+     "green_frac": 0.056,
+     "local_contrast": 0.048,
+     "haze_ratio": 1.747
+    },
+    "phalzer_forest_01_a120.jpg": {
+     "lum_p5": 0.133,
+     "lum_p50": 0.418,
+     "lum_p95": 0.89,
+     "chroma": 12.575,
+     "green_frac": 0.001,
+     "local_contrast": 0.124,
+     "haze_ratio": 2.131
+    },
+    "river_walk_1_sun30.jpg": {
+     "lum_p5": 0.071,
+     "lum_p50": 0.218,
+     "lum_p95": 0.596,
+     "chroma": 23.419,
+     "green_frac": 0.617,
+     "local_contrast": 0.103,
+     "haze_ratio": 2.736
+    },
+    "whipple_creek_regional_park_04_a60.jpg": {
+     "lum_p5": 0.027,
+     "lum_p50": 0.152,
+     "lum_p95": 0.389,
+     "chroma": 20.895,
+     "green_frac": 0.443,
+     "local_contrast": 0.07,
+     "haze_ratio": 2.565
+    }
+   }
+  },
+  "edge_contrast": {
+   "after": {
+    "display": {
+     "outside": 0.8372,
+     "inside": 0.0337,
+     "ratio": 24.85,
+     "diff": 0.8035
+    },
+    "linear": {
+     "outside": 1.156,
+     "inside": 0.01142,
+     "ratio": 101.2,
+     "diff": 1.1447
+    }
+   },
+   "compare": "round 1: display 12.32 / 0.754, linear 55.3 / 1.095 ; original: 9.79 / 0.718, linear 46.5 / 1.092. The display ratio is inflated by the new black-crush in green_post; the linear ratio (grade-free) also rose."
+  },
+  "finals_1920x1080_64spp_thr0.02_oidn_wall_s": {
+   "hook": 911,
+   "payoff": 874,
+   "edge_two_tiles": 1070
+  },
+  "motion_1280x720_thr0.03_oidn_anim_tree_3_frames_s": {
+   "24spp_push_hook": [
+    156.0,
+    147.5,
+    147.0
+   ],
+   "24spp_hook_volume_step_rate_2.5": [
+    151.4,
+    143.0
+   ],
+   "16spp_push_hook": [
+    113.7,
+    97.8,
+    98.8
+   ],
+   "16spp_orbit_edge": [
+    121.1,
+    106.1,
+    98.9
+   ],
+   "scene_build_s": "85-91",
+   "peak_rss_gb": "about 11-12",
+   "verdict": "24 spp: 147 s steady (target 120 NOT met). 16 spp: 98-106 s steady, first frame 114-121 s (includes BVH build)."
+  },
+  "profiling_8spp_960x540_hook": {
+   "with_distance_colour_fog": 71.3,
+   "constant_fog_colour": 49.8,
+   "no_layer_noise_(colour_on)": 65.2
+  },
+  "ref_green_fraction_note": "real misty forest (misty_pines) has green fraction 0.03-0.06 and chroma 9.5-14: the render (0.05 / 9.3 for the hook) is in that range; the lush refs (0.44-0.63) are sunlit/overcast scenes, not the target look."
  }
 }

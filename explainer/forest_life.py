@@ -154,6 +154,10 @@ class Eco:
 #    Translucent foliage
 # ------------------------------------------------------------------------
 
+VARY_SAT = 0.93      # round 2 : slightly duller leaf albedo (the first round was plastic-bright)
+VARY_VAL = 1.0
+
+
 def leafify(mat, trans=0.45, tint=(1.0, 1.05, 0.55), albedo=1.0, sat=1.0, hue_shift=0.0):
     """Principled -> Principled + Translucent (backlit glow) behind an explicit alpha cut-out.
     trans : fraction of the shading that is translucent transmission (the leaf's transmittance is its albedo x tint)."""
@@ -171,19 +175,35 @@ def leafify(mat, trans=0.45, tint=(1.0, 1.05, 0.55), albedo=1.0, sat=1.0, hue_sh
             bsdf = n
     if bsdf is None:
         return
-    # base colour (optionally graded)
+    # base colour : graded, plus a per-INSTANCE variation (Object Info Random) in value and hue so no two copies match
     base = bsdf.inputs['Base Color']
-    if albedo != 1.0 or sat != 1.0 or hue_shift != 0.0:
-        hs = nt.nodes.new('ShaderNodeHueSaturation')
-        hs.inputs['Value'].default_value = albedo
-        hs.inputs['Saturation'].default_value = sat
-        hs.inputs['Hue'].default_value = 0.5 + hue_shift
-        if base.is_linked:
-            src = base.links[0].from_socket
-            nt.links.new(src, hs.inputs['Color'])
-        else:
-            hs.inputs['Color'].default_value = base.default_value
-        nt.links.new(hs.outputs['Color'], base)
+    hs = nt.nodes.new('ShaderNodeHueSaturation')
+    hs.inputs['Saturation'].default_value = sat * VARY_SAT
+    oi = nt.nodes.new('ShaderNodeObjectInfo')
+    rv = nt.nodes.new('ShaderNodeMath')
+    rv.operation = 'MULTIPLY_ADD'          # value : albedo * (0.72 + 0.56 r)
+    nt.links.new(oi.outputs['Random'], rv.inputs[0])
+    rv.inputs[1].default_value = 0.56 * albedo * VARY_VAL
+    rv.inputs[2].default_value = 0.72 * albedo * VARY_VAL
+    nt.links.new(rv.outputs[0], hs.inputs['Value'])
+    fr = nt.nodes.new('ShaderNodeMath')
+    fr.operation = 'FRACT'
+    mr = nt.nodes.new('ShaderNodeMath')
+    mr.operation = 'MULTIPLY'
+    mr.inputs[1].default_value = 7.31
+    nt.links.new(oi.outputs['Random'], mr.inputs[0])
+    nt.links.new(mr.outputs[0], fr.inputs[0])
+    hh = nt.nodes.new('ShaderNodeMath')
+    hh.operation = 'MULTIPLY_ADD'          # hue : 0.5 + shift + (-0.035 .. +0.035)
+    nt.links.new(fr.outputs[0], hh.inputs[0])
+    hh.inputs[1].default_value = 0.07
+    hh.inputs[2].default_value = 0.5 + hue_shift - 0.035
+    nt.links.new(hh.outputs[0], hs.inputs['Hue'])
+    if base.is_linked:
+        nt.links.new(base.links[0].from_socket, hs.inputs['Color'])
+    else:
+        hs.inputs['Color'].default_value = base.default_value
+    nt.links.new(hs.outputs['Color'], base)
     # translucent lobe : same colour x tint
     tr = nt.nodes.new('ShaderNodeBsdfTranslucent')
     mul = nt.nodes.new('ShaderNodeMix')
@@ -248,16 +268,16 @@ def _lf(trans, tint, val, sat, hue):
 
 
 _LEAF = {
-    'fern_02': _lf(0.5, (0.95, 1.1, 0.45), 0.95, 1.2, 0.02),
+    'fern_02': _lf(0.6, (0.9, 1.12, 0.4), 0.95, 1.2, 0.045),
     'shrub_02': _lf(0.45, (1.0, 1.08, 0.5), 0.85, 1.5, 0.10),
     'shrub_03': _lf(0.45, (1.0, 1.08, 0.5), 0.60, 1.25, 0.07),
-    'shrub_04': _lf(0.45, (1.0, 1.08, 0.5), 0.72, 1.4, 0.09),
-    'celandine_01': _lf(0.45, (1.0, 1.08, 0.5), 0.9, 1.15, 0.03),
-    'nettle_plant': _lf(0.45, (1.0, 1.08, 0.5), 1.6, 1.3, 0.03),
+    'shrub_04': _lf(0.55, (0.95, 1.1, 0.45), 0.72, 1.4, 0.10),
+    'celandine_01': _lf(0.55, (0.95, 1.1, 0.45), 0.9, 1.15, 0.05),
+    'nettle_plant': _lf(0.55, (0.95, 1.1, 0.45), 1.4, 1.3, 0.06),
     'periwinkle_plant': _lf(0.45, (1.0, 1.08, 0.5), 0.9, 1.4, 0.14),
-    'weed_plant_02': _lf(0.4, (1.0, 1.05, 0.5), 1.7, 1.3, 0.04),
-    'grass_medium_01': _lf(0.5, (1.0, 1.05, 0.4), 3.2, 1.3, 0.05),
-    'grass_medium_02': _lf(0.5, (1.0, 1.05, 0.4), 2.2, 1.3, 0.05),
+    'weed_plant_02': _lf(0.55, (0.95, 1.1, 0.45), 1.5, 1.3, 0.06),
+    'grass_medium_01': _lf(0.5, (0.95, 1.05, 0.4), 2.2, 1.1, 0.10),
+    'grass_medium_02': _lf(0.5, (0.95, 1.05, 0.4), 1.5, 1.1, 0.10),
     'pine_sapling_small': _lf(0.42, (0.9, 1.08, 0.45), 1.0, 2.2, 0.15),
     'pine_sapling_medium': _lf(0.42, (0.9, 1.08, 0.45), 1.0, 2.2, 0.15),
     'fir_sapling': _lf(0.42, (0.9, 1.08, 0.45), 1.0, 2.2, 0.15),
@@ -267,6 +287,56 @@ _LEAF = {
     'fir_tree_01': _lf(0.42, (0.9, 1.08, 0.45), 1.0, 2.2, 0.15),
 }
 _SKIP_MATS = ('bark', 'trunk', 'dead_branches', 'roots', 'rock', 'stump')
+
+
+def barkify(mat):
+    """tree bark of the background trees : per-instance value variation (0.6 - 1.15) and a patchy dark-green moss / lichen on the
+    lower trunk (object-space z, fading out by ~4 m).  Never used on the hero trunk (a different material)."""
+    if not mat or not mat.use_nodes or mat.get('barkified'):
+        return
+    nt = mat.node_tree
+    bsdf = next((n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED'), None)
+    if bsdf is None:
+        return
+    base = bsdf.inputs['Base Color']
+    src = base.links[0].from_socket if base.is_linked else None
+    oi = nt.nodes.new('ShaderNodeObjectInfo')
+    val = nt.nodes.new('ShaderNodeMath')
+    val.operation = 'MULTIPLY_ADD'
+    nt.links.new(oi.outputs['Random'], val.inputs[0])
+    val.inputs[1].default_value, val.inputs[2].default_value = 0.55, 0.6
+    mulc = nt.nodes.new('ShaderNodeMix')
+    mulc.data_type, mulc.blend_type = 'RGBA', 'MULTIPLY'
+    mulc.inputs[0].default_value = 1.0
+    if src is not None:
+        nt.links.new(src, mulc.inputs[6])
+    else:
+        mulc.inputs[6].default_value = base.default_value
+    nt.links.new(val.outputs[0], mulc.inputs[7])
+    tc = nt.nodes.new('ShaderNodeTexCoord')
+    sep = nt.nodes.new('ShaderNodeSeparateXYZ')
+    nt.links.new(tc.outputs['Object'], sep.inputs[0])
+    nz = nt.nodes.new('ShaderNodeTexNoise')
+    nz.inputs['Scale'].default_value, nz.inputs['Detail'].default_value = 3.2, 5.0
+    nt.links.new(tc.outputs['Object'], nz.inputs['Vector'])
+    zf = nt.nodes.new('ShaderNodeMapRange')            # 1 at the foot -> 0 at 4 m
+    zf.inputs['From Min'].default_value, zf.inputs['From Max'].default_value = 0.3, 4.0
+    zf.inputs['To Min'].default_value, zf.inputs['To Max'].default_value = 1.0, 0.0
+    nt.links.new(sep.outputs['Z'], zf.inputs['Value'])
+    patch = nt.nodes.new('ShaderNodeMath')
+    patch.operation = 'MULTIPLY'
+    nt.links.new(nz.outputs['Fac'], patch.inputs[0])
+    nt.links.new(zf.outputs['Result'], patch.inputs[1])
+    mr = nt.nodes.new('ShaderNodeMapRange')
+    mr.inputs['From Min'].default_value, mr.inputs['From Max'].default_value = 0.30, 0.52
+    nt.links.new(patch.outputs[0], mr.inputs['Value'])
+    mos = nt.nodes.new('ShaderNodeMix')
+    mos.data_type = 'RGBA'
+    nt.links.new(mr.outputs['Result'], mos.inputs[0])
+    nt.links.new(mulc.outputs[2], mos.inputs[6])
+    mos.inputs[7].default_value = (0.016, 0.040, 0.009, 1.0)
+    nt.links.new(mos.outputs[2], base)
+    mat['barkified'] = True
 
 
 def make_leafy(id_, objs):
@@ -280,6 +350,8 @@ def make_leafy(id_, objs):
                 continue
             done.add(m.name)
             if any(s in m.name for s in _SKIP_MATS):
+                if id_.endswith('_tree_01') and ('bark' in m.name.lower() or 'trunk' in m.name.lower()) and 'dead' not in m.name.lower():
+                    barkify(m)
                 continue
             leafify(m, **kw)
 
@@ -422,7 +494,8 @@ def ground_material(sp, mask_path):
     G.feed(bump, 'Height', hgt)
     bsdf = G.node('ShaderNodeBsdfPrincipled')
     G.feed(bsdf, 'Base Color', col)
-    G.feed(bsdf, 'Roughness', G.math('ADD', G.math('MULTIPLY', rgh, 0.8), 0.15, clamp=True))
+    G.feed(bsdf, 'Roughness', G.math('ADD', G.math('MULTIPLY', rgh, 0.4), 0.58, clamp=True))      # round 2 : dry, matt (the path looked wet)
+    bsdf.inputs['Specular IOR Level'].default_value = 0.2
     G.feed(bsdf, 'Sheen Weight', G.math('MULTIPLY', moss_w, 0.8))
     bsdf.inputs['Sheen Roughness'].default_value = 0.45
     bsdf.inputs['Sheen Tint'].default_value = (0.55, 0.85, 0.45, 1)
@@ -545,8 +618,12 @@ class Placer:
         n = 0
         for x, y in pts:
             col, dims = vars_[self.rng.choice(len(vars_), p=weights) if weights is not None else self.rng.integers(len(vars_))]
-            ff.instance(col, x, y, float(ff.height(x, y)) - sink, self.rng.uniform(0, 2 * math.pi) if yaw is None else yaw,
-                        self.rng.uniform(smin, smax), (self.rng.normal(0, tilt), self.rng.normal(0, tilt)), name=tag or id_)
+            sc = self.rng.uniform(smin, smax)
+            e = ff.instance(col, x, y, float(ff.height(x, y)) - sink, self.rng.uniform(0, 2 * math.pi) if yaw is None else yaw,
+                            sc, (self.rng.normal(0, tilt), self.rng.normal(0, tilt)), name=tag or id_)
+            # round 2 : no two copies alike : mirrored half the time, width and height scaled independently
+            e.scale = (sc * self.rng.uniform(0.85, 1.2) * (1 if self.rng.random() < 0.5 else -1), sc * self.rng.uniform(0.85, 1.2),
+                       sc * self.rng.uniform(0.8, 1.25))
             n += 1
         self.placed[tag or id_] = self.placed.get(tag or id_, 0) + n
 
@@ -565,7 +642,9 @@ def real_trees(spec, rng, avoid_out):
         col, tr, h = load_tree(id_, v)
         sc = rng.uniform(1.15, 1.6) if id_.startswith('pine') else rng.uniform(1.4, 1.9)
         o = ff.instance(col, x, y, float(ff.height(x, y)) - 0.15, rng.uniform(0, 2 * math.pi), sc,
-                        (rng.normal(0, 0.012), rng.normal(0, 0.012)), name=f'tree_{id_}_{v}')
+                        (rng.normal(0, 0.03), rng.normal(0, 0.03)), name=f'tree_{id_}_{v}')
+        w = rng.uniform(0.8, 1.3)       # trunk diameter varies independently of the height
+        o.scale = (sc * w, sc * w, sc * rng.uniform(0.85, 1.15))
         avoid_out.append((x, y, max(0.3, tr * sc) + 0.35))
         objs.append(o)
     return objs
@@ -577,12 +656,26 @@ def extra_trees(n, rng, avoid_out, cams, hero=(0.0, 0.0)):
     objs = []
     names = list(cams)
     tries = 0
-    while len(objs) < n and tries < 20000:
+    # clustered, irregular spacing : a few stand centres, trees drawn round them (plus some loners)
+    centres = []
+    while len(centres) < 5 and tries < 5000:
         tries += 1
         cx, cy, yaw, hf, rr = cams[names[rng.integers(len(names))]]
-        r = rng.uniform(6.0, 46.0)
-        a = math.radians(yaw + rng.uniform(-hf - 12, hf + 12))
-        x, y = cx + r * math.cos(a), cy + r * math.sin(a)
+        r = rng.uniform(8.0, 40.0)
+        a = math.radians(yaw + rng.uniform(-hf, hf))
+        centres.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+    tries = 0
+    while len(objs) < n and tries < 30000:
+        tries += 1
+        if rng.random() < 0.7 and centres:
+            ccx, ccy = centres[rng.integers(len(centres))]
+            rad, ang = abs(rng.normal(0, 5.0)), rng.uniform(0, 2 * math.pi)
+            x, y = ccx + rad * math.cos(ang), ccy + rad * math.sin(ang)
+        else:
+            cx, cy, yaw, hf, rr = cams[names[rng.integers(len(names))]]
+            r = rng.uniform(6.0, 46.0)
+            a = math.radians(yaw + rng.uniform(-hf - 12, hf + 12))
+            x, y = cx + r * math.cos(a), cy + r * math.sin(a)
         if math.hypot(x, y) < 3.5 or abs(y) > 80:
             continue
         ah = math.degrees(math.atan2(y - hero[1], x - hero[0]))
@@ -592,16 +685,19 @@ def extra_trees(n, rng, avoid_out, cams, hero=(0.0, 0.0)):
         ae = (math.degrees(math.atan2(y - ey, x - ex)) - eyaw + 180) % 360 - 180
         if -9.0 < ae < 1.0 and math.hypot(x - ex, y - ey) < 32:
             continue
-        if any(math.hypot(x - ax, y - ay) < ar + 2.4 for ax, ay, ar in avoid_out):
+        if any(math.hypot(x - ax, y - ay) < ar + 1.6 for ax, ay, ar in avoid_out):
             continue
         d = math.hypot(x, y + 5.0)
-        id_, v = (('pine_tree_01', 'b') if rng.random() < 0.3 else ('fir_tree_01', 'b' if rng.random() < 0.4 else 'c')) if d < 26 \
+        id_, v = (('pine_tree_01', 'b') if rng.random() < 0.35 else ('fir_tree_01', 'b' if rng.random() < 0.4 else 'c')) if d < 26 \
             else ('fir_tree_01', 'c')
         col, tr, h = load_tree(id_, v)
-        sc = rng.uniform(1.1, 1.55) if id_.startswith('pine') else rng.uniform(1.2, 1.8)
-        objs.append(ff.instance(col, x, y, float(ff.height(x, y)) - 0.15, rng.uniform(0, 2 * math.pi), sc,
-                                (rng.normal(0, 0.012), rng.normal(0, 0.012)), name=f'tree_{id_}_{v}'))
-        avoid_out.append((x, y, max(0.3, tr * sc) + 0.35))
+        sc = rng.uniform(0.85, 1.55) if id_.startswith('pine') else rng.uniform(0.9, 2.0)
+        o = ff.instance(col, x, y, float(ff.height(x, y)) - 0.15, rng.uniform(0, 2 * math.pi), sc,
+                        (rng.normal(0, 0.035), rng.normal(0, 0.035)), name=f'tree_{id_}_{v}')
+        w = rng.uniform(0.75, 1.35)
+        o.scale = (sc * w, sc * w, sc * rng.uniform(0.85, 1.2))
+        objs.append(o)
+        avoid_out.append((x, y, max(0.3, tr * sc * w) + 0.35))
     return objs
 
 
@@ -666,8 +762,16 @@ def populate(sp, eco, cams, hero_xy, tree_foot_avoid, seed=7, budget=1.0):
     def litter_dens(x, y):
         return 0.15 + 0.85 * (1 - eco.at('under', x, y))
     br = load_asset('dry_branches_medium_01')
-    P.put('dry_branches_medium_01', br, P.sample(int(70 * budget), litter_dens, 1.0, 30, extra=0.3), 0.6, 1.2, sink=0.02,
+    P.put('dry_branches_medium_01', br, P.sample(int(170 * budget), litter_dens, 1.0, 30, extra=0.3), 0.5, 1.3, sink=0.02,
           tilt=0.04)
+
+    # ---- root flare : root clusters at the feet of the nearer visible trees (they were bare cylinders going into the ground)
+    rc = load_asset('root_cluster_01')
+    for (tx, ty, tr_) in list(tree_foot_avoid):
+        if P.visible(tx, ty, 2.0, 30.0) and rng.random() < 0.6:
+            col, dims = rc[rng.integers(len(rc))]
+            e = ff.instance(col, tx, ty, float(H(tx, ty)) - 0.08, rng.uniform(0, 6.28), rng.uniform(0.26, 0.4), name='tree_roots')
+    P.placed['tree_roots'] = 1
 
     # ---- ferns : where light reaches (semi-shade preferred), drifts, not on the lane
     def fern_dens(x, y):
@@ -703,12 +807,12 @@ def populate(sp, eco, cams, hero_xy, tree_foot_avoid, seed=7, budget=1.0):
     for gid, n in (('grass_medium_01', 80), ('grass_medium_02', 110)):
         v = load_asset(gid)
         P.put(gid, v, P.sample(int(n * budget), grass_dens, 1.5, 30, tall=True, extra=0.1), 0.9, 1.7, tilt=0.07)
-    for sid, n in (('pine_sapling_small', 26), ('fir_sapling', 30), ('fir_sapling_medium', 14)):
+    for sid, n in (('pine_sapling_small', 26), ('fir_sapling', 30), ('fir_sapling_medium', 5)):
         v = load_asset(sid)
-        P.put(sid, v, P.sample(int(n * budget) + 1, lambda x, y: 0.25 + 0.75 * gap_dens(x, y), 3.5, 26, tall=True, extra=0.6), 0.9 if sid != 'fir_sapling_medium' else 0.28, 1.6 if sid != 'fir_sapling_medium' else 0.5, tilt=0.03)
+        P.put(sid, v, P.sample(int(n * budget) + 1, lambda x, y: 0.25 + 0.75 * gap_dens(x, y), 9.5, 26, tall=True, extra=0.6), 0.9 if sid != 'fir_sapling_medium' else 0.28, 1.6 if sid != 'fir_sapling_medium' else 0.5, tilt=0.03)
 
     # ---- mossy rocks
     rk = load_asset('rock_moss_set_01') + load_asset('rock_moss_set_02')
-    P.put('rocks', rk, P.sample(int(10 * budget) + 1, lambda x, y: 0.3 + 0.7 * eco.at('damp', x, y), 5.0, 28, extra=0.8),
-          0.25, 0.45, sink=0.1, tag='rocks')
+    P.put('rocks', rk, P.sample(int(10 * budget) + 1, lambda x, y: 0.3 + 0.7 * eco.at('damp', x, y), 10.0, 28, extra=0.8),
+          0.18, 0.34, sink=0.1, tag='rocks')
     return P.placed
