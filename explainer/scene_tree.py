@@ -555,9 +555,23 @@ def build_scene(args):
     out['trunk'] = trunk
     if beauty:
         rng = np.random.default_rng(4)
-        out['ground'] = make_ground((c['loc'][0], c['loc'][1]))
         out['bg'] = background_trunks(tex.image, rng)
-        out['logs'] = fallen_logs(tex.image)
+        if getattr(args, 'floor', 'v1') == 'v2':
+            import forest_floor
+            avoid = [(0.0, 0.0, 0.55)]
+            for o in out['bg']:
+                co = np.empty(len(o.data.vertices) * 3)
+                o.data.vertices.foreach_get('co', co)
+                co = co.reshape(-1, 3)
+                foot = co[co[:, 2] < 0.3]
+                ctr = foot[:, :2].mean(0)
+                avoid.append((float(ctr[0]), float(ctr[1]), float(np.linalg.norm(foot[:, :2] - ctr, axis=1).max()) + 0.15))
+            t0 = time.time()
+            out['ground'], placed = forest_floor.build(sp, c['loc'][:2], (0.1, 0.0), avoid)
+            log(f'forest floor v2 in {time.time() - t0:.1f} s : {placed}')
+        else:
+            out['ground'] = make_ground((c['loc'][0], c['loc'][1]))
+            out['logs'] = fallen_logs(tex.image)
         make_fog(args.fog, (0.0, -2.0), args.fog_scale, args.fog_height, args.aniso)
     if args.dof:
         cam.data.dof.use_dof = True
@@ -584,6 +598,7 @@ def parse_args(argv=None):
     ap.add_argument('--fog-height', type=float, default=9.0)
     ap.add_argument('--aniso', type=float, default=0.55)
     ap.add_argument('--flare', default='soft', choices=('soft', 'sharp'))
+    ap.add_argument('--floor', default='v2', choices=('v1', 'v2'))
     ap.add_argument('--steps', type=int, default=64)
     ap.add_argument('--fine-step', type=float, default=0.6)
     ap.add_argument('--dof', action='store_true')
