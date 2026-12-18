@@ -1,0 +1,255 @@
+{
+ "animation": "hero2d_busted",
+ "title": "Busted : ordinary parallax stops every line on the smooth skin (1920x1080)",
+ "video": "hero2d_busted.mp4",
+ "size": [
+  1920,
+  1080
+ ],
+ "fps": 30,
+ "duration_s": 7.1,
+ "frames": 213,
+ "note": "frame = round(t * fps) with halves rounding up, taken from the same event list that draws the particles and the words. kinds : word (a kinetic word lands), tap (a hit, a landing, a label pop), pixel (a pixel is painted or changes colour; \"pixel\" is the pixel number across the limb), whoosh (a fast move), sparkle (sky sparkles). Unlabelled decoration (dust, extra sparks, speed lines) is not listed.",
+ "beats": [
+  {
+   "t": 0.1,
+   "frame": 3,
+   "kind": "word",
+   "label": "THE"
+  },
+  {
+   "t": 0.24,
+   "frame": 7,
+   "kind": "word",
+   "label": "USUAL"
+  },
+  {
+   "t": 0.38,
+   "frame": 11,
+   "kind": "word",
+   "label": "TRICK"
+  },
+  {
+   "t": 0.55,
+   "frame": 17,
+   "kind": "whoosh",
+   "label": "launch"
+  },
+  {
+   "t": 1.1,
+   "frame": 33,
+   "kind": "tap",
+   "label": "bonk"
+  },
+  {
+   "t": 1.2,
+   "frame": 36,
+   "kind": "word",
+   "label": "FAKE"
+  },
+  {
+   "t": 1.42,
+   "frame": 43,
+   "kind": "word",
+   "label": "EDGE"
+  },
+  {
+   "t": 1.7,
+   "frame": 51,
+   "kind": "tap",
+   "label": "\"Paint, not stone\" label pops"
+  },
+  {
+   "t": 2.45,
+   "frame": 74,
+   "kind": "whoosh",
+   "label": "Ray goes back to the eye"
+  },
+  {
+   "t": 2.75,
+   "frame": 83,
+   "kind": "word",
+   "label": "EVERY"
+  },
+  {
+   "t": 2.78,
+   "frame": 83,
+   "kind": "whoosh",
+   "label": "line 338 leaves the eye"
+  },
+  {
+   "t": 2.88,
+   "frame": 86,
+   "kind": "whoosh",
+   "label": "line 339 leaves the eye"
+  },
+  {
+   "t": 2.9,
+   "frame": 87,
+   "kind": "word",
+   "label": "LINE"
+  },
+  {
+   "t": 2.98,
+   "frame": 89,
+   "kind": "whoosh",
+   "label": "line 340 leaves the eye"
+  },
+  {
+   "t": 3.08,
+   "frame": 92,
+   "kind": "pixel",
+   "label": "line 338 stops on the skin",
+   "pixel": 338
+  },
+  {
+   "t": 3.08,
+   "frame": 92,
+   "kind": "whoosh",
+   "label": "line 341 leaves the eye"
+  },
+  {
+   "t": 3.08,
+   "frame": 92,
+   "kind": "word",
+   "label": "STOPS"
+  },
+  {
+   "t": 3.18,
+   "frame": 95,
+   "kind": "pixel",
+   "label": "line 339 stops on the skin",
+   "pixel": 339
+  },
+  {
+   "t": 3.18,
+   "frame": 95,
+   "kind": "whoosh",
+   "label": "line 342 leaves the eye"
+  },
+  {
+   "t": 3.28,
+   "frame": 98,
+   "kind": "pixel",
+   "label": "line 340 stops on the skin",
+   "pixel": 340
+  },
+  {
+   "t": 3.28,
+   "frame": 98,
+   "kind": "whoosh",
+   "label": "line 343 leaves the eye"
+  },
+  {
+   "t": 3.38,
+   "frame": 101,
+   "kind": "pixel",
+   "label": "line 341 stops on the skin",
+   "pixel": 341
+  },
+  {
+   "t": 3.38,
+   "frame": 101,
+   "kind": "whoosh",
+   "label": "line 344 leaves the eye"
+  },
+  {
+   "t": 3.48,
+   "frame": 104,
+   "kind": "pixel",
+   "label": "line 342 stops on the skin",
+   "pixel": 342
+  },
+  {
+   "t": 3.48,
+   "frame": 104,
+   "kind": "whoosh",
+   "label": "line 345 leaves the eye"
+  },
+  {
+   "t": 3.58,
+   "frame": 107,
+   "kind": "pixel",
+   "label": "line 343 stops on the skin",
+   "pixel": 343
+  },
+  {
+   "t": 3.58,
+   "frame": 107,
+   "kind": "whoosh",
+   "label": "line 346 leaves the eye"
+  },
+  {
+   "t": 3.68,
+   "frame": 110,
+   "kind": "pixel",
+   "label": "line 344 stops on the skin",
+   "pixel": 344
+  },
+  {
+   "t": 3.68,
+   "frame": 110,
+   "kind": "whoosh",
+   "label": "line 347 leaves the eye"
+  },
+  {
+   "t": 3.78,
+   "frame": 113,
+   "kind": "pixel",
+   "label": "line 345 stops on the skin",
+   "pixel": 345
+  },
+  {
+   "t": 3.78,
+   "frame": 113,
+   "kind": "whoosh",
+   "label": "line 348 leaves the eye"
+  },
+  {
+   "t": 3.88,
+   "frame": 116,
+   "kind": "pixel",
+   "label": "line 346 stops on the skin",
+   "pixel": 346
+  },
+  {
+   "t": 3.98,
+   "frame": 119,
+   "kind": "pixel",
+   "label": "line 347 stops on the skin",
+   "pixel": 347
+  },
+  {
+   "t": 4.08,
+   "frame": 122,
+   "kind": "pixel",
+   "label": "line 348 stops on the skin",
+   "pixel": 348
+  },
+  {
+   "t": 4.35,
+   "frame": 131,
+   "kind": "whoosh",
+   "label": "camera swings back to the eye"
+  },
+  {
+   "t": 4.9,
+   "frame": 147,
+   "kind": "word",
+   "label": "ON"
+  },
+  {
+   "t": 4.95,
+   "frame": 149,
+   "kind": "pixel",
+   "label": "pixel 345 painted stone",
+   "pixel": 345
+  },
+  {
+   "t": 5.07,
+   "frame": 152,
+   "kind": "word",
+   "label": "STONE"
+  }
+ ]
+}

@@ -1,0 +1,126 @@
+{
+ "total": 92.3,
+ "scenes": [
+  {
+   "name": "s01_hook",
+   "start": 0.0,
+   "dur": 5.0,
+   "vo": [
+    0.0,
+    3.62
+   ],
+   "vo_at": 0.2,
+   "source": "builder"
+  },
+  {
+   "name": "s02_reveal",
+   "start": 5.0,
+   "dur": 18.6,
+   "vo": [
+    3.62,
+    21.64
+   ],
+   "vo_at": 5.2,
+   "source": "builder"
+  },
+  {
+   "name": "s03_heightmap",
+   "start": 23.6,
+   "dur": 6.0,
+   "vo": [
+    21.64,
+    27.14
+   ],
+   "vo_at": 23.8,
+   "source": "builder"
+  },
+  {
+   "name": "s04_busted",
+   "start": 29.6,
+   "dur": 7.6,
+   "vo": [
+    27.14,
+    34.36
+   ],
+   "vo_at": 29.8,
+   "source": "builder"
+  },
+  {
+   "name": "s05_why",
+   "start": 37.2,
+   "dur": 9.9,
+   "vo": [
+    34.36,
+    43.8
+   ],
+   "vo_at": 37.35,
+   "source": "hero3_busted.mp4"
+  },
+  {
+   "name": "s06_fix",
+   "start": 47.1,
+   "dur": 8.8,
+   "vo": [
+    43.8,
+    52.18
+   ],
+   "vo_at": 47.25,
+   "source": "hero3_fix.mp4"
+  },
+  {
+   "name": "s07_pixels",
+   "start": 55.9,
+   "dur": 6.2,
+   "vo": [
+    52.18,
+    55.36
+   ],
+   "vo_at": 56.2,
+   "source": "hero3_pixels.mp4"
+  },
+  {
+   "name": "s08_lookagain",
+   "start": 62.1,
+   "dur": 7.2,
+   "vo": [
+    55.36,
+    61.86
+   ],
+   "vo_at": 62.3,
+   "source": "builder"
+  },
+  {
+   "name": "s09_barrel",
+   "start": 69.3,
+   "dur": 7.4,
+   "vo": [
+    61.86,
+    68.76
+   ],
+   "vo_at": 69.5,
+   "source": "builder"
+  },
+  {
+   "name": "s10_goodtoknow",
+   "start": 76.7,
+   "dur": 8.6,
+   "vo": [
+    68.76,
+    77.14
+   ],
+   "vo_at": 76.9,
+   "source": "builder"
+  },
+  {
+   "name": "s11_getit",
+   "start": 85.3,
+   "dur": 7.0,
+   "vo": [
+    77.14,
+    81.2
+   ],
+   "vo_at": 85.5,
+   "source": "builder"
+  }
+ ]
+}

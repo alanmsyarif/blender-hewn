@@ -1,0 +1,185 @@
+{
+ "resolution": [
+  1920,
+  1080
+ ],
+ "metric": "alpha > 0.5 ; IoU ; mismatched px per ground-truth outline px (tests/pom_harness.compare, dev/contact_test.mask_metrics)",
+ "plain": {
+  "iou": 0.9532069332591838,
+  "outline_error_px": 10.040071237756012,
+  "gt_outline_px": 2246,
+  "mismatched_px": 22550,
+  "right_limb_offset_px": {
+   "mean_abs": 9.985130111524164,
+   "max_abs": 19.0
+  }
+ },
+ "hewn": {
+  "iou": 0.9950268709392797,
+  "outline_error_px": 1.0213713268032056,
+  "gt_outline_px": 2246,
+  "mismatched_px": 2294,
+  "right_limb_offset_px": {
+   "mean_abs": 1.1524163568773234,
+   "max_abs": 5.0
+  }
+ },
+ "alpha_renders": {
+  "plain": {
+   "samples": 64,
+   "render_seconds": 358.8,
+   "shot": "hero",
+   "blender": "5.3.1"
+  },
+  "hewn": {
+   "samples": 64,
+   "render_seconds": 314.6,
+   "shot": "hero",
+   "blender": "5.3.1"
+  },
+  "gt": {
+   "samples": 64,
+   "render_seconds": 173.3,
+   "shot": "hero",
+   "blender": "5.3.1"
+  }
+ },
+ "frames": {
+  "hero_plain": {
+   "resolution": [
+    1920,
+    1080
+   ],
+   "samples_max": 192,
+   "adaptive_threshold": 0.01,
+   "denoise": "oidn",
+   "look": "AgX - Medium High Contrast",
+   "exposure_ev": -0.5,
+   "hewn_plain_mesh_quads_around_x_along": [
+    128,
+    32
+   ],
+   "render_seconds": 710.3,
+   "build_seconds": 41.7,
+   "post_triangles": {
+    "C_plain": 8192
+   }
+  },
+  "hero_hewn": {
+   "resolution": [
+    1920,
+    1080
+   ],
+   "samples_max": 192,
+   "adaptive_threshold": 0.01,
+   "denoise": "oidn",
+   "look": "AgX - Medium High Contrast",
+   "exposure_ev": -0.5,
+   "hewn_plain_mesh_quads_around_x_along": [
+    128,
+    32
+   ],
+   "render_seconds": 635.6,
+   "build_seconds": 43.0,
+   "post_triangles": {
+    "C_hewn": 8192
+   }
+  },
+  "hero_gt": {
+   "resolution": [
+    1920,
+    1080
+   ],
+   "samples_max": 192,
+   "adaptive_threshold": 0.01,
+   "denoise": "oidn",
+   "look": "AgX - Medium High Contrast",
+   "exposure_ev": -0.5,
+   "hewn_plain_mesh_quads_around_x_along": [
+    128,
+    32
+   ],
+   "render_seconds": 630.9,
+   "build_seconds": 46.6,
+   "post_triangles": {
+    "C_gt": 6295900
+   }
+  },
+  "wide_three_posts": {
+   "resolution": [
+    1920,
+    1080
+   ],
+   "samples_max": 192,
+   "adaptive_threshold": 0.01,
+   "denoise": "oidn",
+   "look": "AgX - Medium High Contrast",
+   "exposure_ev": -0.5,
+   "hewn_plain_mesh_quads_around_x_along": [
+    128,
+    32
+   ],
+   "render_seconds": 992.4,
+   "build_seconds": 46.4,
+   "post_triangles": {
+    "L_plain": 8192,
+    "C_hewn": 8192,
+    "R_gt": 3756082
+   }
+  },
+  "vertical_short": {
+   "resolution": [
+    1080,
+    1920
+   ],
+   "samples_max": 192,
+   "adaptive_threshold": 0.01,
+   "denoise": "oidn",
+   "look": "AgX - Medium High Contrast",
+   "exposure_ev": -0.5,
+   "hewn_plain_mesh_quads_around_x_along": [
+    128,
+    32
+   ],
+   "render_seconds": 945.6,
+   "build_seconds": 38.2,
+   "post_triangles": {
+    "C_hewn": 8192
+   }
+  }
+ },
+ "uniform_true_displacement_whole_post_triangles_computed_not_built": {
+  "0.6 mm": 19342786,
+  "1.0 mm": 6963403
+ },
+ "frames_agree_outside_the_post": {
+  "right_of_post": {
+   "plain_vs_hewn": {
+    "mean_abs": 0.34644556045532227,
+    "p99": 3.0
+   },
+   "hewn_vs_gt": {
+    "mean_abs": 0.35185131430625916,
+    "p99": 3.0
+   },
+   "plain_vs_gt": {
+    "mean_abs": 0.3360109031200409,
+    "p99": 3.0
+   }
+  },
+  "sky_left_of_post": {
+   "plain_vs_hewn": {
+    "mean_abs": 0.15171433985233307,
+    "p99": 2.0
+   },
+   "hewn_vs_gt": {
+    "mean_abs": 0.1368367075920105,
+    "p99": 2.0
+   },
+   "plain_vs_gt": {
+    "mean_abs": 0.11788725107908249,
+    "p99": 2.0
+   }
+  }
+ }
+}

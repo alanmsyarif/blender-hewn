@@ -1,0 +1,112 @@
+{
+ "animation": "hero3_busted_vertical",
+ "size": [
+  1080,
+  1920
+ ],
+ "fps": 30,
+ "frames": 297,
+ "safe": {
+  "top": 346,
+  "bottom": 1440,
+  "headline_band": [
+   380,
+   900
+  ],
+  "headline_x": [
+   120,
+   888
+  ],
+  "label_x": [
+   120,
+   780
+  ]
+ },
+ "note": "box = [x0, y0, x1, y1] in px, the union of the boxes of the element over the frames where it is visible (opacity >= 0.04) ; t0 / t1 = the first and last such time (s). headline : the words of one headline. label : a mono label (callouts, the pixel tile).",
+ "text": [
+  {
+   "kind": "headline",
+   "text": "Fake edge",
+   "t0": 0.433,
+   "t1": 2.2,
+   "box": [
+    120,
+    474.3,
+    591.1,
+    594.3
+   ]
+  },
+  {
+   "kind": "label",
+   "text": "camera",
+   "t0": 1.6,
+   "t1": 2.267,
+   "box": [
+    122.4,
+    1064.4,
+    338.5,
+    1103.2
+   ]
+  },
+  {
+   "kind": "headline",
+   "text": "The usual trick",
+   "t0": 2.133,
+   "t1": 6.332999999999999,
+   "box": [
+    120,
+    474.6,
+    798.2,
+    595.5
+   ]
+  },
+  {
+   "kind": "label",
+   "text": "painted, not there",
+   "t0": 4.1,
+   "t1": 6.0329999999999995,
+   "box": [
+    247.5,
+    794.7,
+    772,
+    879.5
+   ]
+  },
+  {
+   "kind": "headline",
+   "text": "Every line stops on stone",
+   "t0": 6.4670000000000005,
+   "t1": 8.1,
+   "box": [
+    120,
+    474.3,
+    855.5,
+    699.5
+   ]
+  },
+  {
+   "kind": "label",
+   "text": "ordinary · stone",
+   "t0": 8.067,
+   "t1": 9.9,
+   "box": [
+    309.2,
+    854.3,
+    647,
+    897.2
+   ]
+  },
+  {
+   "kind": "headline",
+   "text": "The edge never changes",
+   "t0": 8.133,
+   "t1": 9.9,
+   "box": [
+    120,
+    480,
+    802,
+    698.8
+   ]
+  }
+ ]
+}

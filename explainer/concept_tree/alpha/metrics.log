@@ -1,0 +1,3 @@
+plain  IoU 0.91921  outline error 73.98 px (83818 mismatched / 1133 outline px)  limb offset mean|.| 77.60 max 100.00 px  limb roughness 0.61 px
+hewn   IoU 0.97393  outline error 22.53 px (25528 mismatched / 1133 outline px)  limb offset mean|.| 23.63 max 45.00 px  limb roughness 2.83 px
+gt     limb roughness 7.49 px over 1080 rows

@@ -1,0 +1,148 @@
+{
+ "animation": "hero3_fix_vertical",
+ "size": [
+  1080,
+  1920
+ ],
+ "fps": 30,
+ "frames": 264,
+ "safe": {
+  "top": 346,
+  "bottom": 1440,
+  "headline_band": [
+   380,
+   900
+  ],
+  "headline_x": [
+   120,
+   888
+  ],
+  "label_x": [
+   120,
+   780
+  ]
+ },
+ "note": "box = [x0, y0, x1, y1] in px, the union of the boxes of the element over the frames where it is visible (opacity >= 0.04) ; t0 / t1 = the first and last such time (s). headline : the words of one headline. label : a mono label (callouts, the pixel tile).",
+ "text": [
+  {
+   "kind": "headline",
+   "text": "The fix",
+   "t0": 0.267,
+   "t1": 2.5,
+   "box": [
+    120,
+    474.3,
+    428.3,
+    596.7
+   ]
+  },
+  {
+   "kind": "label",
+   "text": "camera",
+   "t0": 2.2,
+   "t1": 3.367,
+   "box": [
+    120,
+    1060.2,
+    281,
+    1114.2
+   ]
+  },
+  {
+   "kind": "label",
+   "text": "painted, not there",
+   "t0": 2.467,
+   "t1": 3.4330000000000003,
+   "box": [
+    414.9,
+    812.5,
+    772,
+    854.4
+   ]
+  },
+  {
+   "kind": "label",
+   "text": "old smooth edge",
+   "t0": 3.533,
+   "t1": 4.167,
+   "box": [
+    120,
+    796.1,
+    772,
+    843.5
+   ]
+  },
+  {
+   "kind": "headline",
+   "text": "Slips past",
+   "t0": 3.9,
+   "t1": 5.2,
+   "box": [
+    120,
+    474.3,
+    573.8,
+    594.8
+   ]
+  },
+  {
+   "kind": "label",
+   "text": "just clears the stone",
+   "t0": 3.967,
+   "t1": 4.867,
+   "box": [
+    318.9,
+    821.2,
+    772,
+    871.4
+   ]
+  },
+  {
+   "kind": "label",
+   "text": "ordinary · stone",
+   "t0": 4.8,
+   "t1": 5.867000000000001,
+   "box": [
+    268,
+    839.3,
+    772,
+    885.5
+   ]
+  },
+  {
+   "kind": "headline",
+   "text": "Sky between the stones",
+   "t0": 5.332999999999999,
+   "t1": 7,
+   "box": [
+    120,
+    474.3,
+    727.8,
+    700.7
+   ]
+  },
+  {
+   "kind": "label",
+   "text": "hewn · sky",
+   "t0": 5.867000000000001,
+   "t1": 7.167000000000001,
+   "box": [
+    317.4,
+    835.7,
+    653,
+    883.3
+   ]
+  },
+  {
+   "kind": "headline",
+   "text": "Like real stone",
+   "t0": 7.067,
+   "t1": 8.8,
+   "box": [
+    120,
+    480,
+    786.4,
+    596.7
+   ]
+  }
+ ]
+}

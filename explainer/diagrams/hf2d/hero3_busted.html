@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Hewn explainer : Busted, ordinary parallax, final clip (9.9 s slot), 1920x1080, premium look</title>
+    <script src="assets/gsap-3.14.2.min.js"></script>
+    <style>
+      @font-face { font-family: "Bricolage Grotesque"; font-weight: 700; src: url("assets/fonts/BricolageGrotesque-Bold.ttf"); }
+      @font-face { font-family: "JetBrains Mono"; font-weight: 400; src: url("assets/fonts/JetBrainsMono-Regular.ttf"); }
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      html, body { width: 1920px; height: 1080px; overflow: hidden; background: #151618; }
+      #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; }
+      #stages { position: absolute; inset: 0; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="hero3-busted-final" data-start="0" data-duration="9.9" data-width="1920" data-height="1080">
+      <section id="stages" class="clip" data-start="0" data-duration="9.9" data-track-index="1"></section>
+    </div>
+    <script type="module">
+      import { boot3 } from "./assets/p3/boot3.js";
+      import { makeBusted3F } from "./assets/p3/scenes3.js";
+      // The rough-cut slot : 9.9 s ; the voice-over (times from the clip's start) : "Here's why." 0.15-0.99 . "For each pixel, the trick follows your line of sight into the
+      // stone until it hits something." 1.07-5.63 . "At the edge, it always hits something." 5.67-7.79 . "So the edge never changes." 7.83-9.55.
+      // Sync cues : the first line lands on "line of sight" (2.9 s), the last tick is down at 7.2 s, "Every line stops on stone" lands on "always hits" (6.6 s).
+      await boot3({ id: "hero3-busted-final", W: 1920, H: 1080, duration: 9.9, make: makeBusted3F, L: { duration: 9.9 } });
+    </script>
+  </body>
+</html>

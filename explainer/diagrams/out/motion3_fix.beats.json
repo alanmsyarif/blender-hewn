@@ -1,0 +1,94 @@
+{
+ "animation": "motion3_fix",
+ "title": "The fix (premium look) : Hewn lets the line slip past the last stone (1920x1080)",
+ "video": "motion3_fix.mp4",
+ "size": [
+  1920,
+  1080
+ ],
+ "fps": 30,
+ "duration_s": 8,
+ "frames": 240,
+ "note": "frame = round(t * fps) with halves rounding up, taken from the same cue list that draws the lines and the words. kinds : word (a headline word lands), tap (a hit, a crossing, a label), pixel (a pixel of the picture is decided or changes colour; \"pixel\" is its number across the limb), whoosh (a fast move or sweep). Decoration (glows, hatch, grain) is not listed.",
+ "beats": [
+  {
+   "t": 0.25,
+   "frame": 8,
+   "kind": "word",
+   "label": "The fix"
+  },
+  {
+   "t": 0.32,
+   "frame": 10,
+   "kind": "whoosh",
+   "label": "trace of the real render’s edge starts"
+  },
+  {
+   "t": 1,
+   "frame": 30,
+   "kind": "whoosh",
+   "label": "the edge lies down into the outline"
+  },
+  {
+   "t": 1.8,
+   "frame": 54,
+   "kind": "whoosh",
+   "label": "line of sight leaves the camera"
+  },
+  {
+   "t": 2.537,
+   "frame": 76,
+   "kind": "tap",
+   "label": "enters the skin (paint peels away)"
+  },
+  {
+   "t": 3.128,
+   "frame": 94,
+   "kind": "word",
+   "label": "Slips past"
+  },
+  {
+   "t": 3.228,
+   "frame": 97,
+   "kind": "tap",
+   "label": "just clears the last stone"
+  },
+  {
+   "t": 3.863,
+   "frame": 116,
+   "kind": "tap",
+   "label": "leaves through the top (slips past)"
+  },
+  {
+   "t": 4.65,
+   "frame": 140,
+   "kind": "word",
+   "label": "The real edge"
+  },
+  {
+   "t": 4.7,
+   "frame": 141,
+   "kind": "whoosh",
+   "label": "the real edge lights up"
+  },
+  {
+   "t": 5.5,
+   "frame": 165,
+   "kind": "tap",
+   "label": "pixel 345 shown as ordinary paints it (stone)"
+  },
+  {
+   "t": 5.7,
+   "frame": 171,
+   "kind": "whoosh",
+   "label": "the answer travels back"
+  },
+  {
+   "t": 6.24,
+   "frame": 187,
+   "kind": "pixel",
+   "label": "pixel 345 turns sky",
+   "pixel": 345
+  }
+ ]
+}

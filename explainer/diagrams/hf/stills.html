@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Hewn explainer : style stills</title>
+    <script src="assets/gsap-3.14.2.min.js"></script>
+    <style>
+      @font-face { font-family: "Bricolage Grotesque"; font-weight: 800; src: url("assets/fonts/BricolageGrotesque-ExtraBold.ttf"); }
+      @font-face { font-family: "Source Sans 3"; font-weight: 600; src: url("assets/fonts/SourceSans3-SemiBold.ttf"); }
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      html, body { width: 1920px; height: 1080px; overflow: hidden; background: #151618; }
+      #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; }
+      #stage { position: absolute; inset: 0; }
+      #stage canvas { width: 1920px; height: 1080px; display: block; }
+      .lab { position: absolute; font-family: "Bricolage Grotesque", sans-serif; font-weight: 800; color: #f2f3f5; font-size: 84px; letter-spacing: -0.5px; white-space: nowrap;
+             text-shadow: 0 4px 0 rgba(21,22,24,.55), 0 0 36px rgba(21,22,24,.55); opacity: 0; }
+      .lab2 { font-size: 50px; transform: translate(-100%, -50%); }
+      .lab3 { font-size: 54px; transform: translate(-50%, -100%); }
+      .lab4 { font-size: 46px; transform: translate(0, -100%); }
+      .lab5 { font-size: 46px; transform: translate(0, 0); }
+      .chip { background: rgba(21,22,24,.78); padding: 2px 22px 8px; border-radius: 999px; text-shadow: none; box-shadow: 0 6px 22px rgba(21,22,24,.35); }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="stills" data-start="0" data-duration="3" data-width="1920" data-height="1080">
+      <section id="stage" class="clip" data-start="0" data-duration="3" data-track-index="1"></section>
+      <div id="divB" style="position:absolute; left:957px; top:0; width:6px; height:1080px; background:#151618; opacity:0;"></div>
+      <div id="labB1" class="lab" style="left:70px; top:232px;">Ordinary</div>
+      <div id="labB2" class="lab" style="left:1030px; top:232px;">Hewn</div>
+      <div id="labC1" class="lab lab4 chip">Ordinary</div>
+      <div id="labC2" class="lab lab5 chip">Hewn</div>
+      <div id="insetA" style="position:absolute; left:682px; top:198px; width:456px; height:456px; border:8px solid #f2f3f5; box-shadow:0 10px 40px rgba(21,22,24,.45); opacity:0;"></div>
+      <div id="labA3" class="lab chip" style="left:704px; top:214px; font-size:38px; padding:0 18px 6px;">The edge</div>
+      <svg id="ptrA" width="1920" height="1080" style="position:absolute; left:0; top:0; opacity:0; pointer-events:none"><path id="ptrAp" d="" stroke="#f2f3f5" stroke-width="3" fill="none" stroke-linecap="round" stroke-dasharray="2 9"/><circle id="ptrAc" r="9" fill="none" stroke="#f2f3f5" stroke-width="3"/></svg>
+      <div id="labA1" class="lab lab2 chip">You</div>
+      <div id="labA2" class="lab lab3 chip">Your view</div>
+    </div>
+    <script type="module">
+      import { createWorld } from "./assets/world.js";
+      import { THREE } from "./assets/core.js";
+      import { evalShots } from "./assets/shows.js";
+      import { buildScreen } from "./assets/props.js";
+      import { P0, P1, SPECS, LENS, SKY_LIN, at } from "./assets/beams.js";
+      import { srgb2lin, hash2 } from "./assets/util.js";
+
+      const W = await (async () => {
+        let resolve;
+        window.__hf = window.__hf || {};
+        window.__hf.buildReady = window.__hf.buildReady || {};
+        window.__hf.buildReady["stills"] = new Promise((r) => (resolve = r));
+        await document.fonts.load('800 40px "Bricolage Grotesque"');
+        const w = await createWorld({ width: 1920, height: 1080, cols: 28, rows2: 2, nT: 1024, rows: 40 });
+        resolve(true);
+        return w;
+      })();
+      document.getElementById("stage").appendChild(W.pipe.canvas);
+
+      // small HUD rows for the glass still (7 tiles each, one per panel)
+      const hudL = buildScreen(7, 1, 0.3), hudR = buildScreen(7, 1, 0.3);
+      const screenA = buildScreen(28, 1, 0.3); screenA.root.visible = false; W.scene.add(screenA.root);
+      const QP = new URLSearchParams(location.search);
+      const qa = (QP.get('a') || '').split(',').map(Number);
+      for (const h of [hudL, hudR]) { h.root.visible = false; W.scene.add(h.root); h.root.traverse((o) => { o.castShadow = false; }); }
+
+      const lab = (id, v) => (document.getElementById(id).style.opacity = v);
+      function labelAt(id, wp, dx = 0, dy = 0) {
+        W.camera.updateMatrixWorld(true); W.camera.matrixWorldInverse.copy(W.camera.matrixWorld).invert();
+        const v = wp.clone().project(W.camera);
+        const el = document.getElementById(id);
+        el.style.left = (v.x * 0.5 + 0.5) * 1920 + dx + "px";
+        el.style.top = (1 - (v.y * 0.5 + 0.5)) * 1080 + dy + "px";
+      }
+
+      // ---------------------------------------------------------------- still A : the beach world. Lines that land STOP at the stone ; the inset shows the edge, where a few slip past
+      const IN = { x: 690, yTop: 206, s: 440 };      // the inset (screen px, from the top)
+      const PA_IN = [335, 338, 341, 343, 345, 347];
+      const shotsIn = PA_IN.map((p, i) => ({ p, mode: "hewn", tf: i * 0.12, cfg: { hold: 6, holdSlip: 6 } }));
+      const shotsMain = [332, 335, 338, 341].map((p, i) => ({ p, mode: "hewn", tf: 0.1 + i * 0.16, cfg: { hold: 6 } }));
+      function stillA() {
+        W.glass.uniforms.uAlpha.value = 0.0;
+        W.cam.root.visible = true; W.screen.root.visible = false; W.cam.arm.visible = true;
+        screenA.root.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+        const V = qa.length >= 7 ? qa : [27.0, -1.6, 21.0, 0.2, 3.4, 10.0, 46];
+        const mainCam = W.camera;
+        const inCam = new THREE.PerspectiveCamera(30, 1, 0.1, 1200);
+        const tgt = [2.1, -0.2, 0.55], el = (74 * Math.PI) / 180, d = 3.0;
+        const inPos = [tgt[0] + d * Math.cos(el), tgt[1] + d * Math.sin(el), tgt[2]];
+        const SC = 0.92;
+        const setMain = () => {
+          W.post.setClip(null); W.post.mode("whole");
+          screenA.root.visible = true; W.monitor.setVisible(false);
+          W.setCamera({ pos: [V[0], V[1], V[2]], tgt: [V[3], V[4], V[5]], fov: V[6] });
+          W.cam.root.updateMatrixWorld(true);
+          W.mountScreen(SC, 0, 0, screenA, [V[0], 0, V[2]]);
+          for (const s of shotsMain) s.tileWorld = null;
+          W.ribbons.reset(); W.particles.reset();
+          W.cam.setGlow(0.3);
+          evalShots(shotsMain, 0.82, W, { widthScale: 9, lineAlpha: 1.0, cometAlpha: 1.0, fx: 2.2, orbScale: 0, sparkN: 5, dustN: 2 });
+          for (let p = P0; p <= P1; p++) {
+            const i = p - P0, sp = SPECS[p];
+            screenA.setTile(i, -5, sp.hewnHit ? sp.colHewn : SKY_LIN);
+          }
+          screenA.update(2.0, 0.5);
+          W.commitFx();
+        };
+        const setInset = () => {
+          W.post.mode("lower"); W.post.setClip(-0.42);
+          screenA.root.visible = false;
+          W.setCamera({ pos: inPos, tgt, fov: 30 }, inCam, IN.s);
+          inCam.aspect = 1; inCam.updateProjectionMatrix();
+          W.ribbons.reset(); W.particles.reset();
+          for (const s of shotsIn) s.tileWorld = null;
+          W.cam.setGlow(0.3);
+          evalShots(shotsIn, 1.2, W, { widthScale: 0.33, lineAlpha: 1.4, cometAlpha: 1.2, fx: 0.42, sparkN: 3, dustN: 1, glintN: 2, orbScale: 0, rings: 0, glows: 0.3, bead: 0.16 });
+          W.commitFx();
+        };
+        setMain();
+        const up = (x, y, z) => new THREE.Vector3(x, y, z);
+        W.cam.rig.updateMatrixWorld(true);
+        const half = ((screenA.rows * screenA.pitch + 0.5 + 0.36) / 2) * SC;
+        labelAt("labA1", W.cam.rig.localToWorld(up(0.0, -0.4, -4.4)), -4, 0);
+        labelAt("labA2", screenA.root.localToWorld(up(0, half / SC + 0.15, 0)), 0, -10);
+        {
+          const sp = SPECS[341];
+          const H = at(sp, sp.tPort, 0);
+          labelAt("ptrA", new THREE.Vector3(...H), 0, 0);   // (projects into left/top of the svg element ; used below)
+          const v = new THREE.Vector3(...H).project(W.camera);
+          const hx = (v.x * 0.5 + 0.5) * 1920, hy = (1 - (v.y * 0.5 + 0.5)) * 1080;
+          document.getElementById("ptrA").style.left = "0px"; document.getElementById("ptrA").style.top = "0px";
+          document.getElementById("ptrAp").setAttribute("d", `M ${IN.x + IN.s + 6} ${IN.yTop + IN.s - 10} Q ${(IN.x + IN.s + hx) / 2 + 10} ${(IN.yTop + IN.s + hy) / 2 + 50} ${hx - 14} ${hy - 12}`);
+          document.getElementById("ptrAc").setAttribute("cx", hx); document.getElementById("ptrAc").setAttribute("cy", hy);
+        }
+        return [
+          { x: 0, y: 0, w: 1920, h: 1080, camera: mainCam, prep: setMain },
+          { x: IN.x, y: 1080 - IN.yTop - IN.s, w: IN.s, h: IN.s, camera: inCam, prep: setInset, shadow: true },
+        ];
+      }
+
+      // ---------------------------------------------------------------- still B : glass tube vs slip-through (7 well-spaced lines)
+      const PB = [329, 334, 339, 342, 344, 346, 348];
+      const mkB = (mode, tf0) => PB.map((p, i) => ({ p, mode, tf: tf0 + i * 0.13, tile: i, cfg: { hold: 6 } }));
+      const shotsL = mkB("plain", 0), shotsR = mkB("hewn", 0);
+      function hudPlace(h, cam, dist, ndcY, scale) {
+        h.root.visible = true;
+        h.root.scale.setScalar(scale);
+        const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
+        const up = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion);
+        const halfH = Math.tan((cam.fov * Math.PI) / 360) * dist;
+        h.root.position.copy(cam.position).addScaledVector(fwd, dist).addScaledVector(up, ndcY * halfH);
+        h.root.quaternion.copy(cam.quaternion);
+        h.root.updateMatrixWorld(true);
+      }
+      function fillRow(h, mode) {
+        PB.forEach((p, i) => {
+          const sp = SPECS[p];
+          const c = mode === "plain" ? (sp.mesh ? sp.colPlain : SKY_LIN) : (sp.hewnHit ? sp.colHewn : SKY_LIN);
+          h.setTile(i, -5, c);
+        });
+        h.update(5, 0.5);
+      }
+      function stillB() {
+        W.post.mode("lower"); W.post.setClip(-0.42);
+        W.cam.root.visible = false; W.screen.root.visible = false;
+        W.glass.uniforms.uAlpha.value = 1.0; W.glass.uniforms.uY0.value = 0.0; W.glass.uniforms.uBand.value = 0.24; W.glass.uniforms.uFaint.value = 0.5; W.glass.uniforms.uBody.value = 0.07;
+        const tgt = [2.08, -0.2, 0.62];
+        const el = (72 * Math.PI) / 180, d = 3.1;
+        const pos = [tgt[0] + d * Math.cos(el), tgt[1] + d * Math.sin(el), tgt[2]];
+        const cam = new THREE.PerspectiveCamera(30, 960 / 1080, 0.1, 1200);
+        const mkcam = () => { W.setCamera({ pos, tgt, fov: 30 }, cam, 1080); cam.aspect = 960 / 1080; cam.updateProjectionMatrix(); };
+        mkcam(); cam.updateMatrixWorld(true);
+        fillRow(hudL, "plain"); fillRow(hudR, "hewn");
+        const opts = { widthScale: 0.33, lineAlpha: 1.4, cometAlpha: 1.2, fx: 0.42, sparkN: 2, dustN: 0, glintN: 0, orbScale: 0.8, rings: 0, glows: 0.3, bead: 0.15 };
+        return [
+          { x: 0, y: 0, w: 960, h: 1080, camera: cam, prep() {
+              mkcam(); hudR.root.visible = false;
+              W.glass.uniforms.uDissolve.value = 0.0;
+              hudPlace(hudL, cam, 2.2, -0.78, 0.23);
+              W.ribbons.reset(); W.particles.reset();
+              for (const s of shotsL) s.tileWorld = null;
+              evalShots(shotsL, 1.45, W, opts);
+              W.commitFx();
+            } },
+          { x: 960, y: 0, w: 960, h: 1080, camera: cam, prep() {
+              mkcam(); hudL.root.visible = false;
+              W.glass.uniforms.uDissolve.value = 1.0; W.glass.uniforms.uLimb.value = -0.2; W.glass.uniforms.uWid.value = 0.5;
+              hudPlace(hudR, cam, 2.2, -0.78, 0.23);
+              W.ribbons.reset(); W.particles.reset();
+              for (const s of shotsR) s.tileWorld = null;
+              evalShots(shotsR, 1.45, W, opts);
+              for (let i = 0; i < 7; i++) {
+                const h1 = hash2(i, 1, 5), h2 = hash2(i, 2, 5), h3 = hash2(i, 3, 5);
+                const th = -0.2 + (h1 - 0.5) * 1.0, y = (h2 - 0.5) * 0.9, r = 2.41 + h3 * 0.06;
+                W.particles.add(i % 3 === 0 ? 4 : 1, [r * Math.cos(th), y, -r * Math.sin(th)], 0.02 + 0.03 * h3, [0.6, 0.95, 1.0], 0.6 + 0.4 * h2);
+              }
+              W.commitFx();
+            } },
+        ];
+      }
+
+      // ---------------------------------------------------------------- still C : the pixel screen
+      function placeRowLabel(id, above) {
+        const sc = W.screen;
+        const halfW = (sc.cols * sc.pitch + 0.5 + 0.36) / 2, halfH = (sc.rows * sc.pitch + 0.5 + 0.36) / 2;
+        const wp = sc.root.localToWorld(new THREE.Vector3(-halfW + 0.1, (above ? 1 : -1) * (halfH + 0.1), 0.1));
+        labelAt(id, wp, 0, 0);
+      }
+      function stillC() {
+        W.post.setClip(null); W.post.mode("whole");
+        W.glass.uniforms.uAlpha.value = 0.0;
+        W.cam.root.visible = false; W.screen.root.visible = true;
+        const S = [-2.2, 0.9, 9.0];
+        W.screen.root.scale.setScalar(0.84);
+        W.screen.root.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+        W.screen.root.position.set(...S);
+        const C = [4.0, -0.6, 16.6];
+        W.screen.root.lookAt(...C);
+        W.screen.root.rotateY(0.5);
+        W.setCamera({ pos: C, tgt: [S[0] + 0.25, S[1] + 0.3, S[2] + 0.1], fov: 42 });
+        W.ribbons.reset(); W.particles.reset();
+        W.screen.root.updateMatrixWorld(true);
+        for (let p = P0; p <= P1; p++) {
+          const i = p - P0;
+          const sp = SPECS[p];
+          const cO = sp.mesh ? sp.colPlain : SKY_LIN, cH = sp.hewnHit ? sp.colHewn : SKY_LIN;
+          W.screen.setTile(i, -5, cO);
+          W.screen.setTile(28 + i, -5, cH);
+          const diff = p >= 342 && p <= 348;
+          W.screen.setFx(28 + i, diff ? 0.2 : 0, diff ? 1 : 0);   // the seven pixels that differ : lifted and glowing
+        }
+        W.screen.update(2.0, 0.5);
+        W.screen.setHighlight(342 - P0, 348 - P0, 1, 1);
+        W.screen.root.updateMatrixWorld(true);
+        // the sparkle is small and sits above the run, never on the tiles
+        const tp = W.screen.worldTile(28 + 345 - P0);
+        const up = new THREE.Vector3(0, 1, 0).applyQuaternion(W.screen.root.quaternion);
+        const sky = [0.45, 0.82, 1.0];
+        for (let k = 0; k < 7; k++) {
+          const T = W.screen.worldTile(28 + 342 + k - P0);
+          const h = hash2(k, 4, 9);
+          const P = [T.x + up.x * (0.62 + 0.25 * h), T.y + up.y * (0.62 + 0.25 * h), T.z + 0.3];
+          W.particles.add(k % 2 ? 4 : 1, P, 0.04 + 0.035 * h, sky, 0.9);
+        }
+        W.particles.add(4, [tp.x + up.x * 0.75, tp.y + up.y * 0.75, tp.z + 0.35], 0.2, [1, 1, 1], 1.0);
+        W.commitFx();
+        placeRowLabel("labC1", true);
+        placeRowLabel("labC2", false);
+        return null;
+      }
+
+      function renderAt(t) {
+        const k = Math.floor(t);
+        hudL.root.visible = false; hudR.root.visible = false; screenA.root.visible = false; W.monitor.setVisible(false);
+        for (const id of ["insetA", "labA3", "ptrA", "labA1", "labA2", "labB1", "labB2", "divB", "labC1", "labC2"]) lab(id, 0);
+        let views = null;
+        if (k === 0) { views = stillA(); lab("labA1", 1); lab("labA2", 1); lab("insetA", 1); lab("labA3", 1); lab("ptrA", 1); }
+        else if (k === 1) { views = stillB(); lab("labB1", 1); lab("labB2", 1); lab("divB", 1); }
+        else { views = stillC(); lab("labC1", 1); lab("labC2", 1); }
+        W.render(t, views);
+        W.post.setClip(null);
+      }
+      const tl = gsap.timeline({ paused: true });
+      const st = { t: 0 };
+      tl.to(st, { t: 3, duration: 3, ease: "none", onUpdate: () => renderAt(st.t) });
+      window.addEventListener("hf-seek", (e) => { if (typeof e.detail?.time === "number") renderAt(e.detail.time); });
+      window.__timelines = window.__timelines || {};
+      window.__timelines["stills"] = tl;
+      renderAt(0.5);
+    </script>
+  </body>
+</html>

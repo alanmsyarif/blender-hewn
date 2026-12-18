@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <title>Hewn explainer : Busted, ordinary parallax, final clip (9.9 s slot), 1080x1920 (vertical), premium look</title>
+    <script src="assets/gsap-3.14.2.min.js"></script>
+    <style>
+      @font-face { font-family: "Bricolage Grotesque"; font-weight: 700; src: url("assets/fonts/BricolageGrotesque-Bold.ttf"); }
+      @font-face { font-family: "JetBrains Mono"; font-weight: 400; src: url("assets/fonts/JetBrainsMono-Regular.ttf"); }
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      html, body { width: 1080px; height: 1920px; overflow: hidden; background: #151618; }
+      #root { position: relative; width: 1080px; height: 1920px; overflow: hidden; }
+      #stages { position: absolute; inset: 0; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="hero3-busted-vertical" data-start="0" data-duration="9.9" data-width="1080" data-height="1920">
+      <section id="stages" class="clip" data-start="0" data-duration="9.9" data-track-index="1"></section>
+    </div>
+    <script type="module">
+      import { boot3 } from "./assets/p3/boot3.js";
+      import { makeBusted3F } from "./assets/p3/scenes3.js";
+      import { K } from "./assets/p3/look.js";
+      import EDGE_V from "./assets/p3/edge_plain_v.js";
+      // The vertical cut of hero3_busted.html : the same story, the same times (the rough-cut slot is 9.9 s ; the first line stops on the skin at 2.9 s, the last tick is down
+      // at 7.2 s, "Every line stops on stone" lands on "always hits" 6.6 s), set for a phone : the opening is the plain render cropped to the post's right limb (there is no
+      // vertical plain render), the headlines sit in the upper-middle band (y 380-900, two lines when they are long), the diagram is the lower middle (nothing in the top 18 %
+      // or the bottom 25 % of the frame), and the camera is wider than in the landscape clip (a 1080 px wide frame holds about 1900 px of the slice at 0.57x).
+      const L = {
+        duration: 9.9, vertical: true, cy: 1040, labelPx: 32,
+        hud: { x: 120, y: 480, size: 100, lh: 1.04 },
+        open: { src: "assets/img/hero_post_plain_v.jpg", EDGE: EDGE_V, PV: [690, 420], grade: "linear-gradient(to bottom, rgba(11,12,14,.6) 0%, rgba(11,12,14,.72) 17%, rgba(11,12,14,.7) 30%, rgba(11,12,14,.3) 41%, rgba(11,12,14,0) 52%)" },
+        cam0: { x: -700, y: 140, z: 0.55 },
+        //            0      1.75   2.9    3.4    3.78   5.3    6.05   7.4    8.15   9.9
+        camK: {
+          cx: [-700, -700, -700, -700, -720, -720, -400, -350, -620, -600],
+          cy: [140, 140, 100, 95, 100, 95, 48, 45, 80, 78],
+          cz: [0.55, 0.55, 0.95, 0.95, 0.78, 0.78, 1.15, 1.2, 0.6, 0.61],
+        },
+        co: { paint: [-10, -190], paintAt: [-330, 78], camEnd: 0.1 },
+        heads: () => [
+          { parts: [{ s: "Fake", c: K.ox2 }, { s: " edge" }], t0: 0.4, t1: 2.0, label: "Fake edge" },
+          { parts: [{ s: "The usual " }, { s: "trick", c: K.ox2 }], t0: 2.1, t1: 6.15, label: "The usual trick" },
+          { parts: [{ s: "Every line " }, { s: "stops", c: K.ox2 }, { s: "\non stone" }], t0: 6.45, t1: 7.9, label: "Every line stops on stone" },
+          { parts: [{ s: "The edge\n" }, { s: "never changes", c: K.ox2 }], t0: 8.12, t1: 1e9, label: "The edge never changes" },
+        ],
+      };
+      await boot3({ id: "hero3-busted-vertical", W: 1080, H: 1920, duration: 9.9, make: makeBusted3F, L });
+    </script>
+  </body>
+</html>

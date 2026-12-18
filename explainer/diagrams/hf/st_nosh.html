@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>speed test</title>
+    <script src="assets/gsap-3.14.2.min.js"></script>
+    <style>
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      html, body { width: 1920px; height: 1080px; overflow: hidden; background: #202428; }
+      #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; }
+      #stage { position: absolute; inset: 0; }
+      #stage canvas { width: 1920px; height: 1080px; display: block; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="st_nosh" data-start="0" data-duration="2" data-width="1920" data-height="1080">
+      <section id="stage" class="clip" data-start="0" data-duration="2" data-track-index="1"></section>
+    </div>
+    <script type="module">
+      import * as THREE from "./assets/three.module.min.js";
+      const renderer = new THREE.WebGLRenderer({ antialias: false, alpha: false });
+      renderer.setPixelRatio(1);
+      renderer.setSize(1920, 1080);
+      renderer.shadowMap.enabled = false;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      document.getElementById("stage").appendChild(renderer.domElement);
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x9fc8f0);
+      const camera = new THREE.PerspectiveCamera(40, 1920 / 1080, 0.1, 200);
+      const N = +(new URLSearchParams(location.search).get("n") || 360);
+      const geo = new THREE.CylinderGeometry(1, 1, 4, N, Math.round(N * 0.75), true);
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+        const r = 1 - 0.1 * (0.5 + 0.5 * Math.sin(x * 40) * Math.cos(y * 33));
+        const l = Math.hypot(x, z) || 1;
+        pos.setXYZ(i, (x / l) * r, y, (z / l) * r);
+      }
+      geo.computeVertexNormals();
+      const c = document.createElement("canvas"); c.width = c.height = 1024;
+      const g = c.getContext("2d");
+      for (let i = 0; i < 4000; i++) { g.fillStyle = `hsl(${30 + (i * 7) % 20},40%,${40 + (i * 13) % 30}%)`; g.fillRect((i * 97) % 1024, (i * 57) % 1024, 40, 30); }
+      const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, normalMap: tex, roughness: 0.8 }));
+      mesh.castShadow = true; mesh.receiveShadow = true;
+      scene.add(mesh);
+      const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshStandardMaterial({ color: 0xd9b27a, roughness: 1 }));
+      ground.rotation.x = -Math.PI / 2; ground.position.y = -2; ground.receiveShadow = true; scene.add(ground);
+      const sun = new THREE.DirectionalLight(0xfff0d0, 3); sun.position.set(5, 8, 4); sun.castShadow = true;
+      sun.shadow.mapSize.set(2048, 2048); sun.shadow.camera.left = -6; sun.shadow.camera.right = 6; sun.shadow.camera.top = 6; sun.shadow.camera.bottom = -6;
+      scene.add(sun); scene.add(new THREE.HemisphereLight(0xa6ccff, 0xd9b27a, 1.2));
+      function renderAt(t) {
+        camera.position.set(Math.sin(t) * 6, 1, Math.cos(t) * 6); camera.lookAt(0, 0, 0);
+        renderer.render(scene, camera);
+      }
+      const tl = gsap.timeline({ paused: true });
+      const st = { t: 0 };
+      tl.to(st, { t: 2, duration: 2, ease: "none", onUpdate: () => renderAt(st.t) });
+      window.addEventListener("hf-seek", (e) => { if (typeof e.detail?.time === "number") renderAt(e.detail.time); });
+      window.__timelines = window.__timelines || {};
+      window.__timelines["st_nosh"] = tl;
+      renderAt(0);
+      console.log("verts", pos.count, "tris", geo.index.count / 3);
+    </script>
+  </body>
+</html>

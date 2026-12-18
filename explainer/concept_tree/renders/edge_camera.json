@@ -1,0 +1,78 @@
+{
+ "matrix_world": [
+  [
+   0.8900718688964844,
+   -0.36006566882133484,
+   0.2795080244541168,
+   0.8500000238418579
+  ],
+  [
+   0.21124322712421417,
+   -0.21753501892089844,
+   -0.9529191255569458,
+   -1.5499999523162842
+  ],
+  [
+   0.40391623973846436,
+   0.9072107076644897,
+   -0.11756036430597305,
+   1.75
+  ],
+  [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ ],
+ "location": [
+  0.8500000238418579,
+  -1.5499999523162842,
+  1.75
+ ],
+ "lens_mm": 85.0,
+ "sensor_width_mm": 36.0,
+ "sensor_height_mm": 24.0,
+ "sensor_fit": "AUTO",
+ "shift_x": 0.0,
+ "shift_y": 0.0,
+ "clip_start": 0.05000000074505806,
+ "clip_end": 20000.0,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "resolution_percentage": 100,
+ "projection": "perspective",
+ "convention": "Blender, Z up, camera looks along its local -Z, +Y up",
+ "dof": {
+  "use_dof": true,
+  "focus_distance_m": 1.7012548446655273,
+  "fstop": 9.0
+ },
+ "effective": {
+  "sensor_mm": [
+   36.0,
+   20.25
+  ],
+  "focal_px": 4533.333333333333,
+  "hfov_deg": 23.913168486298265,
+  "vfov_deg": 13.585861564471854,
+  "principal_point_px_from_top_left": [
+   960.0,
+   540.0
+  ],
+  "horizon_row_px_from_top": 540.0,
+  "horizon_fraction_from_bottom": 0.5,
+  "note": "the camera is level (rotation 90 0 0 deg) so the horizon is the row of the principal point; Blender shift is in units of the longer image side (the height for a vertical frame)"
+ },
+ "shot": "edge",
+ "version": "plain",
+ "roll_deg": -24.0,
+ "look_at": [
+  0.3744856119155884,
+  0.07115831971168518,
+  1.9500000476837158
+ ],
+ "note": "effective.horizon_* assume a level camera : this camera may be rolled (roll_deg), use matrix_world"
+}

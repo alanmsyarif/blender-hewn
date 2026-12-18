@@ -1,0 +1,76 @@
+{
+ "animation": "hero3_pixels",
+ "title": "Pixel by pixel (final clip, premium look) : the row of the picture at the limb (1920x1080)",
+ "video": "hero3_pixels.mp4",
+ "size": [
+  1920,
+  1080
+ ],
+ "fps": 30,
+ "duration_s": 6.2,
+ "frames": 186,
+ "note": "frame = round(t * fps) with halves rounding up, taken from the same cue list that draws the lines and the words. kinds : word (a headline word lands), tap (a hit, a crossing, a label), pixel (a pixel of the picture is decided or changes colour; \"pixel\" is its number across the limb), whoosh (a fast move or sweep). Decoration (glows, hatch, grain) is not listed.",
+ "beats": [
+  {
+   "t": 0.35,
+   "frame": 11,
+   "kind": "word",
+   "label": "Pixel by pixel"
+  },
+  {
+   "t": 2.35,
+   "frame": 71,
+   "kind": "pixel",
+   "label": "pixel 342 turns sky",
+   "pixel": 342
+  },
+  {
+   "t": 2.4,
+   "frame": 72,
+   "kind": "word",
+   "label": "Edge moves in"
+  },
+  {
+   "t": 2.49,
+   "frame": 75,
+   "kind": "pixel",
+   "label": "pixel 343 turns sky",
+   "pixel": 343
+  },
+  {
+   "t": 2.63,
+   "frame": 79,
+   "kind": "pixel",
+   "label": "pixel 344 turns sky",
+   "pixel": 344
+  },
+  {
+   "t": 2.77,
+   "frame": 83,
+   "kind": "pixel",
+   "label": "pixel 345 turns sky",
+   "pixel": 345
+  },
+  {
+   "t": 2.91,
+   "frame": 87,
+   "kind": "pixel",
+   "label": "pixel 346 turns sky",
+   "pixel": 346
+  },
+  {
+   "t": 3.05,
+   "frame": 92,
+   "kind": "pixel",
+   "label": "pixel 347 turns sky",
+   "pixel": 347
+  },
+  {
+   "t": 3.19,
+   "frame": 96,
+   "kind": "pixel",
+   "label": "pixel 348 turns sky",
+   "pixel": 348
+  }
+ ]
+}

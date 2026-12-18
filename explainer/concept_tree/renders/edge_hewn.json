@@ -1,0 +1,34 @@
+{
+ "args": {
+  "shot": "edge",
+  "version": "hewn",
+  "mode": "beauty",
+  "res": [
+   1920,
+   1080
+  ],
+  "samples": 160,
+  "threshold": 0.01,
+  "denoise": "oidn",
+  "world": 0.5,
+  "glow": 10.0,
+  "sun": 6.0,
+  "fog": 0.01,
+  "fog_scale": 40.0,
+  "fog_height": 7.0,
+  "aniso": 0.55,
+  "steps": 64,
+  "fine_step": 0.6,
+  "dof": true,
+  "exposure": -0.2,
+  "look": "AgX - Medium High Contrast",
+  "border": null,
+  "out": "explainer/concept_tree/renders/edge_hewn.exr",
+  "display": null,
+  "cam_json": "explainer/concept_tree/renders/edge_camera.json"
+ },
+ "render_seconds": 1192.7465901374817,
+ "build_seconds": 27.119268655776978,
+ "trunk_quads": 98304,
+ "blender": "5.3.1"
+}

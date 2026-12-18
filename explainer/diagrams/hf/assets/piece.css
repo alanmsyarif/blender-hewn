@@ -1,0 +1,12 @@
+@font-face { font-family: "Bricolage Grotesque"; font-weight: 800; src: url("fonts/BricolageGrotesque-ExtraBold.ttf"); }
+@font-face { font-family: "Source Sans 3"; font-weight: 600; src: url("fonts/SourceSans3-SemiBold.ttf"); }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { overflow: hidden; background: #151618; }
+#root { position: relative; overflow: hidden; }
+#stage { position: absolute; inset: 0; }
+#stage canvas { display: block; }
+.chip { position: absolute; font-family: "Bricolage Grotesque", sans-serif; font-weight: 800; color: #f2f3f5; letter-spacing: -0.5px; white-space: nowrap;
+        background: rgba(21,22,24,.78); padding: 2px 22px 8px; border-radius: 999px; box-shadow: 0 6px 22px rgba(21,22,24,.35); opacity: 0; transform-origin: 50% 50%; }
+.chip.l { font-size: 76px; padding: 4px 30px 12px; }
+.chip.m { font-size: 56px; }
+.chip.s { font-size: 44px; padding: 0 18px 6px; }
