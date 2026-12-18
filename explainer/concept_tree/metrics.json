@@ -1,0 +1,57 @@
+{
+ "resolution": [
+  1920,
+  1080
+ ],
+ "metric": "alpha > 0.5 ; IoU ; mismatched px per ground-truth outline px (explainer/hero_metrics.mask_metrics = tests/pom_harness.compare)",
+ "plain": {
+  "limb_rows": 1080,
+  "limb_roughness_rms_px": 0.6078334011581771,
+  "iou": 0.9192074390306204,
+  "outline_error_px": 73.97881729920564,
+  "gt_outline_px": 1133,
+  "mismatched_px": 83818,
+  "limb_offset_vs_gt_px": {
+   "mean_abs": 77.60277777777777,
+   "max_abs": 100.0,
+   "mean_signed": 77.60277777777777
+  }
+ },
+ "hewn": {
+  "limb_rows": 1080,
+  "limb_roughness_rms_px": 2.8270265208209198,
+  "iou": 0.973926596546561,
+  "outline_error_px": 22.531332744924978,
+  "gt_outline_px": 1133,
+  "mismatched_px": 25528,
+  "limb_offset_vs_gt_px": {
+   "mean_abs": 23.627777777777776,
+   "max_abs": 45.0,
+   "mean_signed": 23.494444444444444
+  }
+ },
+ "gt": {
+  "limb_rows": 1080,
+  "limb_roughness_rms_px": 7.494352483207738
+ },
+ "alpha_renders": {
+  "plain": {
+   "samples": 64,
+   "render_seconds": 153.0,
+   "trunk_quads": 98304,
+   "blender": "5.3.1"
+  },
+  "hewn": {
+   "samples": 64,
+   "render_seconds": 160.8,
+   "trunk_quads": 98304,
+   "blender": "5.3.1"
+  },
+  "gt": {
+   "samples": 64,
+   "render_seconds": 168.3,
+   "trunk_quads": 1947456,
+   "blender": "5.3.1"
+  }
+ }
+}

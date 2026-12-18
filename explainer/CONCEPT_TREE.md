@@ -55,7 +55,7 @@ Every scene below either sets that shot up or pays it off.
 | 0:36 | **Reveal** | Wireframe wipe over the trunk: it really is a smooth tube | "...but the edge now looks like real bark." |
 | 0:40 | **2D: how** | Shadow puppet again: the outline grows ridges, as light paths now bend at the edge (no ray-limb diagram from the docs) | "Hewn works out, for every pixel at the edge, whether a line of sight really hits bark or slips past into the fog." |
 | 0:48 | **Proof** | Wipe: Hewn ↔ real geometry, same camera | "Next to the real thing..." |
-| 0:52 | | Measured outline difference on screen, in px (from metrics.json) | "...the edges match within about a pixel." (number filled in from the measurement) |
+| 0:52 | | Measured outline difference on screen, in px (from metrics.json) | "...much closer to the real edge." Measured on the first style frames: ordinary 74 px off, Hewn 23 px off (3.3x closer, not yet "within a pixel"; see concept_tree/metrics.json). Do not claim a match until the edge is fixed. |
 | 0:56 | **Honest limit** | Macro close-up where real geometry still wins (or a grazing angle) | "Push the camera right up against it and real geometry still wins. For everything else, this is free." |
 | 1:02 | **Payoff** | Wide forest, several trunks, all Hewn, orbit | "A whole forest of honest edges, on a light mesh." |
 | 1:08 | **How to get it** | Blender UI: one click on the panel (your screen recording) | "One button in Blender." |

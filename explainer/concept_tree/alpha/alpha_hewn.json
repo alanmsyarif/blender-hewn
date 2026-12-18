@@ -1,0 +1,34 @@
+{
+ "args": {
+  "shot": "edge",
+  "version": "hewn",
+  "mode": "alpha",
+  "res": [
+   1920,
+   1080
+  ],
+  "samples": 64,
+  "threshold": 0.01,
+  "denoise": "oidn",
+  "world": 1.0,
+  "glow": 14.0,
+  "sun": 5.0,
+  "fog": 0.03,
+  "fog_scale": 40.0,
+  "fog_height": 9.0,
+  "aniso": 0.55,
+  "steps": 64,
+  "fine_step": 0.6,
+  "dof": false,
+  "exposure": 0.0,
+  "look": "AgX - Medium High Contrast",
+  "border": null,
+  "out": "explainer/concept_tree/alpha/alpha_hewn.exr",
+  "display": null,
+  "cam_json": null
+ },
+ "render_seconds": 160.7896010875702,
+ "build_seconds": 19.657530307769775,
+ "trunk_quads": 98304,
+ "blender": "5.3.1"
+}

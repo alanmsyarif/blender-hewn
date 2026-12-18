@@ -1,0 +1,19 @@
+00:00.348  cycles           | WARNING CUEW initialization failed: Error opening the library
+/home/user/blender-hewn/explainer/scene_tree.py:276: DeprecationWarning: 'World.use_nodes' is expected to be removed in Blender 6.0
+  world.use_nodes = True
+/home/user/blender-hewn/explainer/scene_tree.py:133: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  mat.use_nodes = True
+[scene_tree] Hewn maps : roughness = pine_bark_rough_4k.jpg (file name); ao = pine_bark_ao_4k.jpg (file name); height = pine_bark_disp_4k.png (file name); normal = pine_bark_nor_gl_4k.png (file name); normal map convention OPENGL | depth 0.065 | texture size 1.8784 m
+[scene_tree] Hewn generated in 19.7 s ; trunk 98,304 quads
+[scene_tree] GT fine region theta (deg) [-89.2, 33.9] z [1.56, 2.29]
+[scene_tree] GT trunk_gt: 1450 x 1344 nodes, 1,947,456 quads, depth 65.0 mm
+/home/user/blender-hewn/explainer/scene_tree.py:182: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  mat.use_nodes = True
+/home/user/blender-hewn/explainer/scene_tree.py:161: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  mat.use_nodes = True
+/home/user/blender-hewn/explainer/scene_tree.py:313: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  mat.use_nodes = True
+[scene_tree] scene built in 29.2 s : 1920x1080, 160 spp
+18:30.636  render           | Saved: 'explainer/concept_tree/renders/edge_gt.exr'
+[scene_tree] render 1081.1 s
+[scene_tree] peak RSS 8.6 GB
