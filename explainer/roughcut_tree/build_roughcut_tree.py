@@ -1,0 +1,294 @@
+"""Rough cut of "This Tree Is Lying to You" (green forest look, camera-simulated 3D, style3 captions).
+
+Inputs (prepared by camera_sim.py; git-ignored work dir):
+    explainer/concept_tree/work/roughcut/{hook_cam,plain_cam,hewn_cam,payoff_cam}/f_####.png   1920x1080, 24 fps
+    explainer/roughcut_tree/audio/vo_tree.mp3 (+ words.json, ElevenLabs Scribe word timings)
+2D beats that are not built yet (shadow puppet, how it works, honest limit, Blender screen recording) use the
+storyboard panels, upscaled, marked as placeholders in edl.json.
+
+    python explainer/roughcut_tree/build_roughcut_tree.py  -> explainer/roughcut_tree/out/tree_roughcut.mp4
+"""
+import json, math, subprocess, sys
+from pathlib import Path
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont, ImageFilter
+
+ROOT = Path(__file__).resolve().parents[2]
+EX = ROOT / 'explainer'
+RT = EX / 'roughcut_tree'; OUT = RT / 'out'; OUT.mkdir(exist_ok=True)
+WK = EX / 'concept_tree' / 'work' / 'roughcut'
+SB = EX / 'storyboard_tree'
+CT = EX / 'concept_tree'
+FONTS = EX / 'diagrams' / 'fonts'
+sys.path.insert(0, str(EX)); sys.path.insert(0, str(EX / 'diagrams' / 'hf2d'))
+from caption3 import draw_caption3, ACCENT_ORDINARY as ORANGE, ACCENT_HEWN as SKY  # noqa: E402
+from green_post import add_grain  # noqa: E402
+from motion_grade import grade  # noqa: E402
+
+W, H, FPS = 1920, 1080, 24
+VO_OFF = 0.5
+TOTAL = 58.0
+CHALK, MUTED, BASALT = (242, 243, 245), (184, 188, 196), (21, 22, 24)
+
+
+def font(n, s): return ImageFont.truetype(str(FONTS / n), s)
+
+
+def clamp(x): return min(max(x, 0.0), 1.0)
+def p3(x): return 1 - (1 - clamp(x)) ** 3
+
+
+_cache = {}
+def load(p):
+    p = str(p)
+    if p not in _cache:
+        if len(_cache) > 40:
+            _cache.clear()
+        _cache[p] = Image.open(p).convert('RGB')
+    return _cache[p]
+
+
+def seq_frame(d, pos):
+    """frame at fractional 1-based index pos of a sequence dir, blending the two neighbours (smooth slow motion)"""
+    i0 = int(math.floor(pos)); f = pos - i0
+    a = load(WK / d / f'f_{max(i0, 1):04d}.png')
+    if f < 0.02:
+        return a
+    b = load(WK / d / f'f_{i0 + 1:04d}.png')
+    return Image.blend(a, b, f)
+
+
+def push(im, u, z0=1.0, z1=1.045, dx=0.0):
+    """slow zoom (Ken Burns) on a still, u in 0..1"""
+    z = z0 + (z1 - z0) * u
+    w, h = im.width / z, im.height / z
+    x0 = (im.width - w) / 2 + dx * u; y0 = (im.height - h) / 2
+    return im.resize((W, H), Image.LANCZOS, box=(x0, y0, x0 + w, y0 + h))
+
+
+def grain(im, seed, s=1.1):
+    d = add_grain(np.asarray(im, np.float32), seed, sigma=s)
+    return Image.fromarray(np.clip(d + 0.5, 0, 255).astype(np.uint8))
+
+
+# ---------------------------------------------------------------- trunk edge trace (from the pixels themselves)
+def limb_line(im, y0=40, y1=1040, step=6, k=0.3, smooth=False):
+    """rightmost point of the dark trunk per row: first column where the blurred luminance turns to bright fog and
+    stays bright for 30 px. Returns [(x, y)] from bottom to top."""
+    g = np.asarray(im.convert('L').filter(ImageFilter.GaussianBlur(2.5)), np.float32) / 255
+    pts = []
+    for y in range(y1, y0, -step):
+        row = g[y]
+        dark = row[:200].mean()
+        thr = dark + k * (np.percentile(row, 90) - dark)
+        br = row > thr
+        run = np.convolve(br.astype(np.float32), np.ones(30), 'valid') >= 30
+        xs = np.nonzero(run[150:])[0]
+        if len(xs):
+            pts.append((float(xs[0] + 150), float(y)))
+    # median-smooth outliers (fog gaps between background trunks)
+    xs = np.array([p[0] for p in pts])
+    for i in range(len(xs)):
+        lo, hi = max(0, i - 3), min(len(xs), i + 4)
+        if abs(xs[i] - np.median(xs[lo:hi])) > 25:
+            xs[i] = np.median(xs[lo:hi])
+    ys = np.array([p[1] for p in pts])
+    if smooth:   # the ordinary trunk's outline is a smooth tube: a robust quadratic through it (two passes, drop outliers)
+        c = np.polyfit(ys, xs, 2)
+        ok = np.abs(np.polyval(c, ys) - xs) < 12
+        c = np.polyfit(ys[ok], xs[ok], 2)
+        xs = np.polyval(c, ys)
+    return [(float(x), float(y)) for x, y in zip(xs, ys)]
+
+
+def draw_trace(im, pts, frac, colour, width=5):
+    if frac <= 0 or len(pts) < 2:
+        return im
+    n = max(2, int(len(pts) * clamp(frac)))
+    lay = Image.new('RGBA', im.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(lay)
+    d.line(pts[:n], fill=colour + (110,), width=width * 4, joint='curve')
+    lay = lay.filter(ImageFilter.GaussianBlur(7))
+    d = ImageDraw.Draw(lay)
+    d.line(pts[:n], fill=colour + (255,), width=width, joint='curve')
+    out = im.convert('RGBA'); out.alpha_composite(lay)
+    return out.convert('RGB')
+
+
+def badge(im, text, colour, a=1.0):
+    if a <= 0:
+        return im
+    f = font('JetBrainsMono-SemiBold.ttf', 30)
+    lay = Image.new('RGBA', im.size, (0, 0, 0, 0)); d = ImageDraw.Draw(lay)
+    tw = d.textlength(text, font=f)
+    x1, y0 = W - 64, 60
+    d.rounded_rectangle((x1 - tw - 40, y0, x1, y0 + 60), 12, fill=(11, 12, 14, int(200 * a)))
+    d.text((x1 - tw - 20, y0 + 12), text, font=f, fill=colour + (int(255 * a),))
+    out = im.convert('RGBA'); out.alpha_composite(lay)
+    return out.convert('RGB')
+
+
+def card(t, big, sub, accent=SKY):
+    im = Image.new('RGB', (W, H), BASALT)
+    yy, xx = np.mgrid[0:H, 0:W]
+    r = np.sqrt(((xx - W / 2) / (W * .78)) ** 2 + ((yy - H * .42) / (H * .86)) ** 2)
+    g = np.clip(r, 0, 1)[..., None]
+    im = Image.fromarray((np.array((29, 31, 35)) * (1 - g) + np.array(BASALT) * g).astype(np.uint8))
+    d = ImageDraw.Draw(im)
+    a = p3(t / 0.5)
+    fb = font('BricolageGrotesque-Bold.ttf', 190); fm = font('JetBrainsMono-Regular.ttf', 44)
+    tw = d.textlength(big, font=fb) + d.textlength('.', font=fb)
+    x = (W - tw) / 2; y = 380 + 20 * (1 - a)
+    c = tuple(int(v * a + b * (1 - a)) for v, b in zip(CHALK, BASALT))
+    d.text((x, y), big, font=fb, fill=c)
+    d.text((x + d.textlength(big, font=fb), y), '.', font=fb, fill=tuple(int(v * a + b * (1 - a)) for v, b in zip(accent, BASALT)))
+    a2 = p3((t - 0.4) / 0.5)
+    sw = d.textlength(sub, font=fm)
+    d.text(((W - sw) / 2, 660), sub, font=fm, fill=tuple(int(v * a2 + b * (1 - a2)) for v, b in zip(MUTED, BASALT)))
+    return im
+
+
+def bars(t):
+    im = card(99, '', '') if False else Image.new('RGB', (W, H), BASALT)
+    d = ImageDraw.Draw(im)
+    fl = font('JetBrainsMono-Regular.ttf', 44); fn = font('BricolageGrotesque-Bold.ttf', 150); fs = font('JetBrainsMono-Regular.ttf', 36)
+    met = json.load(open(CT / 'metrics.json'))
+    vals = [('ordinary', 74, ORANGE, 0.0), ('Hewn', 23, SKY, 0.35)]
+    for i, (lab, v, c, d0) in enumerate(vals):
+        y = 300 + i * 300
+        a = p3((t - d0) / 0.7)
+        d.text((180, y + 40), lab, font=fl, fill=c)
+        L = v * 11.0 * a
+        if L > 2:
+            d.rounded_rectangle((540, y, 540 + L, y + 150), 16, fill=c)
+        if a > 0.05:
+            d.text((540 + L + 40, y - 10), f'{round(v * a)} px', font=fn, fill=CHALK)
+    a = p3((t - 0.9) / 0.6)
+    d.text((180, 900), 'average distance from the real edge  ·  lower is better', font=fs,
+           fill=tuple(int(m * a + b * (1 - a)) for m, b in zip(MUTED, BASALT)))
+    return im
+
+
+def placeholder_tag(im, text):
+    f = font('JetBrainsMono-Regular.ttf', 24)
+    d = ImageDraw.Draw(im)
+    d.text((40, H - 54), text, font=f, fill=(120, 124, 132))
+    return im
+
+
+def board(name):
+    return load(SB / name).resize((W, H), Image.LANCZOS)
+
+
+# ---------------------------------------------------------------- the cut
+C = []  # captions: (t0, dur, parts)
+def caption(t0, dur, parts): C.append((t0, dur, parts))
+
+caption(4.30, 1.9, [('Look at the', None), ('edge', SKY), ('.', None)])
+caption(6.70, 1.8, [('Perfectly', None), ('smooth', ORANGE), ('.', None)])
+caption(9.30, 4.2, [('1.9 million', ORANGE), ('polygons', None)])
+caption(14.6, 2.9, [('Painted', ORANGE), ('on.', None)])
+caption(24.4, 2.2, [('What if paint could', None), ('bend', SKY), ('the edge?', None)])
+caption(26.9, 2.5, [("That's", None), ('Hewn', SKY), ('.', None)])
+caption(30.4, 1.7, [('Like', None), ('real bark', SKY), ('.', None)])
+caption(49.6, 2.6, [('A forest of', None), ('honest edges', SKY), ('.', None)])
+
+_trace = {}
+def trace_of(key, im, smooth=False):
+    if key not in _trace:
+        _trace[key] = limb_line(im, smooth=smooth)
+    return _trace[key]
+
+GT = grade(load(CT / 'renders' / 'edge_gt.jpg'), 1.5)
+
+SEGS = [  # (start, end, name, fn(t_local, u, frame_index) -> PIL, placeholder?)
+    (0.00, 4.18, 'hook', lambda t, u, i: seq_frame('hook_cam', 1 + 67.9 * u), False),
+    (4.18, 6.60, 'caught_orbit', lambda t, u, i: seq_frame('plain_cam', 1 + 57 * u), False),
+    (6.60, 8.74, 'caught_freeze', lambda t, u, i: draw_trace(grain(push(seq_frame('plain_cam', 58), u, 1.0, 1.02), i),
+                                                            trace_of('p58', seq_frame('plain_cam', 58), True), (t - 0.1) / 0.7, ORANGE), False),
+    (8.74, 13.86, 'stakes', lambda t, u, i: badge(grain(push(GT, u, 1.02, 1.07), i), '8.6 GB RAM  ·  1,947,456 quads', ORANGE, p3((t - 0.3) / 0.4)), False),
+    (13.86, 17.86, 'painted', lambda t, u, i: seq_frame('plain_cam', 84 - 83 * u), False),
+    (17.86, 24.18, 'puppet_2D', lambda t, u, i: placeholder_tag(push(board('p06_021.jpg'), u, 1.0, 1.05), '2D placeholder: shadow puppet'), True),
+    (24.18, 26.80, 'bend', lambda t, u, i: draw_trace(grain(push(seq_frame('plain_cam', 1), u, 1.0, 1.02), i),
+                                                     trace_of('p1', seq_frame('plain_cam', 1), True), 1.0, ORANGE), False),
+    (26.80, 32.26, 'hewn_orbit', lambda t, u, i: hewn_frame(t, u), False),
+    (32.26, 39.40, 'how_2D', lambda t, u, i: placeholder_tag(push(board('p10_040.jpg'), u, 1.0, 1.05), '2D placeholder: how it works'), True),
+    (39.40, 41.60, 'proof', lambda t, u, i: grain(push(load(CT / 'frame3b_same_edge_hewn_vs_real.jpg'), u, 1.0, 1.03), i), False),
+    (41.60, 43.42, 'measured', lambda t, u, i: bars(t), False),
+    (43.42, 49.40, 'honest_limit', lambda t, u, i: placeholder_tag(push(board('p13_056.jpg'), u, 1.0, 1.05), 'placeholder: honest limit (old-look crop)'), True),
+    (49.40, 52.40, 'payoff', lambda t, u, i: seq_frame('payoff_cam', 1 + 71 * u), False),
+    (52.40, 53.78, 'one_button', lambda t, u, i: placeholder_tag(card(t, 'One click', 'your Blender screen recording goes here', SKY), 'placeholder'), True),
+    (53.78, TOTAL, 'cta', lambda t, u, i: card(t, 'Free', 'amsy3d.gumroad.com/l/hewn   ·   github', SKY), False),
+]
+
+
+def hewn_frame(t, u):
+    pos = 1 + 83 * u
+    im = seq_frame('hewn_cam', pos)
+    tt = t - (30.38 - 26.80)                    # "the edge breaks up"
+    if 0 < tt < 1.9:                            # draws on, holds, then gets out of the way of the bark it outlines
+        im2 = draw_trace(im, limb_line(im), tt / 0.6, SKY, width=3)
+        im = Image.blend(im, im2, clamp((1.9 - tt) / 0.4))
+    return im
+
+
+def render_video():
+    edl = []
+    cmd = ['ffmpeg', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(FPS),
+           '-i', '-', '-c:v', 'libx264', '-preset', 'medium', '-crf', '17', '-pix_fmt', 'yuv420p', str(OUT / 'video_only.mp4')]
+    pr = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+    nf = int(round(TOTAL * FPS))
+    for s0, s1, name, fn, ph in SEGS:
+        edl.append(dict(start=s0, end=s1, name=name, placeholder=ph))
+    for i in range(nf):
+        t = i / FPS
+        s0, s1, name, fn, ph = next(s for s in SEGS if s[0] <= t < s[1] or s is SEGS[-1])
+        u = (t - s0) / (s1 - s0)
+        fr = fn(t - s0, u, i).convert('RGB')
+        if fr.size != (W, H):
+            fr = fr.resize((W, H), Image.LANCZOS)
+        for c0, dur, parts in C:
+            if c0 - 0.01 <= t <= c0 + dur + 0.3:
+                fr = draw_caption3(fr, parts, t - c0, dur=dur)
+        pr.stdin.write(fr.tobytes())
+        if i % 120 == 0:
+            print(f'[cut] {t:5.1f}s {name}', flush=True)
+    pr.stdin.close(); pr.wait()
+    json.dump(dict(fps=FPS, total=TOTAL, vo_offset=VO_OFF, segments=edl,
+                   captions=[dict(t=c0, dur=d, text=''.join(p for p, _ in parts)) for c0, d, parts in C]),
+              open(OUT / 'edl.json', 'w'), indent=1)
+
+
+def render_audio():
+    A = RT / 'audio'; OA = EX / 'roughcut' / 'audio'
+    cuts = [s[0] for s in SEGS[1:]]
+    whoosh = [c for c in cuts if c not in (6.60, 53.78)]
+    inputs = ['-i', str(A / 'vo_tree.mp3'), '-i', str(OA / 'music_bed.mp3')]
+    if (A / 'amb_forest.mp3').exists():
+        inputs += ['-stream_loop', '-1', '-i', str(A / 'amb_forest.mp3')]
+    sfx = [(c - 0.25, 'sfx_whoosh.mp3', 0.30) for c in whoosh] + [(6.75, 'sfx_tick.mp3', 0.6), (8.74, 'sfx_boom.mp3', 0.35),
+           (30.4, 'sfx_shimmer.mp3', 0.45), (41.7, 'sfx_tick.mp3', 0.5), (42.05, 'sfx_tick.mp3', 0.5), (53.8, 'sfx_shimmer.mp3', 0.5)]
+    k0 = 3 if (A / 'amb_forest.mp3').exists() else 2
+    for _, f, _ in sfx:
+        inputs += ['-i', str(OA / f)]
+    fl = [f'[0]adelay={int(VO_OFF*1000)}|{int(VO_OFF*1000)},aresample=48000,apad,atrim=0:{TOTAL},asplit=2[vo][vok]',
+          f'[1]atrim=0:{TOTAL},afade=t=in:d=1.5,afade=t=out:st={TOTAL-3}:d=3,volume=0.22,aresample=48000[mu0]',
+          '[mu0][vok]sidechaincompress=threshold=0.03:ratio=6:attack=40:release=400[mu]']
+    mix = ['[vo]', '[mu]']
+    if k0 == 3:
+        fl.append(f'[2]atrim=0:{TOTAL},volume=0.35,afade=t=in:d=1,afade=t=out:st={TOTAL-2.5}:d=2.5,aresample=48000[amb]')
+        mix.append('[amb]')
+    for j, (t, f, v) in enumerate(sfx):
+        fl.append(f'[{k0 + j}]adelay={int(t*1000)}|{int(t*1000)},volume={v},aresample=48000[s{j}]'); mix.append(f'[s{j}]')
+    fl.append(''.join(mix) + f'amix=inputs={len(mix)}:normalize=0,atrim=0:{TOTAL},loudnorm=I=-14:TP=-1.5:LRA=11[out]')
+    subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', *inputs, '-filter_complex', ';'.join(fl), '-map', '[out]',
+                    '-ar', '48000', '-ac', '2', str(OUT / 'mix.wav')], check=True)
+
+
+if __name__ == '__main__':
+    if 'audio' not in sys.argv[1:]:
+        render_video()
+    render_audio()
+    subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-i', str(OUT / 'video_only.mp4'), '-i', str(OUT / 'mix.wav'),
+                    '-c:v', 'copy', '-c:a', 'aac', '-b:a', '256k', '-shortest', str(OUT / 'tree_roughcut.mp4')], check=True)
+    print('done', OUT / 'tree_roughcut.mp4')

@@ -1,0 +1,139 @@
+{
+ "fps": 24,
+ "total": 58.0,
+ "vo_offset": 0.5,
+ "segments": [
+  {
+   "start": 0.0,
+   "end": 4.18,
+   "name": "hook",
+   "placeholder": false
+  },
+  {
+   "start": 4.18,
+   "end": 6.6,
+   "name": "caught_orbit",
+   "placeholder": false
+  },
+  {
+   "start": 6.6,
+   "end": 8.74,
+   "name": "caught_freeze",
+   "placeholder": false
+  },
+  {
+   "start": 8.74,
+   "end": 13.86,
+   "name": "stakes",
+   "placeholder": false
+  },
+  {
+   "start": 13.86,
+   "end": 17.86,
+   "name": "painted",
+   "placeholder": false
+  },
+  {
+   "start": 17.86,
+   "end": 24.18,
+   "name": "puppet_2D",
+   "placeholder": true
+  },
+  {
+   "start": 24.18,
+   "end": 26.8,
+   "name": "bend",
+   "placeholder": false
+  },
+  {
+   "start": 26.8,
+   "end": 32.26,
+   "name": "hewn_orbit",
+   "placeholder": false
+  },
+  {
+   "start": 32.26,
+   "end": 39.4,
+   "name": "how_2D",
+   "placeholder": true
+  },
+  {
+   "start": 39.4,
+   "end": 41.6,
+   "name": "proof",
+   "placeholder": false
+  },
+  {
+   "start": 41.6,
+   "end": 43.42,
+   "name": "measured",
+   "placeholder": false
+  },
+  {
+   "start": 43.42,
+   "end": 49.4,
+   "name": "honest_limit",
+   "placeholder": true
+  },
+  {
+   "start": 49.4,
+   "end": 52.4,
+   "name": "payoff",
+   "placeholder": false
+  },
+  {
+   "start": 52.4,
+   "end": 53.78,
+   "name": "one_button",
+   "placeholder": true
+  },
+  {
+   "start": 53.78,
+   "end": 58.0,
+   "name": "cta",
+   "placeholder": false
+  }
+ ],
+ "captions": [
+  {
+   "t": 4.3,
+   "dur": 1.9,
+   "text": "Look at theedge."
+  },
+  {
+   "t": 6.7,
+   "dur": 1.8,
+   "text": "Perfectlysmooth."
+  },
+  {
+   "t": 9.3,
+   "dur": 4.2,
+   "text": "1.9 millionpolygons"
+  },
+  {
+   "t": 14.6,
+   "dur": 2.9,
+   "text": "Paintedon."
+  },
+  {
+   "t": 24.4,
+   "dur": 2.2,
+   "text": "What if paint couldbendthe edge?"
+  },
+  {
+   "t": 26.9,
+   "dur": 2.5,
+   "text": "That'sHewn."
+  },
+  {
+   "t": 30.4,
+   "dur": 1.7,
+   "text": "Likereal bark."
+  },
+  {
+   "t": 49.6,
+   "dur": 2.6,
+   "text": "A forest ofhonest edges."
+  }
+ ]
+}
