@@ -3,8 +3,7 @@
 Inputs (prepared by camera_sim.py; git-ignored work dir):
     explainer/concept_tree/work/roughcut/{hook_cam,plain_cam,hewn_cam,payoff_cam}/f_####.png   1920x1080, 24 fps
     explainer/roughcut_tree/audio/vo_tree.mp3 (+ words.json, ElevenLabs Scribe word timings)
-Beats not built yet (the Blender screen recording) use a
-storyboard panels, upscaled, marked as placeholders in edl.json.
+The one beat not built yet (the Blender screen recording) is a placeholder card, marked in edl.json.
 
     python explainer/roughcut_tree/build_roughcut_tree.py  -> explainer/roughcut_tree/out/tree_roughcut.mp4
 """
