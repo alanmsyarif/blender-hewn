@@ -33,7 +33,9 @@ BARK = os.path.join(WORK, 'ph', 'pine_bark')
 GROUND = os.path.join(WORK, 'ph', 'forrest_ground_03')
 HDRI = os.path.join(WORK, 'hdri', 'misty_pines_4k.hdr')
 HDRI_BRIGHT_U = 0.43          # longitude (0..1) of the brightest mist in misty_pines : put behind the trunk
-DEPTH = 0.065                 # m, bark relief (the plates of pine_bark are ~4-6 cm deep)
+HERO = os.environ.get('TREE_BARK', 'pine_bark')   # hero trunk bark (Poly Haven id) ; the background trunks keep pine_bark
+HERO_DIR = os.path.join(WORK, 'ph', HERO)
+DEPTH = float(os.environ.get('TREE_DEPTH', '0.065'))                 # m, bark relief (the plates of pine_bark are ~4-6 cm deep)
 TEXEL_M = 2.0                 # m per tile (pine_bark is 2 m) ; one tile goes round the trunk at breast height
 Z_BOT, Z_TOP = -0.45, 14.0
 
@@ -132,7 +134,7 @@ def dense_trunk(name, height, depth, gt_mat, fine):
 
 
 def bark_material():
-    img = bpy.data.images.load(os.path.join(BARK, 'pine_bark_diff_4k.jpg'))
+    img = bpy.data.images.load(os.path.join(HERO_DIR, f'{HERO}_diff_4k.jpg'))
     mat = bpy.data.materials.new('pine_bark')
     mat.use_nodes = True
     nt = mat.node_tree
@@ -592,6 +594,18 @@ def build_scene(args):
     sun.data.energy = args.sun if beauty else 0.0
     sun.data.color = SUN_COLOR
     sun.data.angle = math.radians(0.9)
+    if beauty and args.rake > 0 and args.shot == 'edge':
+        # a soft raking light across the bark face near the limb (a gap in the canopy on the camera's right) :
+        # near-normal on the limb, grazing on the bark that faces the camera, so the relief reads as shape
+        lp_ = Vector(limb_point(c['loc'], c['z_look'], +1))
+        _, n_ = trunk_PN(np.array([math.atan2(lp_.y - 0, lp_.x - 0)]), np.array([c['z_look']]))
+        n_ = Vector(n_[0]); view_ = (lp_ - Vector(c['loc'])).normalized()
+        L_ = (0.9 * n_ - 0.25 * view_ + Vector((0, 0, 0.35))).normalized()
+        rk = bpy.data.objects.new('rake', bpy.data.lights.new('rake', 'SUN'))
+        rk.data.energy = args.rake; rk.data.color = (0.92, 0.97, 1.0); rk.data.angle = math.radians(12)
+        rk.rotation_euler = L_.to_track_quat('Z', 'Y').to_euler()
+        scene.collection.objects.link(rk)
+        log('rake light from', tuple(round(v, 3) for v in L_), 'energy', args.rake)
     sun.rotation_euler = sundir.to_track_quat('Z', 'Y').to_euler()
     scene.collection.objects.link(sun)
     bpy.context.view_layer.update()
@@ -728,6 +742,7 @@ def parse_args(argv=None):
     ap.add_argument('--extra-trees', type=int, default=10)
     ap.add_argument('--canopy', type=float, default=1.0, help='green filtering of the overhead sky light (0..1)')
     ap.add_argument('--ground-mist', type=float, default=0.01)
+    ap.add_argument('--rake', type=float, default=0.0, help='edge shot : strength of a soft side light raking the bark')
     ap.add_argument('--steps', type=int, default=64)
     ap.add_argument('--fine-step', type=float, default=0.6)
     ap.add_argument('--dof', action='store_true', default=True)
