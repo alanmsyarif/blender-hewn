@@ -73,7 +73,7 @@
    "start": 43.42,
    "end": 49.4,
    "name": "honest_limit",
-   "placeholder": true
+   "placeholder": false
   },
   {
    "start": 49.4,
@@ -129,6 +129,11 @@
    "t": 30.4,
    "dur": 1.7,
    "text": "Likereal bark."
+  },
+  {
+   "t": 46.1,
+   "dur": 2.4,
+   "text": "Up close,real geometrystill wins."
   },
   {
    "t": 49.6,

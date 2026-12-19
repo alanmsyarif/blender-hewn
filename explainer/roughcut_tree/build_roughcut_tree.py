@@ -3,7 +3,7 @@
 Inputs (prepared by camera_sim.py; git-ignored work dir):
     explainer/concept_tree/work/roughcut/{hook_cam,plain_cam,hewn_cam,payoff_cam}/f_####.png   1920x1080, 24 fps
     explainer/roughcut_tree/audio/vo_tree.mp3 (+ words.json, ElevenLabs Scribe word timings)
-2D beats that are not built yet (shadow puppet, how it works, honest limit, Blender screen recording) use the
+Beats not built yet (the Blender screen recording) use a
 storyboard panels, upscaled, marked as placeholders in edl.json.
 
     python explainer/roughcut_tree/build_roughcut_tree.py  -> explainer/roughcut_tree/out/tree_roughcut.mp4
@@ -191,6 +191,7 @@ caption(14.6, 2.9, [('Painted', ORANGE), ('on.', None)])
 caption(24.4, 2.2, [('What if paint could', None), ('bend', SKY), ('the edge?', None)])
 caption(26.9, 2.5, [("That's", None), ('Hewn', SKY), ('.', None)])
 caption(30.4, 1.7, [('Like', None), ('real bark', SKY), ('.', None)])
+caption(46.1, 2.4, [('Up close,', None), ('real geometry', SKY), ('still wins.', None)])
 caption(49.6, 2.6, [('A forest of', None), ('honest edges', SKY), ('.', None)])
 
 _trace = {}
@@ -215,11 +216,27 @@ SEGS = [  # (start, end, name, fn(t_local, u, frame_index) -> PIL, placeholder?)
     (32.26, 39.40, 'how_2D', lambda t, u, i: seq_frame('how2d', min(1 + t * 24, 172)), False),
     (39.40, 41.60, 'proof', lambda t, u, i: grain(push(load(CT / 'frame3b_same_edge_hewn_vs_real.jpg'), u, 1.0, 1.03), i), False),
     (41.60, 43.42, 'measured', lambda t, u, i: bars(t), False),
-    (43.42, 49.40, 'honest_limit', lambda t, u, i: placeholder_tag(push(board('p13_056.jpg'), u, 1.0, 1.05), 'placeholder: honest limit (old-look crop)'), True),
+    (43.42, 49.40, 'honest_limit', lambda t, u, i: honest_frame(t, u), False),
     (49.40, 52.40, 'payoff', lambda t, u, i: seq_frame('payoff_cam', 1 + 71 * u), False),
     (52.40, 53.78, 'one_button', lambda t, u, i: placeholder_tag(card(t, 'One click', 'your Blender screen recording goes here', SKY), 'placeholder'), True),
     (53.78, TOTAL, 'cta', lambda t, u, i: card(t, 'Free', 'amsy3d.gumroad.com/l/hewn   ·   github', SKY), False),
 ]
+
+
+def split_labels(im, a=1.0):
+    """divider + 'Hewn' / 'real geometry' tags for a left|right comparison"""
+    d = ImageDraw.Draw(im)
+    d.rectangle((W // 2 - 2, 0, W // 2 + 1, H), fill=BASALT)
+    f = font('JetBrainsMono-SemiBold.ttf', 30)
+    for x0, txt, c in ((40, 'Hewn', SKY), (W // 2 + 40, 'real geometry', CHALK)):
+        tw = d.textlength(txt, font=f)
+        d.rounded_rectangle((x0, 40, x0 + tw + 36, 98), 12, fill=(11, 12, 14))
+        d.text((x0 + 18, 52), txt, font=f, fill=c)
+    return im
+
+
+def honest_frame(t, u):
+    return split_labels(seq_frame('honest_cam', 1 + 142.5 * u).copy())
 
 
 def hewn_frame(t, u):
