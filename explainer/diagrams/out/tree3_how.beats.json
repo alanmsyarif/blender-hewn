@@ -1,0 +1,99 @@
+{
+ "animation": "tree3_how",
+ "title": "This Tree Is Lying to You : every pixel on the edge asks one question (premium look)",
+ "video": "tree3_how.mp4",
+ "size": [
+  1920,
+  1080
+ ],
+ "fps": 24,
+ "duration_s": 7.14,
+ "frames": 171,
+ "note": "frame = round(t * fps) with halves rounding up, from the same cue list that draws the clip. kinds : word (a label lands), tap (a hit / a pixel decided / a paint stroke), whoosh (a fast move or sweep), flip (a pixel turns sky). The clip is 24 fps ; 6.32 s and 7.14 s are not whole frame counts, the mp4 holds 171 frames (the voice-over ends inside the last frame).",
+ "beats": [
+  {
+   "t": 0,
+   "frame": 0,
+   "kind": "whoosh",
+   "label": "zoom into the edge of the picture"
+  },
+  {
+   "t": 0.95,
+   "frame": 23,
+   "kind": "tap",
+   "label": "the pixels along the edge light up, top to bottom"
+  },
+  {
+   "t": 1.55,
+   "frame": 37,
+   "kind": "whoosh",
+   "label": "edge pixels become the camera column"
+  },
+  {
+   "t": 2.42,
+   "frame": 58,
+   "kind": "whoosh",
+   "label": "a line of sight for every pixel (volley)"
+  },
+  {
+   "t": 3.3,
+   "frame": 79,
+   "kind": "whoosh",
+   "label": "one line of sight travels to the bark"
+  },
+  {
+   "t": 4.3,
+   "frame": 103,
+   "kind": "tap",
+   "label": "hit : the pixel takes the bark colour"
+  },
+  {
+   "t": 4.4,
+   "frame": 106,
+   "kind": "word",
+   "label": "hit"
+  },
+  {
+   "t": 5.32,
+   "frame": 128,
+   "kind": "whoosh",
+   "label": "next line of sight"
+  },
+  {
+   "t": 5.78,
+   "frame": 139,
+   "kind": "word",
+   "label": "slips past"
+  },
+  {
+   "t": 5.86,
+   "frame": 141,
+   "kind": "tap",
+   "label": "it grazes the last ridge and slips past"
+  },
+  {
+   "t": 6.08,
+   "frame": 146,
+   "kind": "tap",
+   "label": "the other pixels resolve (7)"
+  },
+  {
+   "t": 6.1,
+   "frame": 146,
+   "kind": "tap",
+   "label": "slip : the pixel turns sky"
+  },
+  {
+   "t": 6.3,
+   "frame": 151,
+   "kind": "whoosh",
+   "label": "sky outline follows the bark"
+  },
+  {
+   "t": 6.52,
+   "frame": 156,
+   "kind": "word",
+   "label": "outline follows the bark"
+  }
+ ]
+}

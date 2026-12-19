@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Hewn explainer : "This Tree Is Lying to You" : edge pixels (7.14 s), 1920x1080, 24 fps, premium look</title>
+    <script src="assets/gsap-3.14.2.min.js"></script>
+    <style>
+      @font-face { font-family: "Bricolage Grotesque"; font-weight: 700; src: url("assets/fonts/BricolageGrotesque-Bold.ttf"); }
+      @font-face { font-family: "JetBrains Mono"; font-weight: 400; src: url("assets/fonts/JetBrainsMono-Regular.ttf"); }
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      html, body { width: 1920px; height: 1080px; overflow: hidden; background: #151618; }
+      #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; }
+      #stages { position: absolute; inset: 0; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="tree3-how" data-start="0" data-duration="7.14" data-width="1920" data-height="1080">
+      <section id="stages" class="clip" data-start="0" data-duration="7.14" data-track-index="1"></section>
+    </div>
+    <script type="module">
+      import { boot3 } from "./assets/p3/boot3.js";
+      import { makeHow, D } from "./assets/p3/tree3_how.js";
+      // voice-over (from the clip's start) : "For every pixel on the edge," 0.24-1.44 . "Hewn asks one question." 1.52-3.20 . "Does this line of sight" 3.28-4.24 . "really hit bark," 4.32-5.28 . "or slip past it into the fog?" 5.32-7.12
+      await boot3({ id: "tree3-how", W: 1920, H: 1080, duration: D, make: makeHow, L: {} });
+    </script>
+  </body>
+</html>

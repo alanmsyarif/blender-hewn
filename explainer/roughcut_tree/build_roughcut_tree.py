@@ -208,11 +208,11 @@ SEGS = [  # (start, end, name, fn(t_local, u, frame_index) -> PIL, placeholder?)
                                                             trace_of('p58', seq_frame('plain_cam', 58), True), (t - 0.1) / 0.7, ORANGE), False),
     (8.74, 13.86, 'stakes', lambda t, u, i: badge(grain(push(GT, u, 1.02, 1.07), i), '8.6 GB RAM  ·  1,947,456 quads', ORANGE, p3((t - 0.3) / 0.4)), False),
     (13.86, 17.86, 'painted', lambda t, u, i: seq_frame('plain_cam', 84 - 83 * u), False),
-    (17.86, 24.18, 'puppet_2D', lambda t, u, i: placeholder_tag(push(board('p06_021.jpg'), u, 1.0, 1.05), '2D placeholder: shadow puppet'), True),
+    (17.86, 24.18, 'puppet_2D', lambda t, u, i: seq_frame('puppet2d', min(1 + t * 24, 152)), False),
     (24.18, 26.80, 'bend', lambda t, u, i: draw_trace(grain(push(seq_frame('plain_cam', 1), u, 1.0, 1.02), i),
                                                      trace_of('p1', seq_frame('plain_cam', 1), True), 1.0, ORANGE), False),
     (26.80, 32.26, 'hewn_orbit', lambda t, u, i: hewn_frame(t, u), False),
-    (32.26, 39.40, 'how_2D', lambda t, u, i: placeholder_tag(push(board('p10_040.jpg'), u, 1.0, 1.05), '2D placeholder: how it works'), True),
+    (32.26, 39.40, 'how_2D', lambda t, u, i: seq_frame('how2d', min(1 + t * 24, 172)), False),
     (39.40, 41.60, 'proof', lambda t, u, i: grain(push(load(CT / 'frame3b_same_edge_hewn_vs_real.jpg'), u, 1.0, 1.03), i), False),
     (41.60, 43.42, 'measured', lambda t, u, i: bars(t), False),
     (43.42, 49.40, 'honest_limit', lambda t, u, i: placeholder_tag(push(board('p13_056.jpg'), u, 1.0, 1.05), 'placeholder: honest limit (old-look crop)'), True),
@@ -268,6 +268,15 @@ def render_audio():
         inputs += ['-stream_loop', '-1', '-i', str(A / 'amb_forest.mp3')]
     sfx = [(c - 0.25, 'sfx_whoosh.mp3', 0.30) for c in whoosh] + [(6.75, 'sfx_tick.mp3', 0.6), (8.74, 'sfx_boom.mp3', 0.35),
            (30.4, 'sfx_shimmer.mp3', 0.45), (41.7, 'sfx_tick.mp3', 0.5), (42.05, 'sfx_tick.mp3', 0.5), (53.8, 'sfx_shimmer.mp3', 0.5)]
+    for clip, s0 in (('tree3_puppet', 17.86), ('tree3_how', 32.26)):
+        for bt in json.load(open(EX / 'diagrams' / 'out' / f'{clip}.beats.json'))['beats']:
+            t = s0 + bt['t']
+            if bt['kind'] == 'whoosh' and min(abs(t - c) for c in cuts) > 0.5:
+                sfx.append((t, 'sfx_whoosh.mp3', 0.15))
+            elif bt['kind'] == 'tap':
+                sfx.append((t, 'sfx_shimmer.mp3' if 'sky' in bt.get('label', '') else 'sfx_tick.mp3', 0.28))
+            elif bt['kind'] == 'word':
+                sfx.append((t, 'sfx_tick.mp3', 0.2))
     k0 = 3 if (A / 'amb_forest.mp3').exists() else 2
     for _, f, _ in sfx:
         inputs += ['-i', str(OA / f)]
@@ -276,7 +285,7 @@ def render_audio():
           '[mu0][vok]sidechaincompress=threshold=0.03:ratio=6:attack=40:release=400[mu]']
     mix = ['[vo]', '[mu]']
     if k0 == 3:
-        fl.append(f'[2]atrim=0:{TOTAL},volume=0.35,afade=t=in:d=1,afade=t=out:st={TOTAL-2.5}:d=2.5,aresample=48000[amb]')
+        fl.append(f'[2]atrim=0:{TOTAL},volume=6.0,afade=t=in:d=1,afade=t=out:st={TOTAL-2.5}:d=2.5,aresample=48000[amb]')
         mix.append('[amb]')
     for j, (t, f, v) in enumerate(sfx):
         fl.append(f'[{k0 + j}]adelay={int(t*1000)}|{int(t*1000)},volume={v},aresample=48000[s{j}]'); mix.append(f'[s{j}]')

@@ -37,7 +37,7 @@
    "start": 17.86,
    "end": 24.18,
    "name": "puppet_2D",
-   "placeholder": true
+   "placeholder": false
   },
   {
    "start": 24.18,
@@ -55,7 +55,7 @@
    "start": 32.26,
    "end": 39.4,
    "name": "how_2D",
-   "placeholder": true
+   "placeholder": false
   },
   {
    "start": 39.4,
