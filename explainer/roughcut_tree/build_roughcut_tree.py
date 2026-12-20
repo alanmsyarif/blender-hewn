@@ -26,7 +26,7 @@ from motion_grade import grade  # noqa: E402
 
 W, H, FPS = 1920, 1080, 24
 VO_OFF = 0.5
-TOTAL = 58.0
+TOTAL = 56.0
 CHALK, MUTED, BASALT = (242, 243, 245), (184, 188, 196), (21, 22, 24)
 
 
@@ -192,15 +192,15 @@ def board(name):
 C = []  # captions: (t0, dur, parts)
 def caption(t0, dur, parts): C.append((t0, dur, parts))
 
-caption(4.30, 1.9, [('Look at the', None), ('edge', SKY), ('.', None)])
-caption(6.70, 1.8, [('Perfectly', None), ('smooth', ORANGE), ('.', None)])
-caption(9.30, 4.2, [('A million', ORANGE), ('polygons', None)])
-caption(14.6, 2.9, [('Painted', ORANGE), ('on.', None)])
-caption(24.4, 2.2, [('What if paint could', None), ('bend', SKY), ('the edge?', None)])
-caption(26.9, 2.5, [("That's", None), ('Hewn', SKY), ('.', None)])
-caption(30.4, 1.7, [('Like', None), ('real bark', SKY), ('.', None)])
-caption(46.1, 2.4, [('Up close,', None), ('real geometry', SKY), ('still wins.', None)])
-caption(49.6, 2.6, [('A forest of', None), ('honest edges', SKY), ('.', None)])
+caption(4.15, 1.7, [('Look at the', None), ('edge', SKY), ('.', None)])
+caption(6.10, 1.9, [('Perfectly', None), ('smooth', ORANGE), ('.', None)])
+caption(9.60, 3.4, [('A million', ORANGE), ('polygons', None)])
+caption(14.1, 2.8, [('Painted', ORANGE), ('on.', None)])
+caption(23.2, 2.2, [('What if paint could', None), ('bend', SKY), ('the edge?', None)])
+caption(25.65, 2.4, [("That's", None), ('Hewn', SKY), ('.', None)])
+caption(29.2, 1.6, [('Like', None), ('real bark', SKY), ('.', None)])
+caption(43.2, 2.5, [('Up close,', None), ('real geometry', SKY), ('still wins.', None)])
+caption(47.5, 2.5, [('A forest of', None), ('honest edges', SKY), ('.', None)])
 
 _trace = {}
 def trace_of(key, im, smooth=False):
@@ -211,23 +211,23 @@ def trace_of(key, im, smooth=False):
 GT = load(EX / 'concept_tree' / 'work' / 'v2stills' / 'edge_gt.jpg')
 
 SEGS = [  # (start, end, name, fn(t_local, u, frame_index) -> PIL, placeholder?)
-    (0.00, 4.18, 'hook', lambda t, u, i: seq_frame('hook_cam', 1 + 67.9 * u), False),
-    (4.18, 6.60, 'caught_orbit', lambda t, u, i: seq_frame('plain_cam', 1 + 57 * u), False),
-    (6.60, 8.74, 'caught_freeze', lambda t, u, i: draw_trace(grain(push(seq_frame('plain_cam', 58), u, 1.0, 1.02), i),
+    (0.00, 4.00, 'hook', lambda t, u, i: seq_frame('hook_cam', 1 + 67.9 * u), False),
+    (4.00, 6.00, 'caught_orbit', lambda t, u, i: seq_frame('plain_cam', 1 + 57 * u), False),
+    (6.00, 8.40, 'caught_freeze', lambda t, u, i: draw_trace(grain(push(seq_frame('plain_cam', 58), u, 1.0, 1.02), i),
                                                             trace_of('p58', seq_frame('plain_cam', 58), True), (t - 0.1) / 0.7, ORANGE), False),
-    (8.74, 13.86, 'stakes', lambda t, u, i: badge(grain(push(GT, u, 1.02, 1.07), i), '1,049,000 quads  ·  13 GB RAM', ORANGE, p3((t - 0.3) / 0.4)), False),
-    (13.86, 17.86, 'painted', lambda t, u, i: seq_frame('plain_cam', 84 - 83 * u), False),
-    (17.86, 24.18, 'puppet_2D', lambda t, u, i: seq_frame('puppet2d', min(1 + t * 24, 152)), False),
-    (24.18, 26.80, 'bend', lambda t, u, i: draw_trace(grain(push(seq_frame('plain_cam', 1), u, 1.0, 1.02), i),
+    (8.40, 13.20, 'stakes', lambda t, u, i: badge(grain(push(GT, u, 1.02, 1.07), i), '1,049,000 quads  ·  13 GB RAM', ORANGE, p3((t - 0.3) / 0.4)), False),
+    (13.20, 17.10, 'painted', lambda t, u, i: seq_frame('plain_cam', 84 - 83 * u), False),
+    (17.10, 23.10, 'puppet_2D', lambda t, u, i: seq_frame('puppet2d', 1 + 151 * u), False),
+    (23.10, 25.55, 'bend', lambda t, u, i: draw_trace(grain(push(seq_frame('plain_cam', 1), u, 1.0, 1.02), i),
                                                      trace_of('p1', seq_frame('plain_cam', 1), True), 1.0, ORANGE), False),
-    (26.80, 32.26, 'hewn_orbit', lambda t, u, i: hewn_frame(t, u), False),
-    (32.26, 39.40, 'how_2D', lambda t, u, i: seq_frame('how2d', min(1 + t * 24, 172)), False),
-    (39.40, 41.60, 'proof', lambda t, u, i: split_labels(grain(push(load(WK / 'proof.png'), u, 1.0, 1.03), i)), False),
-    (41.60, 43.42, 'measured', lambda t, u, i: bars(t), False),
-    (43.42, 49.40, 'honest_limit', lambda t, u, i: honest_frame(t, u), False),
-    (49.40, 52.40, 'payoff', lambda t, u, i: seq_frame('payoff_cam', 1 + 71 * u), False),
-    (52.40, 53.78, 'one_button', lambda t, u, i: placeholder_tag(card(t, 'One click', 'your Blender screen recording goes here', SKY), 'placeholder'), True),
-    (53.78, TOTAL, 'cta', lambda t, u, i: card(t, 'Free', 'amsy3d.gumroad.com/l/hewn   ·   github', SKY), False),
+    (25.55, 30.95, 'hewn_orbit', lambda t, u, i: hewn_frame(t, u), False),
+    (30.95, 37.75, 'how_2D', lambda t, u, i: seq_frame('how2d', 1 + 171 * u), False),
+    (37.75, 39.60, 'proof', lambda t, u, i: split_labels(grain(push(load(WK / 'proof.png'), u, 1.0, 1.03), i)), False),
+    (39.60, 41.50, 'measured', lambda t, u, i: bars(t), False),
+    (41.50, 47.35, 'honest_limit', lambda t, u, i: honest_frame(t, u), False),
+    (47.35, 50.15, 'payoff', lambda t, u, i: seq_frame('payoff_cam', 1 + 71 * u), False),
+    (50.15, 51.50, 'one_button', lambda t, u, i: placeholder_tag(card(t, 'One click', 'your Blender screen recording goes here', SKY), 'placeholder'), True),
+    (51.50, TOTAL, 'cta', lambda t, u, i: card(t, 'Free', 'amsy3d.gumroad.com/l/hewn   ·   github', SKY), False),
 ]
 
 
@@ -250,7 +250,7 @@ def honest_frame(t, u):
 def hewn_frame(t, u):
     pos = 1 + 83 * u
     im = seq_frame('hewn_cam', pos)
-    tt = t - (30.38 - 26.80)                    # "the edge breaks up"
+    tt = t - (29.05 - 25.55)                    # "the edge breaks up"
     if 0 < tt < 1.9:                            # draws on, holds, then gets out of the way of the bark it outlines
         im2 = draw_trace(im, limb_line(im), tt / 0.6, SKY, width=3)
         im = Image.blend(im, im2, clamp((1.9 - tt) / 0.4))
@@ -287,15 +287,15 @@ def render_video():
 def render_audio():
     A = RT / 'audio'; OA = EX / 'roughcut' / 'audio'
     cuts = [s[0] for s in SEGS[1:]]
-    whoosh = [c for c in cuts if c not in (6.60, 53.78)]
+    whoosh = [c for c in cuts if c not in (6.00, 51.50)]
     inputs = ['-i', str(A / 'vo_tree.mp3'), '-i', str(OA / 'music_bed.mp3')]
     if (A / 'amb_forest.mp3').exists():
         inputs += ['-stream_loop', '-1', '-i', str(A / 'amb_forest.mp3')]
-    sfx = [(c - 0.25, 'sfx_whoosh.mp3', 0.30) for c in whoosh] + [(6.75, 'sfx_tick.mp3', 0.6), (8.74, 'sfx_boom.mp3', 0.35),
-           (30.4, 'sfx_shimmer.mp3', 0.45), (41.7, 'sfx_tick.mp3', 0.5), (42.05, 'sfx_tick.mp3', 0.5), (53.8, 'sfx_shimmer.mp3', 0.5)]
-    for clip, s0 in (('tree3_puppet', 17.86), ('tree3_how', 32.26)):
+    sfx = [(c - 0.25, 'sfx_whoosh.mp3', 0.30) for c in whoosh] + [(6.15, 'sfx_tick.mp3', 0.6), (8.40, 'sfx_boom.mp3', 0.35),
+           (29.1, 'sfx_shimmer.mp3', 0.45), (39.7, 'sfx_tick.mp3', 0.5), (40.05, 'sfx_tick.mp3', 0.5), (51.5, 'sfx_shimmer.mp3', 0.5)]
+    for clip, s0, k in (('tree3_puppet', 17.10, 6.0 / 6.333), ('tree3_how', 30.95, 6.8 / 7.167)):
         for bt in json.load(open(EX / 'diagrams' / 'out' / f'{clip}.beats.json'))['beats']:
-            t = s0 + bt['t']
+            t = s0 + bt['t'] * k
             if bt['kind'] == 'whoosh' and min(abs(t - c) for c in cuts) > 0.5:
                 sfx.append((t, 'sfx_whoosh.mp3', 0.15))
             elif bt['kind'] == 'tap':
