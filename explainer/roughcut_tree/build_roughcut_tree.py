@@ -15,7 +15,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageFilter
 ROOT = Path(__file__).resolve().parents[2]
 EX = ROOT / 'explainer'
 RT = EX / 'roughcut_tree'; OUT = RT / 'out'; OUT.mkdir(exist_ok=True)
-WK = EX / 'concept_tree' / 'work' / 'roughcut'
+WK = EX / 'concept_tree' / 'work' / 'roughcut2'      # v2 edge look: plain cylinder, bark_willow_02, raking light
 SB = EX / 'storyboard_tree'
 CT = EX / 'concept_tree'
 FONTS = EX / 'diagrams' / 'fonts'
@@ -72,30 +72,39 @@ def grain(im, seed, s=1.1):
 
 # ---------------------------------------------------------------- trunk edge trace (from the pixels themselves)
 def limb_line(im, y0=40, y1=1040, step=6, k=0.3, smooth=False):
-    """rightmost point of the dark trunk per row: first column where the blurred luminance turns to bright fog and
-    stays bright for 30 px. Returns [(x, y)] from bottom to top."""
-    g = np.asarray(im.convert('L').filter(ImageFilter.GaussianBlur(2.5)), np.float32) / 255
-    pts = []
-    for y in range(y1, y0, -step):
-        row = g[y]
-        dark = row[:200].mean()
-        thr = dark + k * (np.percentile(row, 90) - dark)
-        br = row > thr
-        run = np.convolve(br.astype(np.float32), np.ones(30), 'valid') >= 30
-        xs = np.nonzero(run[150:])[0]
-        if len(xs):
-            pts.append((float(xs[0] + 150), float(y)))
-    # median-smooth outliers (fog gaps between background trunks)
-    xs = np.array([p[0] for p in pts])
-    for i in range(len(xs)):
-        lo, hi = max(0, i - 3), min(len(xs), i + 4)
-        if abs(xs[i] - np.median(xs[lo:hi])) > 25:
-            xs[i] = np.median(xs[lo:hi])
-    ys = np.array([p[1] for p in pts])
-    if smooth:   # the ordinary trunk's outline is a smooth tube: a robust quadratic through it (two passes, drop outliers)
+    """the trunk's free edge per row. The bark is in focus and the forest behind it is blurred by the lens, so the
+    edge is the first column, scanning from the bark, with no fine detail (|image - its blur|) in the 40 px after it.
+    Returns [(x, y)] from bottom to top."""
+    g = np.asarray(im.convert('L'), np.float32) / 255
+    lo = np.asarray(im.convert('L').filter(ImageFilter.GaussianBlur(5)), np.float32) / 255
+    det = np.abs(g - lo)
+    det = np.asarray(Image.fromarray(np.clip(det * 2000, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(4)), np.float32)
+    fog = np.percentile(det, 8)
+    thr = fog + k * (np.median(det[:, :300]) - fog)
+    W = 40
+    cs = np.cumsum(np.pad(det, ((0, 0), (1, W))), axis=1)
+    ahead = (cs[:, W:] - cs[:, :-W])[:, :det.shape[1]] / W          # mean detail over the next W px
+    ys = np.arange(y1, y0, -step).astype(np.float64)
+
+    def scan(start):
+        out = []
+        for y, s0 in zip(ys.astype(int), start):
+            hit = np.nonzero(ahead[y, s0:] < thr)[0]                # first column with only blur to its right
+            out.append(float(hit[0] + s0 + 4) if len(hit) else float(det.shape[1] - 1))
+        return np.array(out)
+
+    xs = scan(np.full(len(ys), 200, int))
+    ok = np.ones(len(ys), bool)                                     # robust line: smooth dark cracks give early hits
+    for _ in range(4):
+        c = np.polyfit(ys[ok], xs[ok], 1)
+        r = xs - np.polyval(c, ys)
+        ok = np.abs(r - np.median(r[ok])) < max(30.0, 3 * np.median(np.abs(r[ok] - np.median(r[ok]))))
+    xs = scan(np.clip(np.polyval(c, ys) - 70, 200, det.shape[1] - 2).astype(int))
+    if smooth:   # the ordinary trunk's outline is a smooth tube: a robust quadratic through it
         c = np.polyfit(ys, xs, 2)
         ok = np.abs(np.polyval(c, ys) - xs) < 12
-        c = np.polyfit(ys[ok], xs[ok], 2)
+        if ok.sum() > 10:
+            c = np.polyfit(ys[ok], xs[ok], 2)
         xs = np.polyval(c, ys)
     return [(float(x), float(y)) for x, y in zip(xs, ys)]
 
@@ -152,12 +161,12 @@ def bars(t):
     d = ImageDraw.Draw(im)
     fl = font('JetBrainsMono-Regular.ttf', 44); fn = font('BricolageGrotesque-Bold.ttf', 150); fs = font('JetBrainsMono-Regular.ttf', 36)
     met = json.load(open(CT / 'metrics.json'))
-    vals = [('ordinary', 74, ORANGE, 0.0), ('Hewn', 23, SKY, 0.35)]
+    vals = [('ordinary', 51, ORANGE, 0.0), ('Hewn', 3, SKY, 0.35)]   # work/v2alpha/metrics.json : 51.2 and 3.0 px
     for i, (lab, v, c, d0) in enumerate(vals):
         y = 300 + i * 300
         a = p3((t - d0) / 0.7)
         d.text((180, y + 40), lab, font=fl, fill=c)
-        L = v * 11.0 * a
+        L = v * 16.0 * a
         if L > 2:
             d.rounded_rectangle((540, y, 540 + L, y + 150), 16, fill=c)
         if a > 0.05:
@@ -185,7 +194,7 @@ def caption(t0, dur, parts): C.append((t0, dur, parts))
 
 caption(4.30, 1.9, [('Look at the', None), ('edge', SKY), ('.', None)])
 caption(6.70, 1.8, [('Perfectly', None), ('smooth', ORANGE), ('.', None)])
-caption(9.30, 4.2, [('1.9 million', ORANGE), ('polygons', None)])
+caption(9.30, 4.2, [('A million', ORANGE), ('polygons', None)])
 caption(14.6, 2.9, [('Painted', ORANGE), ('on.', None)])
 caption(24.4, 2.2, [('What if paint could', None), ('bend', SKY), ('the edge?', None)])
 caption(26.9, 2.5, [("That's", None), ('Hewn', SKY), ('.', None)])
@@ -199,21 +208,21 @@ def trace_of(key, im, smooth=False):
         _trace[key] = limb_line(im, smooth=smooth)
     return _trace[key]
 
-GT = grade(load(CT / 'renders' / 'edge_gt.jpg'), 1.5)
+GT = load(EX / 'concept_tree' / 'work' / 'v2stills' / 'edge_gt.jpg')
 
 SEGS = [  # (start, end, name, fn(t_local, u, frame_index) -> PIL, placeholder?)
     (0.00, 4.18, 'hook', lambda t, u, i: seq_frame('hook_cam', 1 + 67.9 * u), False),
     (4.18, 6.60, 'caught_orbit', lambda t, u, i: seq_frame('plain_cam', 1 + 57 * u), False),
     (6.60, 8.74, 'caught_freeze', lambda t, u, i: draw_trace(grain(push(seq_frame('plain_cam', 58), u, 1.0, 1.02), i),
                                                             trace_of('p58', seq_frame('plain_cam', 58), True), (t - 0.1) / 0.7, ORANGE), False),
-    (8.74, 13.86, 'stakes', lambda t, u, i: badge(grain(push(GT, u, 1.02, 1.07), i), '8.6 GB RAM  ·  1,947,456 quads', ORANGE, p3((t - 0.3) / 0.4)), False),
+    (8.74, 13.86, 'stakes', lambda t, u, i: badge(grain(push(GT, u, 1.02, 1.07), i), '1,049,000 quads  ·  13 GB RAM', ORANGE, p3((t - 0.3) / 0.4)), False),
     (13.86, 17.86, 'painted', lambda t, u, i: seq_frame('plain_cam', 84 - 83 * u), False),
     (17.86, 24.18, 'puppet_2D', lambda t, u, i: seq_frame('puppet2d', min(1 + t * 24, 152)), False),
     (24.18, 26.80, 'bend', lambda t, u, i: draw_trace(grain(push(seq_frame('plain_cam', 1), u, 1.0, 1.02), i),
                                                      trace_of('p1', seq_frame('plain_cam', 1), True), 1.0, ORANGE), False),
     (26.80, 32.26, 'hewn_orbit', lambda t, u, i: hewn_frame(t, u), False),
     (32.26, 39.40, 'how_2D', lambda t, u, i: seq_frame('how2d', min(1 + t * 24, 172)), False),
-    (39.40, 41.60, 'proof', lambda t, u, i: grain(push(load(CT / 'frame3b_same_edge_hewn_vs_real.jpg'), u, 1.0, 1.03), i), False),
+    (39.40, 41.60, 'proof', lambda t, u, i: split_labels(grain(push(load(WK / 'proof.png'), u, 1.0, 1.03), i)), False),
     (41.60, 43.42, 'measured', lambda t, u, i: bars(t), False),
     (43.42, 49.40, 'honest_limit', lambda t, u, i: honest_frame(t, u), False),
     (49.40, 52.40, 'payoff', lambda t, u, i: seq_frame('payoff_cam', 1 + 71 * u), False),
