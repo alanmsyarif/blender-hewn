@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Hewn explainer : "This Tree Is Lying to You" : shadow puppet (6.32 s), 1920x1080, 24 fps, premium look</title>
+    <script src="assets/gsap-3.14.2.min.js"></script>
+    <style>
+      @font-face { font-family: "Bricolage Grotesque"; font-weight: 700; src: url("assets/fonts/BricolageGrotesque-Bold.ttf"); }
+      @font-face { font-family: "JetBrains Mono"; font-weight: 400; src: url("assets/fonts/JetBrainsMono-Regular.ttf"); }
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      html, body { width: 1920px; height: 1080px; overflow: hidden; background: #151618; }
+      #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; }
+      #stages { position: absolute; inset: 0; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="tree3-puppet" data-start="0" data-duration="6.32" data-width="1920" data-height="1080">
+      <section id="stages" class="clip" data-start="0" data-duration="6.32" data-track-index="1"></section>
+    </div>
+    <script type="module">
+      import { boot3 } from "./assets/p3/boot3.js";
+      import { makePuppet, D } from "./assets/p3/tree3_puppet.js";
+      // voice-over (from the clip's start) : "Your eye reads the outline first." outline 0.70, first 1.14 . "Like a shadow puppet." 1.82-2.70 .
+      // "Paint the puppet all you want," 2.82-4.22 . "the shadow stays the same." 4.26-5.82
+      await boot3({ id: "tree3-puppet", W: 1920, H: 1080, duration: D, make: makePuppet, L: {} });
+    </script>
+  </body>
+</html>

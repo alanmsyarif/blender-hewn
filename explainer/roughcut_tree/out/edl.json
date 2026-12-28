@@ -1,0 +1,144 @@
+{
+ "fps": 24,
+ "total": 56.0,
+ "vo_offset": 0.5,
+ "segments": [
+  {
+   "start": 0.0,
+   "end": 4.0,
+   "name": "hook",
+   "placeholder": false
+  },
+  {
+   "start": 4.0,
+   "end": 6.0,
+   "name": "caught_orbit",
+   "placeholder": false
+  },
+  {
+   "start": 6.0,
+   "end": 8.4,
+   "name": "caught_freeze",
+   "placeholder": false
+  },
+  {
+   "start": 8.4,
+   "end": 13.2,
+   "name": "stakes",
+   "placeholder": false
+  },
+  {
+   "start": 13.2,
+   "end": 17.1,
+   "name": "painted",
+   "placeholder": false
+  },
+  {
+   "start": 17.1,
+   "end": 23.1,
+   "name": "puppet_2D",
+   "placeholder": false
+  },
+  {
+   "start": 23.1,
+   "end": 25.55,
+   "name": "bend",
+   "placeholder": false
+  },
+  {
+   "start": 25.55,
+   "end": 30.95,
+   "name": "hewn_orbit",
+   "placeholder": false
+  },
+  {
+   "start": 30.95,
+   "end": 37.75,
+   "name": "how_2D",
+   "placeholder": false
+  },
+  {
+   "start": 37.75,
+   "end": 39.6,
+   "name": "proof",
+   "placeholder": false
+  },
+  {
+   "start": 39.6,
+   "end": 41.5,
+   "name": "measured",
+   "placeholder": false
+  },
+  {
+   "start": 41.5,
+   "end": 47.35,
+   "name": "honest_limit",
+   "placeholder": false
+  },
+  {
+   "start": 47.35,
+   "end": 50.15,
+   "name": "payoff",
+   "placeholder": false
+  },
+  {
+   "start": 50.15,
+   "end": 51.5,
+   "name": "one_button",
+   "placeholder": true
+  },
+  {
+   "start": 51.5,
+   "end": 56.0,
+   "name": "cta",
+   "placeholder": false
+  }
+ ],
+ "captions": [
+  {
+   "t": 4.15,
+   "dur": 1.7,
+   "text": "Look at theedge."
+  },
+  {
+   "t": 6.1,
+   "dur": 1.9,
+   "text": "Perfectlysmooth."
+  },
+  {
+   "t": 9.6,
+   "dur": 3.4,
+   "text": "A millionpolygons"
+  },
+  {
+   "t": 14.1,
+   "dur": 2.8,
+   "text": "Paintedon."
+  },
+  {
+   "t": 23.2,
+   "dur": 2.2,
+   "text": "What if paint couldbendthe edge?"
+  },
+  {
+   "t": 25.65,
+   "dur": 2.4,
+   "text": "That'sHewn."
+  },
+  {
+   "t": 29.2,
+   "dur": 1.6,
+   "text": "Likereal bark."
+  },
+  {
+   "t": 43.2,
+   "dur": 2.5,
+   "text": "Up close,real geometrystill wins."
+  },
+  {
+   "t": 47.5,
+   "dur": 2.5,
+   "text": "A forest ofhonest edges."
+  }
+ ]
+}

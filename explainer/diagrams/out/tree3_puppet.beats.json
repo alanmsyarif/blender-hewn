@@ -1,0 +1,87 @@
+{
+ "animation": "tree3_puppet",
+ "title": "This Tree Is Lying to You : shadow puppet (premium look)",
+ "video": "tree3_puppet.mp4",
+ "size": [
+  1920,
+  1080
+ ],
+ "fps": 24,
+ "duration_s": 6.32,
+ "frames": 152,
+ "note": "frame = round(t * fps) with halves rounding up, from the same cue list that draws the clip. kinds : word (a label lands), tap (a hit / a pixel decided / a paint stroke), whoosh (a fast move or sweep), flip (a pixel turns sky). The clip is 24 fps ; 6.32 s and 7.14 s are not whole frame counts, the mp4 holds 152 frames (the voice-over ends inside the last frame).",
+ "beats": [
+  {
+   "t": 0.7,
+   "frame": 17,
+   "kind": "whoosh",
+   "label": "colour drains from the puppet, its outline is traced"
+  },
+  {
+   "t": 1.82,
+   "frame": 44,
+   "kind": "whoosh",
+   "label": "light travels lamp to puppet to shadow"
+  },
+  {
+   "t": 2.82,
+   "frame": 68,
+   "kind": "tap",
+   "label": "paint 1 sweeps the puppet"
+  },
+  {
+   "t": 3.24,
+   "frame": 78,
+   "kind": "tap",
+   "label": "paint 2 sweeps the puppet"
+  },
+  {
+   "t": 3.66,
+   "frame": 88,
+   "kind": "tap",
+   "label": "paint 3 sweeps the puppet"
+  },
+  {
+   "t": 4.06,
+   "frame": 97,
+   "kind": "tap",
+   "label": "paint 4 sweeps the puppet"
+  },
+  {
+   "t": 4.3,
+   "frame": 103,
+   "kind": "whoosh",
+   "label": "orange line draws the shadow edge"
+  },
+  {
+   "t": 4.52,
+   "frame": 108,
+   "kind": "tap",
+   "label": "paint 5 sweeps the puppet (faster)"
+  },
+  {
+   "t": 4.62,
+   "frame": 111,
+   "kind": "word",
+   "label": "the outline never changes"
+  },
+  {
+   "t": 4.78,
+   "frame": 115,
+   "kind": "tap",
+   "label": "paint 6 sweeps the puppet (faster)"
+  },
+  {
+   "t": 5.04,
+   "frame": 121,
+   "kind": "tap",
+   "label": "paint 7 sweeps the puppet (faster)"
+  },
+  {
+   "t": 5.3,
+   "frame": 127,
+   "kind": "tap",
+   "label": "paint 8 sweeps the puppet (faster)"
+  }
+ ]
+}

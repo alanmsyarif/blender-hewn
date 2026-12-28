@@ -33,12 +33,14 @@ BARK = os.path.join(WORK, 'ph', 'pine_bark')
 GROUND = os.path.join(WORK, 'ph', 'forrest_ground_03')
 HDRI = os.path.join(WORK, 'hdri', 'misty_pines_4k.hdr')
 HDRI_BRIGHT_U = 0.43          # longitude (0..1) of the brightest mist in misty_pines : put behind the trunk
-DEPTH = 0.065                 # m, bark relief (the plates of pine_bark are ~4-6 cm deep)
+HERO = os.environ.get('TREE_BARK', 'pine_bark')   # hero trunk bark (Poly Haven id) ; the background trunks keep pine_bark
+HERO_DIR = os.path.join(WORK, 'ph', HERO)
+DEPTH = float(os.environ.get('TREE_DEPTH', '0.065'))                 # m, bark relief (the plates of pine_bark are ~4-6 cm deep)
 TEXEL_M = 2.0                 # m per tile (pine_bark is 2 m) ; one tile goes round the trunk at breast height
 Z_BOT, Z_TOP = -0.45, 14.0
 
 SUN_AZ, SUN_EL = 64.0, 9.0    # deg : the sun is ahead of the camera (+Y = 90 deg), low, a little to the right
-SUN_COLOR = (1.0, 0.74, 0.50)
+SUN_COLOR = (1.0, 0.80, 0.58)
 
 
 def log(*a):
@@ -132,7 +134,7 @@ def dense_trunk(name, height, depth, gt_mat, fine):
 
 
 def bark_material():
-    img = bpy.data.images.load(os.path.join(BARK, 'pine_bark_diff_4k.jpg'))
+    img = bpy.data.images.load(os.path.join(HERO_DIR, f'{HERO}_diff_4k.jpg'))
     mat = bpy.data.materials.new('pine_bark')
     mat.use_nodes = True
     nt = mat.node_tree
@@ -273,7 +275,18 @@ def sun_direction():
     return Vector((math.cos(az) * math.cos(el), math.sin(az) * math.cos(el), math.sin(el)))
 
 
-def make_world(sundir, strength=1.0, glow=14.0):
+GREEN_HDRI = os.path.join(WORK, 'hdri', 'ref', 'sunset_forest_4k.hdr')
+GREEN_U0 = 0.70               # longitude of sunset_forest's pine slope with blueberry shrubs (its 'a60' view) : put ahead of the hook camera
+HOOK_AZ = 72.0                # deg, azimuth of the hook camera's view direction
+
+
+CANOPY_T = (0.55, 1.0, 0.35)    # visible-band transmittance of a leaf canopy, relative (peaks in green ; chlorophyll absorbs red and blue)
+
+
+def make_world(sundir, strength=1.0, glow=14.0, backdrop='green', green_gain=3.0, disc=0.0, canopy=0.0):
+    """backdrop 'misty' : misty_pines only (the v2 look). 'green' : sunset_forest (a real pine forest with a green shrub layer)
+    blended in away from the sun, misty_pines kept round the sun so the haze behind the trunk is as bright as before.
+    disc : radiance of a camera-only sun disc (so the sun is visible in the payoff shot; lighting comes from the lamp)."""
     scene = bpy.context.scene
     world = bpy.data.worlds.new('World')
     scene.world = world
@@ -286,16 +299,41 @@ def make_world(sundir, strength=1.0, glow=14.0):
     d = G.node('ShaderNodeTexCoord').outputs['Generated']
     env = G.node('ShaderNodeTexEnvironment', image=img, interpolation='Linear')
     G.feed(env, 'Vector', G.mapping(d, 1.0, rot))
-    zdir = G.split(G.vmath('NORMALIZE', d))[2]
+    nd = G.vmath('NORMALIZE', d)
+    zdir = G.split(nd)[2]
     top = G.smooth(zdir, 0.12, 0.65, 1.0, 0.10)     # the canopy hides most of the sky : the HDRI is dimmed overhead
-    hdr = G.vmath('SCALE', env.outputs['Color'], None, scale=G.math('MULTIPLY', top, strength))
+    misty = G.vmath('SCALE', env.outputs['Color'], None, scale=G.math('MULTIPLY', top, strength))
+    hdr = misty
+    if backdrop == 'green':
+        gimg = bpy.data.images.load(GREEN_HDRI)
+        grot = -(GREEN_U0 - 0.5) * 2 * math.pi - math.radians(HOOK_AZ)
+        genv = G.node('ShaderNodeTexEnvironment', image=gimg, interpolation='Linear')
+        G.feed(genv, 'Vector', G.mapping(d, 1.0, grot))
+        green = G.vmath('SCALE', genv.outputs['Color'], None, scale=G.math('MULTIPLY', top, strength * green_gain))
+        cs = G.vmath('DOT_PRODUCT', nd, tuple(sundir))
+        wm = G.smooth(cs, math.cos(math.radians(78)), math.cos(math.radians(42)))
+        hdr = G.mix(wm, green, misty, color=True)
+    if canopy > 0:
+        # sky light that reaches the forest has been through leaves : green-filtered overhead, so shadows and the fog's ambient get
+        # green bounce from the light itself (no colour grade). Weight = elevation of the sky direction.
+        wc = G.smooth(zdir, 0.08, 0.6, 0.0, canopy)
+        lpc = G.node('ShaderNodeLightPath')
+        wc = G.math('MULTIPLY', wc, G.math('SUBTRACT', 1.0, lpc.outputs['Is Camera Ray']))   # the visible sky is not green-filtered
+        ct = G.vmath('ADD', (1.0, 1.0, 1.0), G.vmath('SCALE', (CANOPY_T[0] - 1, CANOPY_T[1] - 1, CANOPY_T[2] - 1), None, scale=wc))
+        hdr = G.vmath('MULTIPLY', hdr, ct)
     # a soft hazy sun : forward-peaked glow round the sun direction (the mist's own scattering is added by the volume)
-    dot = G.vmath('DOT_PRODUCT', G.vmath('NORMALIZE', d), tuple(sundir))
+    dot = G.vmath('DOT_PRODUCT', nd, tuple(sundir))
     g1 = G.math('POWER', G.math('MAXIMUM', dot, 0.0), 220.0)
     g2 = G.math('POWER', G.math('MAXIMUM', dot, 0.0), 18.0)
     gl = G.math('ADD', G.math('MULTIPLY', g1, glow), G.math('MULTIPLY', g2, glow * 0.045))
     glow_c = G.vmath('SCALE', SUN_COLOR, None, scale=gl)
     col = G.vmath('ADD', hdr, glow_c)
+    if disc > 0:
+        # camera-only sun disc (angular radius ~0.6 deg) : does not light anything, the sun lamp does
+        g0 = G.math('POWER', G.math('MAXIMUM', dot, 0.0), 14000.0)
+        lp = G.node('ShaderNodeLightPath')
+        dsc = G.vmath('SCALE', SUN_COLOR, None, scale=G.math('MULTIPLY', G.math('MULTIPLY', g0, lp.outputs['Is Camera Ray']), disc))
+        col = G.vmath('ADD', col, dsc)
     bg = G.node('ShaderNodeBackground')
     G.feed(bg, 'Color', col)
     out = G.node('ShaderNodeOutputWorld')
@@ -305,7 +343,7 @@ def make_world(sundir, strength=1.0, glow=14.0):
     return world
 
 
-def make_fog(density, center_xy, scale_len, height_len, aniso):
+def make_fog(density, center_xy, scale_len, height_len, aniso, patchy=0.0, ground=0.0):
     """Fog : a big box with a procedural scattering volume : dense round 'center_xy', thinning out with the horizontal
     distance (scale_len) and the height (height_len), with a slow noise for the streakiness of mist."""
     bpy.ops.mesh.primitive_cube_add(size=1.0)
@@ -329,13 +367,37 @@ def make_fog(density, center_xy, scale_len, height_len, aniso):
     fall = G.math('EXPONENT', G.math('MULTIPLY', d2, -1.0 / (scale_len * scale_len)))
     zc = G.math('MAXIMUM', z, 0.0)
     hfall = G.math('EXPONENT', G.math('MULTIPLY', zc, -1.0 / height_len))
-    nz = G.noise(nw.outputs['Position'], 0.12, 2.0, 0.5)
-    streak = G.math('ADD', 0.55, G.math('MULTIPLY', nz, 0.9))
-    dens = G.math('MULTIPLY', G.math('MULTIPLY', fall, hfall), G.math('MULTIPLY', streak, density))
+    # several scales of noise : big banks, mid streaks, fine wisps ; and thin horizontal layers (z stretched)
+    nz = G.noise(nw.outputs['Position'], 0.12, 2.0, 0.55)
+    cxyz = G.node('ShaderNodeCombineXYZ')
+    G.feed(cxyz, 'X', G.math('MULTIPLY', x, 0.07))
+    G.feed(cxyz, 'Y', G.math('MULTIPLY', y, 0.07))
+    G.feed(cxyz, 'Z', G.math('MULTIPLY', z, 0.9))
+    nzl = G.noise(cxyz.outputs['Vector'], 1.0, 2.0, 0.5, offset=(3.0, 8.0, 1.0))
+    streak = G.math('ADD', 0.30, G.math('ADD', G.math('MULTIPLY', nz, 0.85), (G.math('MULTIPLY', nzl, 0.7) if not os.environ.get('FOG_NOLAYER') else 0.35)))
+    base = G.math('MULTIPLY', G.math('MULTIPLY', fall, hfall), G.math('MULTIPLY', streak, density * 0.95))
+    if patchy > 0:
+        # patchy mist : banks and clear pockets (large-scale noise, contrast pushed) + a ground-hugging layer
+        n2 = G.noise(nw.outputs['Position'], 0.045, 3.0, 0.55, offset=(11.0, 3.0, 0.0))
+        bank = G.smooth(n2, 0.30, 0.70, 1.0 - patchy, 1.0 + 1.6 * patchy)
+        base = G.math('MULTIPLY', base, bank)
+    if ground > 0:
+        gl = G.math('MULTIPLY', G.math('EXPONENT', G.math('MULTIPLY', zc, -1.0 / 0.9)), G.math('MULTIPLY', fall, ground))
+        n3 = G.noise(nw.outputs['Position'], 0.25, 2.0, 0.5, offset=(4.0, 9.0, 1.0))
+        gl = G.math('MULTIPLY', gl, G.math('ADD', 0.35, G.math('MULTIPLY', n3, 1.0)))
+        base = G.math('ADD', base, gl)
+    dens = base
     vs = G.node('ShaderNodeVolumeScatter')
     G.feed(vs, 'Density', dens)
     vs.inputs['Anisotropy'].default_value = aniso
-    vs.inputs['Color'].default_value = (0.93, 0.95, 1.0, 1.0)
+    # distance colour shift : warm (slightly golden) haze near the lens, cooler / bluer far away
+    lp = G.node('ShaderNodeLightPath')
+    fdist = G.smooth(lp.outputs['Ray Length'], 4.0, 70.0)
+    # NOTE : a camera-distance warm->cool colour shift (Ray Length) was tried : +30 % render time, so it is off by default (FOG_COL=1)
+    if not os.environ.get('FOG_COL'):
+        vs.inputs['Color'].default_value = (0.91, 0.945, 1.0, 1.0)
+    else:
+        G.feed(vs, 'Color', G.mix(fdist, (1.0, 0.95, 0.86, 1.0), (0.80, 0.90, 1.0, 1.0), color=True))
     out = G.node('ShaderNodeOutputMaterial')
     nt.links.new(vs.outputs['Volume'], out.inputs['Volume'])
     box.data.materials.append(mat)
@@ -354,6 +416,9 @@ CAMERAS = {
     # the limb of the trunk at height z_look, seen from 1.65 m ; rolled so that it crosses the frame diagonally
     'edge': dict(loc=(0.85, -1.55, 1.75), z_look=1.95, lens=85.0, roll=-24.0, fstop=9.0, res=(1920, 1080),
                  shift=(0.0, 0.0)),
+    # wide payoff : the hero trunk right of centre, the low sun just left of it, shafts through the mist, canopy overhead
+    'payoff': dict(loc=(3.1, -8.5, 1.4), target=(3.1, 1.5, 2.45), lens=24.0, roll=0.0, fstop=5.6, res=(1920, 1080),
+                   shift=(0.0, 0.0), focus=(0.0, 0.0, 1.5), disc=200.0),
 }
 
 
@@ -433,15 +498,24 @@ def setup_render(res, samples, denoise, threshold, mode):
     c.volume_step_rate = 1.0
     c.volume_max_steps = 512
     c.sample_clamp_indirect = 6.0
+    # profiling knob (look-dev only) : GREEN_PROF="transparent_max_bounces=8,volume_step_rate=2" overrides cycles settings
+    import os
+    for kv in filter(None, os.environ.get('GREEN_PROF', '').split(',')):
+        k, v = kv.split('=')
+        setattr(c, k, type(getattr(c, k))(float(v)) if not isinstance(getattr(c, k), bool) else bool(int(v)))
+        print('[scene_tree] GREEN_PROF', k, getattr(c, k))
+
+
+# (x, y, radius at 1.3 m, lean deg x, lean deg y) : kept off the direct backdrop of the main trunk's right limb
+BG_SPEC = [(-3.4, 6.0, 0.17, 1.0, -0.4), (-6.2, 12.0, 0.22, -0.8, 0.5), (4.6, 9.0, 0.19, 0.5, 0.8), (8.3, 15.0, 0.25, -1.1, 0.3),
+           (-1.4, 21.0, 0.2, 0.4, 0.2), (-9.5, 19.0, 0.18, 1.4, -0.6), (2.9, 27.0, 0.21, -0.3, 0.4), (-4.2, 31.0, 0.23, 0.9, 0.0),
+           (10.5, 25.0, 0.2, 0.2, -0.5), (-12.5, 8.0, 0.2, 0.7, 0.9), (13.0, 7.0, 0.21, -0.6, 0.2), (-6.8, 40.0, 0.24, 0.3, 0.5),
+           (6.0, 38.0, 0.22, -0.5, -0.2), (0.0, 46.0, 0.25, 0.0, 0.0)]
 
 
 def background_trunks(bark_img, rng):
     mat = plain_bark_material(bark_img)
-    # (x, y, radius at 1.3 m, lean deg x, lean deg y) : kept off the direct backdrop of the main trunk's right limb
-    spec = [(-3.4, 6.0, 0.17, 1.0, -0.4), (-6.2, 12.0, 0.22, -0.8, 0.5), (4.6, 9.0, 0.19, 0.5, 0.8), (8.3, 15.0, 0.25, -1.1, 0.3),
-            (-1.4, 21.0, 0.2, 0.4, 0.2), (-9.5, 19.0, 0.18, 1.4, -0.6), (2.9, 27.0, 0.21, -0.3, 0.4), (-4.2, 31.0, 0.23, 0.9, 0.0),
-            (10.5, 25.0, 0.2, 0.2, -0.5), (-12.5, 8.0, 0.2, 0.7, 0.9), (13.0, 7.0, 0.21, -0.6, 0.2), (-6.8, 40.0, 0.24, 0.3, 0.5),
-            (6.0, 38.0, 0.22, -0.5, -0.2), (0.0, 46.0, 0.25, 0.0, 0.0)]
+    spec = BG_SPEC
     objs = []
     n_th, zs = 96, np.concatenate([np.linspace(-0.3, 3, 24), np.linspace(3.4, 24, 22)])
     th = -math.pi + 2 * math.pi * np.arange(n_th + 1) / n_th
@@ -520,11 +594,23 @@ def build_scene(args):
     sun.data.energy = args.sun if beauty else 0.0
     sun.data.color = SUN_COLOR
     sun.data.angle = math.radians(0.9)
+    if beauty and args.rake > 0 and args.shot == 'edge':
+        # a soft raking light across the bark face near the limb (a gap in the canopy on the camera's right) :
+        # near-normal on the limb, grazing on the bark that faces the camera, so the relief reads as shape
+        lp_ = Vector(limb_point(c['loc'], c['z_look'], +1))
+        _, n_ = trunk_PN(np.array([math.atan2(lp_.y - 0, lp_.x - 0)]), np.array([c['z_look']]))
+        n_ = Vector(n_[0]); view_ = (lp_ - Vector(c['loc'])).normalized()
+        L_ = (0.9 * n_ - 0.25 * view_ + Vector((0, 0, 0.35))).normalized()
+        rk = bpy.data.objects.new('rake', bpy.data.lights.new('rake', 'SUN'))
+        rk.data.energy = args.rake; rk.data.color = (0.92, 0.97, 1.0); rk.data.angle = math.radians(12)
+        rk.rotation_euler = L_.to_track_quat('Z', 'Y').to_euler()
+        scene.collection.objects.link(rk)
+        log('rake light from', tuple(round(v, 3) for v in L_), 'energy', args.rake)
     sun.rotation_euler = sundir.to_track_quat('Z', 'Y').to_euler()
     scene.collection.objects.link(sun)
     bpy.context.view_layer.update()
     if beauty:
-        make_world(sundir, strength=args.world, glow=args.glow)
+        make_world(sundir, strength=args.world, glow=args.glow, backdrop=args.backdrop, green_gain=args.green_gain, disc=args.disc or c.get('disc', 0.0), canopy=args.canopy)
     else:
         w = bpy.data.worlds.new('World')
         scene.world = w
@@ -555,8 +641,56 @@ def build_scene(args):
     out['trunk'] = trunk
     if beauty:
         rng = np.random.default_rng(4)
-        out['bg'] = background_trunks(tex.image, rng)
-        if getattr(args, 'floor', 'v1') == 'v2':
+        if args.floor == 'v3' and args.trees == 'real':
+            import forest_floor, forest_life
+            out['bg'] = []
+        else:
+            out['bg'] = background_trunks(tex.image, rng)
+        if args.floor == 'v3':
+            import forest_floor, forest_life
+            t0 = time.time()
+            trunks = [(0.0, 0.0, 0.5)]
+            if args.trees == 'real':
+                foot_avoid = []
+                out['trees'] = forest_life.real_trees(BG_SPEC, rng, foot_avoid)
+                cams0 = {}
+                for name, cc in CAMERAS.items():
+                    if name == 'edge':
+                        cams0[name] = (cc['loc'][0], cc['loc'][1], 107.0, 24.0, 22.0)
+                    else:
+                        tg = np.array(cc['target'][:2]) - np.array(cc['loc'][:2])
+                        cams0[name] = (cc['loc'][0], cc['loc'][1], math.degrees(math.atan2(tg[1], tg[0])),
+                                       math.degrees(math.atan(18.0 / cc['lens'])) + 8.0, 38.0)
+                out['trees'] += forest_life.extra_trees(args.extra_trees, rng, foot_avoid, cams0)
+                trunks += [(a[0], a[1], max(0.2, a[2] - 0.3)) for a in foot_avoid]
+            else:
+                foot_avoid = []
+                for o in out['bg']:
+                    co = np.empty(len(o.data.vertices) * 3)
+                    o.data.vertices.foreach_get('co', co)
+                    co = co.reshape(-1, 3)
+                    foot = co[co[:, 2] < 0.3]
+                    ctr = foot[:, :2].mean(0)
+                    rr = float(np.linalg.norm(foot[:, :2] - ctr, axis=1).max())
+                    foot_avoid.append((float(ctr[0]), float(ctr[1]), rr + 0.15))
+                    trunks.append((float(ctr[0]), float(ctr[1]), rr))
+            eco = forest_life.Eco(trunks, SUN_AZ, SUN_EL)
+            mask_path = eco.save_masks(os.path.join(WORK, 'green_masks', 'ground_masks.png'))
+            out['ground'] = forest_life.make_ground(sp, mask_path)
+            cams = {}
+            for name, cc in CAMERAS.items():
+                if name == 'edge':
+                    yaw, hf, rr = 107.0, 24.0, 22.0
+                    cams[name] = (cc['loc'][0], cc['loc'][1], yaw, hf, rr)
+                    continue
+                tgt = np.array(cc['target'][:2]) - np.array(cc['loc'][:2])
+                yaw = math.degrees(math.atan2(tgt[1], tgt[0]))
+                hf = math.degrees(math.atan(18.0 / cc['lens'])) + 8.0
+                cams[name] = (cc['loc'][0], cc['loc'][1], yaw, hf, 38.0)
+            placed = forest_life.populate(sp, eco, cams, (0.0, 0.0), foot_avoid, budget=args.budget)
+            out['eco'] = eco
+            log(f'forest floor v3 in {time.time() - t0:.1f} s : {placed}')
+        elif args.floor == 'v2':
             import forest_floor
             avoid = [(0.0, 0.0, 0.55)]
             for o in out['bg']:
@@ -572,11 +706,11 @@ def build_scene(args):
         else:
             out['ground'] = make_ground((c['loc'][0], c['loc'][1]))
             out['logs'] = fallen_logs(tex.image)
-        make_fog(args.fog, (0.0, -2.0), args.fog_scale, args.fog_height, args.aniso)
+        make_fog(args.fog, (0.0, -2.0), args.fog_scale, args.fog_height, args.aniso, args.patchy, args.ground_mist)
     if args.dof:
         cam.data.dof.use_dof = True
         cam.data.dof.aperture_fstop = c['fstop']
-        fp = Vector(cam['target']) if args.shot == 'edge' else Vector((0.0, -0.3, 1.5))
+        fp = Vector(cam['target']) if args.shot == 'edge' else Vector(c.get('focus', (0.0, -0.3, 1.5)))
         cam.data.dof.focus_distance = (cam.matrix_world.translation - fp).length
     return out
 
@@ -590,19 +724,30 @@ def parse_args(argv=None):
     ap.add_argument('--samples', type=int, default=256)
     ap.add_argument('--threshold', type=float, default=0.01)
     ap.add_argument('--denoise', default='oidn', choices=('none', 'oidn', 'oidn_rgb'))
-    ap.add_argument('--world', type=float, default=1.0)
-    ap.add_argument('--glow', type=float, default=14.0)
-    ap.add_argument('--sun', type=float, default=5.0)
-    ap.add_argument('--fog', type=float, default=0.03)
+    ap.add_argument('--world', type=float, default=0.5)
+    ap.add_argument('--glow', type=float, default=10.0)
+    ap.add_argument('--sun', type=float, default=8.0)
+    ap.add_argument('--fog', type=float, default=0.006)
     ap.add_argument('--fog-scale', type=float, default=40.0)
-    ap.add_argument('--fog-height', type=float, default=9.0)
+    ap.add_argument('--fog-height', type=float, default=7.0)
     ap.add_argument('--aniso', type=float, default=0.55)
     ap.add_argument('--flare', default='soft', choices=('soft', 'sharp'))
-    ap.add_argument('--floor', default='v2', choices=('v1', 'v2'))
+    ap.add_argument('--floor', default='v3', choices=('v1', 'v2', 'v3'))
+    ap.add_argument('--backdrop', default='green', choices=('misty', 'green'))
+    ap.add_argument('--green-gain', type=float, default=4.0)
+    ap.add_argument('--disc', type=float, default=0.0, help='camera-only sun disc radiance (payoff shot)')
+    ap.add_argument('--trees', default='real', choices=('real', 'tubes'))
+    ap.add_argument('--budget', type=float, default=0.7, help='scales the number of plants (0.3 = quick previews)')
+    ap.add_argument('--patchy', type=float, default=0.5)
+    ap.add_argument('--extra-trees', type=int, default=10)
+    ap.add_argument('--canopy', type=float, default=1.0, help='green filtering of the overhead sky light (0..1)')
+    ap.add_argument('--ground-mist', type=float, default=0.01)
+    ap.add_argument('--rake', type=float, default=0.0, help='edge shot : strength of a soft side light raking the bark')
     ap.add_argument('--steps', type=int, default=64)
     ap.add_argument('--fine-step', type=float, default=0.6)
-    ap.add_argument('--dof', action='store_true')
-    ap.add_argument('--exposure', type=float, default=0.0)
+    ap.add_argument('--dof', action='store_true', default=True)
+    ap.add_argument('--no-dof', dest='dof', action='store_false')
+    ap.add_argument('--exposure', type=float, default=0.2)
     ap.add_argument('--look', default='AgX - Medium High Contrast')
     ap.add_argument('--border', default=None)
     ap.add_argument('--out', required=True)
