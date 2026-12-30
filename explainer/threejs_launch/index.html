@@ -105,6 +105,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { loadPBRPack, loadImageEl, createDummyTextures } from './src/assets.js';
+import { loadIBLRig } from './src/ibl.js';
 import { HaltonCinemaRenderer } from './src/halton_renderer.js';
 import { HewnFilmDirector } from './src/director.js';
 
@@ -119,7 +120,6 @@ const glCanvas = document.getElementById('glCanvas');
 const hudCanvas = document.getElementById('hudCanvas');
 const hudCtx = hudCanvas.getContext('2d');
 
-// Ensure fonts are loaded before first render!
 await document.fonts.ready;
 
 const renderer = new THREE.WebGLRenderer({
@@ -157,8 +157,8 @@ function configureSize(w, h, newMode, newGlScale = glScale) {
   if (halton) halton.resize(glW, glH);
 }
 
-// Load all 5 genuine CC0 2K Poly Haven PBR packs + uncompressed Float32 heightmaps + verified Blender 5.3 proofs
-const [stone, pebbles, bark, brick, boulder, figLimb, contactBlend] = await Promise.all([
+// Load all 5 genuine CC0 2K Poly Haven PBR packs + calibrated 32-bit float studio HDRI + verified Blender 5.3 proofs
+const [stone, pebbles, bark, brick, boulder, figLimb, contactBlend, studioIBL] = await Promise.all([
   loadPBRPack('./assets/textures', 'stone'),
   loadPBRPack('./assets/textures', 'pebbles'),
   loadPBRPack('./assets/textures', 'bark'),
@@ -166,23 +166,49 @@ const [stone, pebbles, bark, brick, boulder, figLimb, contactBlend] = await Prom
   loadPBRPack('./assets/textures', 'boulder'),
   loadImageEl('./assets/proof/fig_limb@2x.jpg'),
   loadImageEl('./assets/proof/fig_contact_blend@2x.jpg'),
+  loadIBLRig(renderer, './assets/textures/studio_small_05_1k.hdr', {
+    extractKeyThreshold: 12.0, // retains ~25% studio softbox specular reflection in PMREM (AOV 4 alive!)
+    keyConeCos: 0.86,
+    scale: 1.0,
+    autoWhiteBalance: true,    // analytically derives exact D65 linear WB from HDRI irradiance!
+    residualScale: 1.0,
+    keyBoost: 1.0,
+  }),
 ]);
 
 const dummies = createDummyTextures();
 const director = new HewnFilmDirector(
   { stone, pebbles, bark, brick, boulder },
   dummies,
-  { figLimb, contactBlend }
+  { figLimb, contactBlend },
+  { studio: studioIBL }
 );
 const halton = new HaltonCinemaRenderer(renderer, glW, glH);
 configureSize(W, H, mode, glScale);
 
-// Reusable offscreen composite canvas for ultra-fast high-quality frame export
 const compCanvas = document.createElement('canvas');
 const compCtx = compCanvas.getContext('2d');
 const syncPixel = new Uint8Array(4);
 
-function renderAt(t, { spp = 4, renderMode = mode, grainSeed = Math.round(t * 30), shutterSec = 0.012, skipWebGL = false } = {}) {
+function renderAt(t, {
+  spp = 4,
+  renderMode = mode,
+  grainSeed = Math.round(t * 30),
+  shutterSec = 0.012,
+  skipWebGL = false,
+  aovMode = 0.0,
+  debugMode = 0.0,
+  bloomStrength = 0.16,
+  vignette = 0.18,
+  grainAmount = 0.014,
+  exposure = null,
+  agxLook = null,
+  hideHud = false,
+} = {}) {
+  const centerHudPreview = director.applyState(camera, t, 0.0, { mode: renderMode, aovMode });
+  const effExp = exposure !== null ? exposure : (centerHudPreview.exposure ?? director.studioConfig.exposure);
+  const effLook = agxLook !== null ? agxLook : (centerHudPreview.agxLook ?? director.studioConfig.agxLook);
+
   if (!skipWebGL) {
     const dith = spp > 1 ? 1.0 : 0.0;
     for (const m of [director.stoneMat, director.pebbleFloorMat, director.sharpMat, director.barkMat, director.brickMat, director.trioPebbleMat]) {
@@ -192,24 +218,38 @@ function renderAt(t, { spp = 4, renderMode = mode, grainSeed = Math.round(t * 30
       spp,
       shutterSec,
       grainSeed,
-      exposure: 1.04,
+      exposure: effExp,
+      agxLook: effLook,
+      bloomStrength: aovMode > 0.5 ? 0.0 : bloomStrength,
+      vignette: aovMode > 0.5 ? 0.0 : vignette,
+      grainAmount: (aovMode > 0.5 || debugMode > 0.5) ? 0.0 : grainAmount,
+      debugMode,
       setupAtTime: (sampleTime, seed) => {
-        const h = director.applyState(camera, sampleTime, seed, { mode: renderMode });
+        const h = director.applyState(camera, sampleTime, seed, { mode: renderMode, aovMode });
         return { dofRadius: h.dofRadius, focusDist: h.focusDist };
       },
     });
   }
-  const centerHud = director.applyState(camera, t, 0.0, { mode: renderMode });
-  director.renderHUD(hudCtx, W, H, t, centerHud, { mode: renderMode });
+  const centerHud = director.applyState(camera, t, 0.0, { mode: renderMode, aovMode });
+  if (hideHud) {
+    hudCtx.clearRect(0, 0, W, H);
+  } else {
+    director.renderHUD(hudCtx, W, H, t, centerHud, { mode: renderMode });
+  }
   return centerHud;
 }
 
-// Headless deterministic capture API for Python Playwright parallel render workers
 window.__studio = {
+  getIBLStats() {
+    return studioIBL.stats;
+  },
+  setStudioConfig(cfg = {}) {
+    Object.assign(director.studioConfig, cfg);
+  },
   setViewport(w, h, m, scale = 1.0) {
     configureSize(w, h, m, scale);
   },
-  setQuality(steps = 36, refineSteps = 3, shadowSteps = 8) {
+  setQuality(steps = 36, refineSteps = 3, shadowSteps = 10) {
     for (const m of [director.stoneMat, director.pebbleFloorMat, director.sharpMat, director.barkMat, director.brickMat, director.trioPebbleMat]) {
       m.uniforms.uSteps.value = steps;
       m.uniforms.uRefineSteps.value = refineSteps;
@@ -226,22 +266,50 @@ window.__studio = {
     const ms = performance.now() - t0;
     return { beat: hud.beat, ms: Math.round(ms * 10) / 10 };
   },
-  renderThumbnail(variant = 'T1') {
-    configureSize(1920, 1080, '16x9', 1.0);
+  renderDiagnostic(t, opts = {}) {
+    const hud = renderAt(t, {
+      spp: opts.spp ?? 4,
+      renderMode: opts.mode ?? mode,
+      grainSeed: opts.grainSeed ?? 17,
+      shutterSec: 0.0,
+      aovMode: opts.aovMode ?? 0.0,
+      debugMode: opts.debugMode ?? 0.0,
+      bloomStrength: opts.bloomStrength ?? 0.16,
+      vignette: opts.vignette ?? 0.18,
+      grainAmount: opts.grainAmount ?? 0.0,
+      exposure: opts.exposure ?? null,
+      agxLook: opts.agxLook ?? null,
+      hideHud: opts.hideHud ?? true,
+    });
+    const gl = renderer.getContext();
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, syncPixel);
+    return { beat: hud.beat };
+  },
+  renderThumbnail(variant = 'T1', opts = {}) {
+    configureSize(1920, 1080, '16x9', opts.glScale ?? 1.0);
     const gl = renderer.getContext();
     let info = {};
+    const aovMode = opts.aovMode ?? 0.0;
+    const debugMode = opts.debugMode ?? 0.0;
+    const bloomStrength = opts.bloomStrength ?? (aovMode > 0.5 ? 0.0 : 0.16);
     halton.renderFrame(director.scene, camera, 0.0, {
-      spp: 8,
+      spp: opts.spp ?? 8,
       shutterSec: 0.0,
       grainSeed: variant === 'T1' ? 42 : 99,
-      exposure: 1.06,
+      exposure: opts.exposure ?? director.studioConfig.exposure,
+      agxLook: opts.agxLook ?? director.studioConfig.agxLook,
+      bloomStrength,
+      vignette: aovMode > 0.5 ? 0.0 : 0.18,
+      grainAmount: (aovMode > 0.5 || debugMode > 0.5) ? 0.0 : 0.014,
+      debugMode,
       setupAtTime: (_t, seed) => {
-        info = director.applyThumbnailState(camera, variant, seed);
+        info = director.applyThumbnailState(camera, variant, seed, { aovMode });
         return { dofRadius: 0.003, focusDist: 0.90 };
       },
     });
     gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, syncPixel);
     hudCtx.clearRect(0, 0, W, H);
+    if (opts.hideHud) return info;
 
     if (variant === 'T1') {
       // Vertical electric cyan split line + giant SAME / MESH? + 8K vs 20M + BLENDER · FREE (clear of bottom-right!)

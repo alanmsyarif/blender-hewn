@@ -77,9 +77,12 @@ def main():
         (d / "disp_1024.f32").write_bytes(f1024.tobytes())
         print(f"baked float32 heightmap: {alias}/disp_1024.f32")
 
-    # Studio HDRI
-    hdata = fetch_json("https://api.polyhaven.com/files/studio_small_09")
-    download(hdata["hdri"]["1k"]["hdr"]["url"], TEX / "studio_small_09_1k.hdr")
+    # Calibrated CC0 32-bit float HDRIs:
+    # - studio_small_05_1k.hdr: 5531K neutral beauty-dish studio with dark negative-fill walls (primary stage)
+    # - spiaggia_di_mondello_2k.hdr: exact Cycles reference HDRI from explainer/scene_post.py (radiometric parity gate)
+    for slug, res in [("studio_small_05", "1k"), ("spiaggia_di_mondello", "2k")]:
+        hdata = fetch_json(f"https://api.polyhaven.com/files/{slug}")
+        download(hdata["hdri"][res]["hdr"]["url"], TEX / f"{slug}_{res}.hdr")
 
     # Stage local repo fonts, audio stems, and verified Blender 5.3 proof renders
     (LAUNCH / "assets" / "proof").mkdir(parents=True, exist_ok=True)

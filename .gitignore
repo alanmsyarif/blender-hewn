@@ -17,3 +17,5 @@ explainer/threejs_launch/out/_segs_*/
 explainer/threejs_launch/out/_chunks_*/
 explainer/threejs_launch/out/keyframes/
 explainer/threejs_launch/out/vo_cache/
+explainer/threejs_launch/out/lookdev/*.png
+

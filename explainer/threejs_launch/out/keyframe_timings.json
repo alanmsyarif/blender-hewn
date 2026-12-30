@@ -3,104 +3,104 @@
     {
       "tag": "b01",
       "t": 1.05,
-      "render_ms": 3128.8,
-      "total_ms": 3454.5
+      "render_ms": 2611.1,
+      "total_ms": 3013.0
     },
     {
       "tag": "b02",
       "t": 3.35,
-      "render_ms": 1406.6,
-      "total_ms": 1552.1
+      "render_ms": 1674.9,
+      "total_ms": 1820.1
     },
     {
       "tag": "b03",
       "t": 9.4,
-      "render_ms": 1440.7,
-      "total_ms": 1641.2
+      "render_ms": 1487.7,
+      "total_ms": 1691.3
     },
     {
       "tag": "b04",
       "t": 13.4,
-      "render_ms": 1036.7,
-      "total_ms": 1437.2
+      "render_ms": 1215.6,
+      "total_ms": 1546.2
     },
     {
       "tag": "b05",
       "t": 17.8,
-      "render_ms": 280.5,
-      "total_ms": 829.8
+      "render_ms": 279.2,
+      "total_ms": 782.3
     },
     {
       "tag": "b06",
       "t": 22.4,
-      "render_ms": 184.6,
-      "total_ms": 369.9
+      "render_ms": 187.3,
+      "total_ms": 373.3
     },
     {
       "tag": "b07",
       "t": 27.6,
-      "render_ms": 164.7,
-      "total_ms": 379.0
+      "render_ms": 187.3,
+      "total_ms": 420.2
     },
     {
       "tag": "b08",
       "t": 30.9,
-      "render_ms": 1289.9,
-      "total_ms": 1452.0
+      "render_ms": 1566.8,
+      "total_ms": 1711.2
     },
     {
       "tag": "b09",
       "t": 36.2,
-      "render_ms": 168.9,
-      "total_ms": 577.8
+      "render_ms": 199.4,
+      "total_ms": 527.2
     },
     {
       "tag": "b10a",
       "t": 41.2,
-      "render_ms": 5690.8,
-      "total_ms": 5871.0
+      "render_ms": 4878,
+      "total_ms": 5057.7
     },
     {
       "tag": "b10b",
       "t": 45.2,
-      "render_ms": 3984.7,
-      "total_ms": 4139.9
+      "render_ms": 4638.5,
+      "total_ms": 4788.0
     },
     {
       "tag": "b10c",
       "t": 48.82,
-      "render_ms": 3994.8,
-      "total_ms": 4176.2
+      "render_ms": 4689.9,
+      "total_ms": 4885.0
     },
     {
       "tag": "b11a",
       "t": 51.4,
-      "render_ms": 3423.7,
-      "total_ms": 3589.8
+      "render_ms": 3828.9,
+      "total_ms": 4012.3
     },
     {
       "tag": "b11b",
       "t": 53.22,
-      "render_ms": 3474.2,
-      "total_ms": 3631.5
+      "render_ms": 3838.6,
+      "total_ms": 3984.4
     },
     {
       "tag": "b12",
       "t": 57.6,
-      "render_ms": 1792.5,
-      "total_ms": 1998.1
+      "render_ms": 2122.5,
+      "total_ms": 2303.6
     },
     {
       "tag": "b13",
       "t": 63.45,
-      "render_ms": 1167.5,
-      "total_ms": 1477.7
+      "render_ms": 1205.3,
+      "total_ms": 1525.5
     },
     {
       "tag": "b14",
       "t": 69.8,
-      "render_ms": 1883.8,
-      "total_ms": 2050.5
+      "render_ms": 2141,
+      "total_ms": 2305.2
     }
   ],
   "errors": [

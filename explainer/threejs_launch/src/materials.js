@@ -7,29 +7,48 @@ import {
   WIREFRAME_SHELL_VERTEX_SHADER,
   WIREFRAME_SHELL_FRAGMENT_SHADER,
 } from './hewn_shader.js';
+import { createIBLUniforms } from './pbr_lighting.js';
 
 /**
- * Chiaroscuro Sculptor's Basalt Stage Lighting Rig (Round-2 Cinema Look-Dev):
- *  - Grazing 3200K warm amber back-rim key (#FFA962) carving deep relief shadows
- *  - Velvety cool silver-slate crevice fill (#6CA8F0) for 6:1 warm-vs-cool modeling
- *  - Low ambient/top fill so stone valleys drop to rich charcoal obsidian
+ * Neutral fallback dummy IBL rig (used only by headless math validation pages like `validate.html`
+ * that render coverage masks `uDebugMask = 1.0` without loading a full `.hdr` environment).
  */
-export function defaultBasaltLights() {
+export function createDummyIBLRig() {
+  const data = new Float32Array([0.1, 0.1, 0.1, 1.0]);
+  const tex = new THREE.DataTexture(data, 1, 1, THREE.RGBAFormat, THREE.FloatType);
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  const sh = Array.from({ length: 9 }, (_, i) =>
+    i === 0 ? new THREE.Vector3(0.35, 0.35, 0.35) : new THREE.Vector3(0, 0, 0)
+  );
   return {
-    keyDir: new THREE.Vector3(0.84, 0.25, -0.48).normalize(),
-    keyColor: new THREE.Color(1.0, 0.66, 0.39).multiplyScalar(4.65),
-    fillDir: new THREE.Vector3(-0.84, 0.22, 0.49).normalize(),
-    fillColor: new THREE.Color(0.44, 0.68, 0.94).multiplyScalar(0.92),
-    topDir: new THREE.Vector3(0.08, 0.95, 0.30).normalize(),
-    topColor: new THREE.Color(0.80, 0.86, 0.95).multiplyScalar(0.26),
-    ambientColor: new THREE.Color(0.76, 0.84, 0.96).multiplyScalar(0.28),
-    fogColor: new THREE.Color(0.010, 0.013, 0.018),
-    fogDensity: 0.018,
+    pmremTex: tex,
+    fullPmremTex: tex,
+    sh,
+    fullSH: sh,
+    keyDir: new THREE.Vector3(0.75, 0.35, 0.55).normalize(),
+    keyColor: new THREE.Vector3(2.0, 2.0, 2.0),
+    cubeUV: { maxMip: 4, texelWidth: 1, texelHeight: 1 },
   };
 }
 
+/**
+ * Creates an exact Hewn WebGL2 material wired to a calibrated HDRI IBL rig.
+ * Defaults respect unmodified raw linear PBR maps and Blender `scene_post.py` optics
+ * (`f0 = 0.022`, `roughScale = 1.0`, `albedoTint = 1.0`, `albedoColor = [1, 1, 1]`).
+ */
 export function createHewnMaterial(pbrPack, dummies, opts = {}) {
-  const lights = opts.lights || defaultBasaltLights();
+  const iblRig = opts.iblRig || createDummyIBLRig();
+  const iblUniforms = createIBLUniforms(iblRig, {
+    envRotY: opts.envRotY ?? 0.0,
+    envPitch: opts.envPitch ?? 0.0,
+    iblIntensity: opts.iblIntensity ?? 1.0,
+    f0: opts.f0 ?? 0.04,
+    metalness: opts.metalness ?? 0.0,
+  });
+
   const mat = new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3,
     vertexShader: HEWN_VERTEX_SHADER,
@@ -54,7 +73,7 @@ export function createHewnMaterial(pbrPack, dummies, opts = {}) {
       uObjBox: { value: opts.objBox || new THREE.Vector4(0, 0, 1, 1) },
       uObjMapSize: { value: new THREE.Vector2(opts.objMapSize || 160, opts.objMapSize || 160) },
 
-      // Zero-cost analytic boulder cast shadow + contact AO ring on pebble floor!
+      // Analytic boulder cast shadow + contact AO ring on pebble floor
       uContactShadowPos: { value: new THREE.Vector3(0, -100, 0) },
       uContactShadowRad: { value: 0.0 },
 
@@ -67,16 +86,17 @@ export function createHewnMaterial(pbrPack, dummies, opts = {}) {
       uCurvatureWeight: { value: opts.curvatureWeight ?? 1.0 },
       uSteps: { value: opts.steps ?? 48 },
       uRefineSteps: { value: opts.refineSteps ?? 3 },
-      uShadowSteps: { value: opts.shadowSteps ?? 12 },
-      uShadowSoftness: { value: opts.shadowSoftness ?? 0.14 },
+      uShadowSteps: { value: opts.shadowSteps ?? 14 },
+      uShadowSoftness: { value: opts.shadowSoftness ?? 0.09 },
       uShadowStrength: { value: opts.shadowStrength ?? 0.94 },
       uNormalStrength: { value: opts.normalStrength ?? 1.0 },
+      uCavityStrength: { value: opts.cavityStrength ?? 0.52 },
       uDither: { value: opts.dither ?? 1.0 },
       uSampleSeed: { value: 0.0 },
 
       uPeelY: { value: 100.0 },
       uPeelBand: { value: 0.024 },
-      uPeelX: { value: -100.0 },     // optional vertical split peel (for Thumbnail T1!)
+      uPeelX: { value: -100.0 },
       uCutY: { value: 100.0 },
       uCutGlow: { value: 1.0 },
       uSplitWorldX: { value: 0.0 },
@@ -86,19 +106,13 @@ export function createHewnMaterial(pbrPack, dummies, opts = {}) {
       uMorphMode: { value: 0.0 },
       uDebugMask: { value: 0.0 },
 
-      uKeyDir: { value: lights.keyDir.clone() },
-      uKeyColor: { value: lights.keyColor.clone() },
-      uFillDir: { value: lights.fillDir.clone() },
-      uFillColor: { value: lights.fillColor.clone() },
-      uTopDir: { value: lights.topDir.clone() },
-      uTopColor: { value: lights.topColor.clone() },
-      uAmbientColor: { value: lights.ambientColor.clone() },
-      uRoughScale: { value: opts.roughScale ?? 0.86 },
-      uAlbedoTint: { value: opts.albedoTint ?? 0.84 },
-      uAlbedoColor: { value: new THREE.Color(...(opts.albedoColor || [0.90, 0.91, 0.95])) },
-      uSpecBoost: { value: opts.specBoost ?? 1.25 },
-      uFogDensity: { value: lights.fogDensity },
-      uFogColor: { value: lights.fogColor.clone() },
+      ...iblUniforms,
+
+      uRoughScale: { value: opts.roughScale ?? 1.0 },
+      uAlbedoTint: { value: opts.albedoTint ?? 1.0 },
+      uAlbedoColor: { value: new THREE.Color(...(opts.albedoColor || [1.0, 1.0, 1.0])) },
+      uFogDensity: { value: opts.fogDensity ?? 0.0 },
+      uFogColor: { value: new THREE.Color(...(opts.fogColor || [0.008, 0.010, 0.014])) },
       uFloorGridAlpha: { value: 0.0 },
       uEdgeFeather: { value: opts.edgeFeather ?? 0.0 },
     },
@@ -114,7 +128,14 @@ export function createHewnMaterial(pbrPack, dummies, opts = {}) {
 }
 
 export function createBoulderContactMaterial(boulderPack, floorPack, opts = {}) {
-  const lights = opts.lights || defaultBasaltLights();
+  const iblRig = opts.iblRig || createDummyIBLRig();
+  const iblUniforms = createIBLUniforms(iblRig, {
+    envRotY: opts.envRotY ?? 0.0,
+    iblIntensity: opts.iblIntensity ?? 1.0,
+    f0: opts.f0 ?? 0.024,
+    metalness: 0.0,
+  });
+
   return new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3,
     vertexShader: BOULDER_CONTACT_VERTEX_SHADER,
@@ -142,15 +163,9 @@ export function createBoulderContactMaterial(boulderPack, floorPack, opts = {}) 
       uCoverage: { value: opts.coverage ?? 0.86 },
       uSlopeMin: { value: opts.slopeMin ?? 0.35 },
       uGrainSize: { value: opts.grainSize ?? 0.013 },
-      uMatrixCol: { value: new THREE.Color(0.055, 0.046, 0.036) },
+      uMatrixCol: { value: new THREE.Color(0.055, 0.050, 0.044) },
 
-      uKeyDir: { value: lights.keyDir.clone() },
-      uKeyColor: { value: lights.keyColor.clone() },
-      uFillDir: { value: lights.fillDir.clone() },
-      uFillColor: { value: lights.fillColor.clone() },
-      uTopDir: { value: lights.topDir.clone() },
-      uTopColor: { value: lights.topColor.clone() },
-      uAmbientColor: { value: lights.ambientColor.clone() },
+      ...iblUniforms,
       uFloatTraceAlpha: { value: 0.0 },
     },
   });
@@ -172,7 +187,7 @@ export function createWireframeShellMaterial(opts = {}) {
       uLineWidth: { value: opts.lineWidth ?? 1.05 },
       uMinY: { value: -100.0 },
       uMaxY: { value: 100.0 },
-      uMaxX: { value: 100.0 }, // optional vertical split bound for Thumbnail T1!
+      uMaxX: { value: 100.0 },
       uFillAlpha: { value: opts.fillAlpha ?? 0.024 },
     },
   });

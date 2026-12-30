@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Blender Hewn — Look-Dev Calibration Turntable & Cycles Parity Harness</title>
+<style>
+  body { margin: 0; background: #0a0c10; overflow: hidden; }
+  canvas { display: block; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./node_modules/three/build/three.module.js"
+  }
+}
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script type="module">
+import * as THREE from 'three';
+import { loadPBRPack, createDummyTextures } from './src/assets.js';
+import { loadIBLRig } from './src/ibl.js';
+import { createHewnCylinderGeometry } from './src/hewn_geometry.js';
+import { createHewnMaterial } from './src/materials.js';
+import {
+  PBR_IBL_UNIFORMS_GLSL,
+  PBR_IBL_FUNCTIONS_GLSL,
+  createIBLUniforms,
+  applyIBLRigToMaterials,
+} from './src/pbr_lighting.js';
+import { HaltonCinemaRenderer } from './src/halton_renderer.js';
+
+const W = 1280, H = 720;
+const canvas = document.getElementById('c');
+canvas.width = W; canvas.height = H;
+
+const renderer = new THREE.WebGLRenderer({
+  canvas,
+  antialias: false,
+  alpha: false,
+  preserveDrawingBuffer: true,
+});
+renderer.setPixelRatio(1);
+renderer.setSize(W, H, false);
+
+const halton = new HaltonCinemaRenderer(renderer, W, H);
+const dummies = createDummyTextures();
+
+// Load raw unmodified Poly Haven stone pack + both calibrated 32-bit float HDRIs
+const [stone, studioIBL, mondelloIBL] = await Promise.all([
+  loadPBRPack('./assets/textures', 'stone'),
+  loadIBLRig(renderer, './assets/textures/studio_small_05_1k.hdr', {
+    extractKeyThreshold: 12.0,
+    keyConeCos: 0.86,
+    scale: 1.0,
+    autoWhiteBalance: true,
+    residualScale: 1.0,
+    keyBoost: 1.0,
+  }),
+  loadIBLRig(renderer, './assets/textures/spiaggia_di_mondello_2k.hdr', {
+    extractKeyThreshold: 22.0, // extracts circumsolar corona cleanly into directional shadow-casting sun!
+    keyConeCos: 0.94,
+    scale: 1.0,
+    whiteBalance: [1.0, 1.0, 1.0],
+    residualScale: 1.0,
+    keyBoost: 1.0,
+  }),
+]);
+
+// Helper: Solid PBR Calibration Shader sharing EXACT same `evalPhysicallyBasedLighting()` GLSL!
+function createCalibPBRMat(iblRig, { albedo = [0.18, 0.18, 0.18], roughness = 0.85, f0 = 0.04, metalness = 0.0, useFullPmrem = false } = {}) {
+  const iblUniforms = createIBLUniforms(iblRig, { f0, metalness, useFullPmrem });
+  return new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    uniforms: {
+      uAlbedo: { value: new THREE.Vector3(...albedo) },
+      uRoughness: { value: roughness },
+      ...iblUniforms,
+    },
+    vertexShader: /* glsl */ `
+      out vec3 vWorldPos;
+      out vec3 vWorldNormal;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      in vec3 vWorldPos;
+      in vec3 vWorldNormal;
+      uniform vec3 uAlbedo;
+      uniform float uRoughness;
+      ${PBR_IBL_UNIFORMS_GLSL}
+      out vec4 fragColor;
+      ${PBR_IBL_FUNCTIONS_GLSL}
+      void main() {
+        vec3 N = normalize(vWorldNormal);
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        vec3 col = evalPhysicallyBasedLighting(N, V, uAlbedo, uRoughness, 1.0, 1.0, uMetalness, uF0);
+        fragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+}
+
+// Published Macbeth ColorChecker 24-patch sRGB -> linear sRGB reflectances (BabelColor D65)
+const MACBETH_SRGB = [
+  [115, 82, 68], [194, 150, 130], [98, 122, 157], [87, 108, 67], [133, 128, 177], [103, 189, 170],
+  [214, 126, 44], [80, 91, 166], [193, 90, 99], [94, 60, 108], [157, 188, 64], [224, 163, 46],
+  [56, 61, 150], [70, 148, 73], [175, 54, 60], [231, 199, 31], [187, 86, 149], [8, 133, 161],
+  [243, 243, 242], [200, 200, 200], [160, 160, 160], [122, 122, 121], [85, 85, 85], [52, 52, 52],
+];
+function srgbToLin(v8) {
+  const c = v8 / 255.0;
+  return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+}
+
+// ---- SCENE 1: Look-Dev Neutral Calibration Turntable ----
+const calibScene = new THREE.Scene();
+calibScene.background = new THREE.Color(0.012, 0.012, 0.012);
+const calibCam = new THREE.PerspectiveCamera(28, W / H, 0.1, 30);
+calibCam.position.set(0, 0.10, 3.85);
+calibCam.lookAt(0, 0.04, 0);
+
+const calibMats = [];
+const sphereGeo = new THREE.SphereGeometry(0.27, 64, 48);
+
+// 1. 18% Middle-Grey Diffuse Calibration Sphere (top-left)
+const greySphereMat = createCalibPBRMat(studioIBL, { albedo: [0.18, 0.18, 0.18], roughness: 0.88, f0: 0.04, metalness: 0.0 });
+const greySphere = new THREE.Mesh(sphereGeo, greySphereMat);
+greySphere.position.set(-0.92, 0.44, 0.0);
+calibScene.add(greySphere);
+calibMats.push(greySphereMat);
+
+// 2. Mirror Chrome Calibration Sphere (top-center, fullPmremTex ONLY, uKeyColor=0 -> zero double-count!)
+const chromeMat = createCalibPBRMat(studioIBL, { albedo: [0.98, 0.98, 0.98], roughness: 0.04, f0: 0.04, metalness: 1.0, useFullPmrem: true });
+const chromeSphere = new THREE.Mesh(sphereGeo, chromeMat);
+chromeSphere.position.set(-0.22, 0.44, 0.0);
+calibScene.add(chromeSphere);
+
+// 3. White Furnace Verification Sphere (top-right, albedo = 1.0, roughness = 0.72)
+const whiteSphereMat = createCalibPBRMat(studioIBL, { albedo: [1.0, 1.0, 1.0], roughness: 0.72, f0: 0.04, metalness: 0.0 });
+const whiteSphere = new THREE.Mesh(sphereGeo, whiteSphereMat);
+whiteSphere.position.set(0.48, 0.44, 0.0);
+calibScene.add(whiteSphere);
+calibMats.push(whiteSphereMat);
+
+// 4. Macbeth 24-Patch ColorChecker (lower-right, fully clear of roughness ramp!)
+const chartGroup = new THREE.Group();
+chartGroup.position.set(0.68, -0.34, 0.04);
+chartGroup.rotation.y = 0.14;
+calibScene.add(chartGroup);
+
+const boardMesh = new THREE.Mesh(
+  new THREE.BoxGeometry(1.24, 0.84, 0.02),
+  createCalibPBRMat(studioIBL, { albedo: [0.008, 0.008, 0.008], roughness: 0.92, f0: 0.02 })
+);
+boardMesh.position.z = -0.015;
+chartGroup.add(boardMesh);
+calibMats.push(boardMesh.material);
+
+const patchGeo = new THREE.PlaneGeometry(0.168, 0.168);
+const patchMeshes = [];
+for (let row = 0; row < 4; row++) {
+  for (let col = 0; col < 6; col++) {
+    const rgb8 = MACBETH_SRGB[row * 6 + col];
+    const lin = rgb8.map(srgbToLin);
+    const pm = createCalibPBRMat(studioIBL, { albedo: lin, roughness: 0.88, f0: 0.04, metalness: 0.0 });
+    const mesh = new THREE.Mesh(patchGeo, pm);
+    mesh.position.set((col - 2.5) * 0.19, (1.5 - row) * 0.19, 0.0);
+    chartGroup.add(mesh);
+    calibMats.push(pm);
+    patchMeshes.push({ row, col, mesh, lin });
+  }
+}
+
+// 5. Dielectric Roughness Ramp (5 small spheres bottom-left: r = 0.15, 0.35, 0.55, 0.75, 0.92)
+const smallGeo = new THREE.SphereGeometry(0.115, 48, 32);
+[0.15, 0.35, 0.55, 0.75, 0.92].forEach((r, i) => {
+  const rm = createCalibPBRMat(studioIBL, { albedo: [0.18, 0.18, 0.18], roughness: r, f0: 0.04, metalness: 0.0 });
+  const m = new THREE.Mesh(smallGeo, rm);
+  m.position.set(-1.32 + i * 0.27, -0.36, 0.0);
+  calibScene.add(m);
+  calibMats.push(rm);
+});
+
+// ---- SCENE 2: Blender 5.3 Cycles Radiometric Parity Stage (`spiaggia_di_mondello` vs `hero_post_hewn.jpg`) ----
+const parityScene = new THREE.Scene();
+
+const skyMat = new THREE.ShaderMaterial({
+  glslVersion: THREE.GLSL3,
+  depthTest: false,
+  depthWrite: false,
+  uniforms: {
+    uEquirect: { value: mondelloIBL.fullEquirectTex },
+    uWorldToEnv: { value: new THREE.Matrix3() },
+    uInvViewProj: { value: new THREE.Matrix4() },
+  },
+  vertexShader: /* glsl */ `
+    out vec2 vNdc;
+    void main() {
+      vNdc = position.xy;
+      gl_Position = vec4(position.xy, 0.9999, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    precision highp float;
+    in vec2 vNdc;
+    uniform sampler2D uEquirect;
+    uniform mat3 uWorldToEnv;
+    uniform mat4 uInvViewProj;
+    out vec4 fragColor;
+    const float RECIPROCAL_PI = 0.31830988618;
+    const float RECIPROCAL_PI2 = 0.15915494309;
+    void main() {
+      vec4 wp0 = uInvViewProj * vec4(vNdc, -1.0, 1.0);
+      vec4 wp1 = uInvViewProj * vec4(vNdc,  1.0, 1.0);
+      vec3 dir = normalize(wp1.xyz / wp1.w - wp0.xyz / wp0.w);
+      vec3 dEnv = normalize(uWorldToEnv * dir);
+      vec2 uv = vec2(atan(dEnv.z, dEnv.x) * RECIPROCAL_PI2 + 0.5, asin(clamp(dEnv.y, -1.0, 1.0)) * RECIPROCAL_PI + 0.5);
+      fragColor = vec4(texture(uEquirect, uv).rgb, 1.0);
+    }
+  `,
+});
+const skyMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), skyMat);
+skyMesh.frustumCulled = false;
+skyMesh.renderOrder = -1000;
+parityScene.add(skyMesh);
+
+const parityCylGeo = createHewnCylinderGeometry(0.24, 1.50, 128, 32);
+const parityStoneMat = createHewnMaterial(stone, dummies, {
+  depth: 0.054,
+  uvScale: [1.0, 1.0],  // Exact scene_post.py:45 (1.508m circumference / 1.5m tile = 1.0 real stone size!)
+  tile: 1.0,
+  steps: 64,
+  refineSteps: 4,
+  shadowSteps: 16,
+  shadowSoftness: 0.14, // Matches module_pom.py:951 soft relief self-shadowing
+  shadowStrength: 1.0,  // Exact module_pom.py:950 Shadow Strength = 1.0
+  roughScale: 1.0,      // Exact scene_post.py Roughness * 1.0
+  albedoTint: 1.0,      // Unmodified raw linear Poly Haven albedo
+  albedoColor: [1, 1, 1],
+  f0: 0.04,             // Exact module_pom.py:1273 Specular IOR Level = 0.5 * AO -> F0 = 0.04 * AO!
+  cavityStrength: 0.0,  // Exact module_pom.py:1272 uses texAO + shadowVis only (no extra cavity boost)
+  iblRig: mondelloIBL,
+});
+const parityCyl = new THREE.Mesh(parityCylGeo, parityStoneMat);
+parityScene.add(parityCyl);
+
+const parityCam = new THREE.PerspectiveCamera(22.895, W / H, 0.04, 40);
+parityCam.position.set(0.0, 0.02, 2.90);
+parityCam.lookAt(0.0, 0.02, 0.0);
+
+function envRotForKeyAzimuth(iblRig, targetAzRad) {
+  const k = iblRig.keyDir;
+  return targetAzRad - Math.atan2(k.x, k.z);
+}
+
+function projectScreen(cam, worldPos) {
+  const p = worldPos.clone().project(cam);
+  return { x: (p.x * 0.5 + 0.5) * W, y: (0.5 - p.y * 0.5) * H };
+}
+
+window.__calib = {
+  getStats() {
+    return { studio: studioIBL.stats, mondello: mondelloIBL.stats };
+  },
+
+  renderCalibration({
+    targetKeyAz = 0.65,
+    iblIntensity = 0.36,
+    keyScale = 1.25,
+    exposure = 0.56,
+    agxLook = 1.0,
+    debugMode = 0.0,
+    spp = 4,
+  } = {}) {
+    const rot = envRotForKeyAzimuth(studioIBL, targetKeyAz);
+    applyIBLRigToMaterials(calibMats, studioIBL, {
+      envRotY: rot,
+      iblIntensity,
+      keyScale,
+      aovMode: 0.0,
+      useFullPmrem: false,
+    });
+    // Chrome sphere uses fullPmremTex ONLY with uKeyColor = 0 -> zero detached/double-counted specular!
+    applyIBLRigToMaterials([chromeMat], studioIBL, {
+      envRotY: rot,
+      iblIntensity: 1.0,
+      useFullPmrem: true,
+      aovMode: 0.0,
+    });
+
+    halton.renderFrame(calibScene, calibCam, 0.0, {
+      spp,
+      shutterSec: 0.0,
+      exposure,
+      agxLook,
+      bloomStrength: 0.0,
+      vignette: 0.0,
+      grainAmount: 0.0,
+      debugMode,
+    });
+    const gl = renderer.getContext();
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+
+    calibCam.updateMatrixWorld(true);
+    calibCam.updateProjectionMatrix();
+    const wp = new THREE.Vector3();
+    const patches = patchMeshes.map(({ row, col, mesh, lin }) => {
+      mesh.getWorldPosition(wp);
+      return { row, col, lin, ...projectScreen(calibCam, wp) };
+    });
+    const greyCenter = projectScreen(calibCam, greySphere.position);
+    const whiteCenter = projectScreen(calibCam, whiteSphere.position);
+    return { patches, greyCenter, whiteCenter, envRotY: rot };
+  },
+
+  /**
+   * Blender 5.3 Cycles Radiometric Parity test (`explainer/scene_post.py` exact config):
+   * `spiaggia_di_mondello_2k.hdr` + `F0=0.04*AO` + `AgX - Medium High Contrast` (`-0.5 EV`)!
+   */
+  renderCyclesParity({
+    targetSunAz = 0.6538,
+    exposureEv = -0.5,
+    agxLook = 1.0,
+    cavityStrength = 0.0,
+    iblIntensity = 1.0,
+    keyScale = 1.0,
+    debugMode = 0.0,
+    spp = 4,
+  } = {}) {
+    const rot = envRotForKeyAzimuth(mondelloIBL, targetSunAz);
+    const { worldToEnv, keyDirWorld } = applyIBLRigToMaterials([parityStoneMat], mondelloIBL, {
+      envRotY: rot,
+      iblIntensity,
+      keyScale,
+      aovMode: 0.0,
+    });
+    parityStoneMat.uniforms.uCavityStrength.value = cavityStrength;
+    skyMat.uniforms.uWorldToEnv.value.copy(worldToEnv);
+
+    parityCam.updateMatrixWorld(true);
+    parityCam.updateProjectionMatrix();
+    const invVP = new THREE.Matrix4().multiplyMatrices(parityCam.projectionMatrix, parityCam.matrixWorldInverse).invert();
+    skyMat.uniforms.uInvViewProj.value.copy(invVP);
+
+    halton.renderFrame(parityScene, parityCam, 0.0, {
+      spp,
+      shutterSec: 0.0,
+      exposure: Math.pow(2.0, exposureEv),
+      agxLook,
+      bloomStrength: 0.0,
+      vignette: 0.0,
+      grainAmount: 0.0,
+      debugMode,
+    });
+    const gl = renderer.getContext();
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+    return { keyDirWorld: keyDirWorld.toArray(), envRotY: rot };
+  },
+};
+
+window.__calibReady = true;
+</script>
+</body>
+</html>

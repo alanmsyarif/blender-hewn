@@ -13,8 +13,14 @@ import {
   createHewnMaterial,
   createBoulderContactMaterial,
   createWireframeShellMaterial,
-  defaultBasaltLights,
+  createDummyIBLRig,
 } from './materials.js';
+import {
+  PBR_IBL_UNIFORMS_GLSL,
+  PBR_IBL_FUNCTIONS_GLSL,
+  createIBLUniforms,
+  applyIBLRigToMaterials,
+} from './pbr_lighting.js';
 import {
   drawCaption3,
   drawSourceBadge,
@@ -43,8 +49,8 @@ const C_ORANGE = '#EA855D';
 const C_SKY = '#8FC6E8';
 
 /**
- * Infinite Basalt Studio Backdrop + Vertical Architectural Silver-Slate Mist Shaft
- * peaking tightly behind the backlit rim for 10:1 figure-ground edge separation!
+ * Infinite Dark Basalt Studio Backdrop + Clean Neutral Silver-Slate Rim Shaft
+ * (ZERO warm amber wash behind the rock -> clean 10:1 figure-ground edge separation!)
  */
 function createStudioBackdrop() {
   const geo = new THREE.PlaneGeometry(2, 2);
@@ -55,9 +61,9 @@ function createStudioBackdrop() {
     uniforms: {
       uMistCenter: { value: new THREE.Vector2(0.60, 0.50) },
       uMistRadius: { value: new THREE.Vector2(0.22, 0.48) },
-      uMistIntensity: { value: 0.58 },
-      uAmberGlow: { value: 0.22 },
+      uMistIntensity: { value: 0.44 },
       uAspect: { value: 16 / 9 },
+      uSolidColor: { value: new THREE.Vector3(-1, -1, -1) }, // >= 0 overrides backdrop for AOV/parity
     },
     vertexShader: /* glsl */ `
       out vec2 vUv;
@@ -72,8 +78,8 @@ function createStudioBackdrop() {
       uniform vec2 uMistCenter;
       uniform vec2 uMistRadius;
       uniform float uMistIntensity;
-      uniform float uAmberGlow;
       uniform float uAspect;
+      uniform vec3 uSolidColor;
       out vec4 fragColor;
 
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -97,24 +103,23 @@ function createStudioBackdrop() {
       }
 
       void main() {
-        // Obsidian architectural basalt void
+        if (uSolidColor.x >= 0.0) {
+          fragColor = vec4(uSolidColor, 1.0);
+          return;
+        }
+        // Clean neutral dark obsidian architectural studio void
         vec2 dc = (vUv - vec2(0.5, 0.46)) * vec2(1.0, 1.15);
         float radial = clamp(length(dc) * 1.15, 0.0, 1.0);
-        vec3 base = mix(vec3(0.015, 0.019, 0.026), vec3(0.005, 0.007, 0.010), radial);
+        vec3 base = mix(vec3(0.011, 0.013, 0.017), vec3(0.004, 0.005, 0.007), radial);
 
-        // Tall vertical architectural silver-slate rim light mist shaft (#8CB4D4 linear)
+        // Tall architectural neutral cool-slate rim mist shaft behind backlit carved silhouette
         vec2 md = (vUv - uMistCenter) / max(uMistRadius, vec2(0.05));
         float mDist = length(md);
-        float billow = 0.72 + 0.52 * fbm(vUv * vec2(6.5 * uAspect, 2.2) + vec2(1.4, 0.5));
+        float billow = 0.76 + 0.44 * fbm(vUv * vec2(6.5 * uAspect, 2.2) + vec2(1.4, 0.5));
         float mist = exp(-mDist * mDist * 1.55) * billow * uMistIntensity;
-        vec3 coolMist = vec3(0.24, 0.40, 0.58) * mist;
+        vec3 slateMist = vec3(0.20, 0.27, 0.36) * mist;
 
-        // Subtle warm 3200K grazing rim flare kissing the rock edge
-        vec2 ad = (vUv - (uMistCenter + vec2(-0.06, 0.02))) / (uMistRadius * 0.78);
-        float amber = exp(-dot(ad, ad) * 2.2) * (0.72 + 0.38 * billow) * uAmberGlow;
-        vec3 warmLeak = vec3(0.58, 0.28, 0.11) * amber;
-
-        fragColor = vec4(base + coolMist + warmLeak, 1.0);
+        fragColor = vec4(base + slateMist, 1.0);
       }
     `,
   });
@@ -125,8 +130,7 @@ function createStudioBackdrop() {
 }
 
 /**
- * Honed Damp Matte Basalt Gallery Plinth with smooth alpha fade into studio infinity
- * (ZERO hard 1998 CG horizon line!).
+ * Honed Damp Matte Basalt Gallery Plinth with neutral studio reflection and smooth alpha fade
  */
 function createBasaltPlinth() {
   const geo = new THREE.PlaneGeometry(14, 14);
@@ -138,7 +142,7 @@ function createBasaltPlinth() {
     uniforms: {
       uShadowPos: { value: new THREE.Vector3(0, 0, 0) },
       uShadowRadius: { value: 0.45 },
-      uKeyDir: { value: defaultBasaltLights().keyDir },
+      uKeyDir: { value: new THREE.Vector3(0.8, 0.4, 0.4).normalize() },
     },
     vertexShader: /* glsl */ `
       out vec3 vWorldPos;
@@ -169,17 +173,16 @@ function createBasaltPlinth() {
         float n2 = noise(vWorldPos.xz * 14.5);
         float damp = 0.65 + 0.35 * (n1 * 0.7 + n2 * 0.3);
 
-        vec3 base = vec3(0.012, 0.015, 0.020) * damp;
+        vec3 base = vec3(0.010, 0.012, 0.015) * damp;
         float fres = pow(1.0 - max(V.y, 0.0), 4.0);
         vec3 R = reflect(-V, vec3(0.0, 1.0, 0.0));
-        float keySpec = pow(max(dot(R, normalize(uKeyDir)), 0.0), 16.0) * 0.22 * damp;
-        vec3 col = base + vec3(0.16, 0.25, 0.36) * fres * 0.22 + vec3(0.85, 0.46, 0.22) * keySpec;
+        float keySpec = pow(max(dot(R, normalize(uKeyDir)), 0.0), 22.0) * 0.14 * damp;
+        vec3 col = base + vec3(0.14, 0.18, 0.24) * fres * 0.16 + vec3(0.68, 0.70, 0.74) * keySpec;
 
         float d = length(vWorldPos.xz - uShadowPos.xz);
         float occ = smoothstep(uShadowRadius * 0.35, uShadowRadius * 1.45, d);
-        col *= (0.20 + 0.80 * occ);
+        col *= (0.18 + 0.82 * occ);
 
-        // Smooth alpha fade into basalt studio void -> ZERO horizon line!
         float dist = length(vWorldPos.xz);
         float alpha = smoothstep(4.6, 1.35, dist);
         if (alpha < 0.004) discard;
@@ -254,11 +257,24 @@ export function projectWorldPointScreen(camera, pt) {
 }
 
 export class HewnFilmDirector {
-  constructor(packs, dummies, proofImgs) {
+  constructor(packs, dummies, proofImgs, iblRigs = {}) {
     this.packs = packs;
     this.dummies = dummies;
     this.proofImgs = proofImgs;
-    this.lights = defaultBasaltLights();
+    this.iblRigs = {
+      studio: iblRigs.studio || createDummyIBLRig(),
+      mondello: iblRigs.mondello || iblRigs.studio || createDummyIBLRig(),
+    };
+    this.activeIblRig = this.iblRigs.studio;
+    this.aovMode = 0.0;
+
+    // Master sculpted negative-fill studio calibration (0.0 EV = 18% grey under OCIO AgX Medium High Contrast)
+    this.studioConfig = {
+      iblIntensity: 0.36,
+      keyScale: 1.25,
+      exposure: 0.56,
+      agxLook: 1.0,
+    };
 
     this.scene = new THREE.Scene();
     this.backdrop = createStudioBackdrop();
@@ -277,6 +293,20 @@ export class HewnFilmDirector {
     this._buildSharpCornerBlock();
     this._buildTrioGallery();
     this._buildThumbnailTwinStage();
+
+    this.pbrMaterials = [
+      this.stoneMat,
+      this.pebbleFloorMat,
+      this.sharpMat,
+      this.barkMat,
+      this.brickMat,
+      this.trioPebbleMat,
+      this.twinPlainMat,
+      this.twinHewnMat,
+      this.boulderMat,
+      this.dispMat,
+      this.outwardMat,
+    ];
 
     // Reusable Object Map + pose cache (2.5x faster during Halton multi-sampling!)
     this.objMapSize = 144;
@@ -297,6 +327,33 @@ export class HewnFilmDirector {
     this.pebbleFloorMat.uniforms.uObjMapSize.value.set(this.objMapSize, this.objMapSize);
     this.trioPebbleMat.uniforms.uObjMap.value = this.objMapTex;
     this.trioPebbleMat.uniforms.uObjMapSize.value.set(this.objMapSize, this.objMapSize);
+  }
+
+  _envRotForKeyAzimuth(iblRig, targetAzRad) {
+    const k = iblRig.keyDir;
+    const nativeAz = Math.atan2(k.x, k.z);
+    return targetAzRad - nativeAz;
+  }
+
+  _applyLighting({
+    iblRig = this.activeIblRig,
+    targetKeyAz = 1.60,
+    envRotY = null,
+    envPitch = 0.0,
+    iblIntensity = this.studioConfig.iblIntensity,
+    keyScale = this.studioConfig.keyScale,
+    aovMode = this.aovMode,
+  } = {}) {
+    const rot = envRotY !== null ? envRotY : this._envRotForKeyAzimuth(iblRig, targetKeyAz);
+    const { keyDirWorld } = applyIBLRigToMaterials(this.pbrMaterials, iblRig, {
+      envRotY: rot,
+      envPitch,
+      iblIntensity,
+      keyScale,
+      aovMode,
+    });
+    this.plinth.mat.uniforms.uKeyDir.value.copy(keyDirWorld);
+    return keyDirWorld;
   }
 
   _updateCachedObjectMap(opts) {
@@ -321,6 +378,7 @@ export class HewnFilmDirector {
     this.scene.add(this.heroGroup);
 
     // 1. Primary 8K smooth cylinder (R=0.24m, H=1.50m, 128x32 = 8,192 tris)
+    // Raw unmodified linear PBR maps + exact Blender module_pom.py:1273 F0 = 0.04 * AO!
     this.cylGeo = createHewnCylinderGeometry(0.24, 1.50, 128, 32);
     this.stoneMat = createHewnMaterial(this.packs.stone, this.dummies, {
       depth: 0.062,
@@ -328,19 +386,20 @@ export class HewnFilmDirector {
       tile: 1.0,
       steps: 56,
       refineSteps: 4,
-      shadowSteps: 12,
-      shadowSoftness: 0.14,
+      shadowSteps: 14,
+      shadowSoftness: 0.09,
       shadowStrength: 0.94,
-      roughScale: 0.86,
-      albedoTint: 0.84,
-      albedoColor: [0.90, 0.91, 0.95],
-      specBoost: 1.25,
-      lights: this.lights,
+      roughScale: 1.0,
+      albedoTint: 1.0,
+      albedoColor: [1.0, 1.0, 1.0],
+      f0: 0.04,
+      cavityStrength: 0.52,
+      iblRig: this.activeIblRig,
     });
     this.stoneMesh = new THREE.Mesh(this.cylGeo, this.stoneMat);
     this.heroGroup.add(this.stoneMesh);
 
-    // 2. Pass-2 Outer Smooth Wireframe Shell (R + 0.8mm, razor-slim 1.05px Apple/Linear finesse!)
+    // 2. Pass-2 Outer Smooth Wireframe Shell (R + 0.8mm)
     const wireGeo = createHewnCylinderGeometry(0.2408, 1.50, 64, 24);
     this.wireMat = createWireframeShellMaterial({
       gridFreq: [48, 22],
@@ -353,7 +412,7 @@ export class HewnFilmDirector {
     this.wireMesh.visible = false;
     this.heroGroup.add(this.wireMesh);
 
-    // 3. B04 High-Res Displaced Reference Mesh (360 x 220 + full tangent-space Normal Map + GGX!)
+    // 3. B04 High-Res Displaced Reference Mesh (360 x 220, exact same HDRI IBL PBR!)
     const dispGeo = createDisplacedColumnGeometry(this.packs.stone.heightData, this.packs.stone.heightSize, {
       radius: 0.24,
       height: 1.50,
@@ -398,16 +457,18 @@ export class HewnFilmDirector {
     this.sliceCapGroup.visible = false;
     this.heroGroup.add(this.sliceCapGroup);
 
-    // 5. B11b Material Wave Twins (gnarled bark + weathered brick running exact Hewn math!)
+    // 5. B11b Material Wave Twins (gnarled bark + weathered brick, raw linear PBR)
     this.barkMat = createHewnMaterial(this.packs.bark, this.dummies, {
       depth: 0.056,
       uvScale: [2.2, 1.8],
       steps: 52,
       refineSteps: 3,
-      shadowSteps: 12,
-      albedoTint: 1.08,
-      roughScale: 0.90,
-      lights: this.lights,
+      shadowSteps: 14,
+      shadowSoftness: 0.09,
+      albedoTint: 1.0,
+      roughScale: 1.0,
+      f0: 0.04,
+      iblRig: this.activeIblRig,
     });
     this.barkMesh = new THREE.Mesh(this.cylGeo, this.barkMat);
     this.barkMesh.visible = false;
@@ -418,16 +479,18 @@ export class HewnFilmDirector {
       uvScale: [2.2, 1.7],
       steps: 52,
       refineSteps: 3,
-      shadowSteps: 12,
-      albedoTint: 1.02,
-      roughScale: 0.86,
-      lights: this.lights,
+      shadowSteps: 14,
+      shadowSoftness: 0.09,
+      albedoTint: 1.0,
+      roughScale: 1.0,
+      f0: 0.04,
+      iblRig: this.activeIblRig,
     });
     this.brickMesh = new THREE.Mesh(this.cylGeo, this.brickMat);
     this.brickMesh.visible = false;
     this.heroGroup.add(this.brickMesh);
 
-    // 6. B12 Honest Catch Outward-Displaced Upper Half (crisp 360x220 + full normal map!)
+    // 6. B12 Honest Catch Outward-Displaced Upper Half
     const outwardGeo = createDisplacedColumnGeometry(this.packs.stone.heightData, this.packs.stone.heightSize, {
       radius: 0.24,
       height: 1.50,
@@ -443,11 +506,11 @@ export class HewnFilmDirector {
     this.heroGroup.add(this.outwardMesh);
   }
 
-  /**
-   * Full GGX Cook-Torrance + derivative tangent-space Normal Map + Studio Softbox IBL
-   * for displaced meshes (B04 & B12 top half) so detail matches Hewn 1:1!
-   */
   _createDisplacedPbrMat(pack, uvScale, { clipBelowY = -100 } = {}) {
+    const iblUniforms = createIBLUniforms(this.activeIblRig, {
+      f0: 0.04,
+      metalness: 0.0,
+    });
     return new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
       uniforms: {
@@ -457,13 +520,7 @@ export class HewnFilmDirector {
         uAoMap: { value: pack.ao },
         uUvScale: { value: new THREE.Vector2(...uvScale) },
         uClipBelowY: { value: clipBelowY },
-        uKeyDir: { value: this.lights.keyDir.clone() },
-        uKeyColor: { value: this.lights.keyColor.clone() },
-        uFillDir: { value: this.lights.fillDir.clone() },
-        uFillColor: { value: this.lights.fillColor.clone() },
-        uTopDir: { value: this.lights.topDir.clone() },
-        uTopColor: { value: this.lights.topColor.clone() },
-        uAmbientColor: { value: this.lights.ambientColor.clone() },
+        ...iblUniforms,
       },
       vertexShader: /* glsl */ `
         out vec3 vWorldPos;
@@ -488,20 +545,10 @@ export class HewnFilmDirector {
         uniform sampler2D uAoMap;
         uniform vec2 uUvScale;
         uniform float uClipBelowY;
-        uniform vec3 uKeyDir, uKeyColor, uFillDir, uFillColor, uTopDir, uTopColor, uAmbientColor;
+        ${PBR_IBL_UNIFORMS_GLSL}
         out vec4 fragColor;
-        const float PI = 3.14159265359;
 
-        float D_GGX(float NoH, float a2) { float d = (NoH*NoH)*(a2-1.0)+1.0; return a2 / max(PI*d*d, 1e-6); }
-        float G_Smith(float NoV, float NoL, float r) { float k=(r+1.0)*(r+1.0)*0.125; return (NoV/(NoV*(1.0-k)+k))*(NoL/(NoL*(1.0-k)+k)); }
-        vec3 F_Schlick(float VoH, vec3 F0) { return F0 + (1.0 - F0) * pow(clamp(1.0 - VoH, 0.0, 1.0), 5.0); }
-        vec3 evalDirect(vec3 N, vec3 V, vec3 L, vec3 rad, vec3 alb, float rough, vec3 F0) {
-          float NoL = max(dot(N, L), 0.0); if (NoL <= 0.0) return vec3(0.0);
-          float NoV = max(dot(N, V), 0.001); vec3 H = normalize(V + L);
-          float a = max(rough * rough, 0.02);
-          vec3 F = F_Schlick(max(dot(V, H), 0.0), F0);
-          return ((vec3(1.0) - F) * alb / PI + (D_GGX(max(dot(N,H),0.0), a*a) * G_Smith(NoV, NoL, rough) * F) / max(4.0*NoV*NoL, 1e-5)) * rad * NoL;
-        }
+        ${PBR_IBL_FUNCTIONS_GLSL}
 
         void main() {
           if (vWorldPos.y < uClipBelowY) discard;
@@ -509,7 +556,6 @@ export class HewnFilmDirector {
           vec3 geoN = normalize(vWorldNormal);
           vec3 V = normalize(cameraPosition - vWorldPos);
 
-          // Exact derivative tangent-space normal map perturbation (fixes blurry B04/B12!)
           vec3 dp1 = dFdx(vWorldPos), dp2 = dFdy(vWorldPos);
           vec2 duv1 = dFdx(uv), duv2 = dFdy(uv);
           vec3 T = normalize(dp1 * duv2.y - dp2 * duv1.y + vec3(1e-7));
@@ -518,21 +564,10 @@ export class HewnFilmDirector {
           vec3 nTex = texture(uNormalMap, uv).rgb * 2.0 - 1.0;
           vec3 N = normalize(T * nTex.x + B * nTex.y + geoN * nTex.z);
 
-          vec3 alb = texture(uBaseMap, uv).rgb * 0.84 * vec3(0.90, 0.91, 0.95);
-          float ao = mix(1.0, texture(uAoMap, uv).r, 0.88);
-          float rough = clamp(texture(uRoughMap, uv).r * 0.86, 0.12, 0.95);
-          vec3 F0 = vec3(0.05);
-          vec3 Lk = normalize(uKeyDir);
-
-          vec3 col = evalDirect(N, V, Lk, uKeyColor, alb, rough, F0);
-          col += evalDirect(N, V, normalize(uFillDir), uFillColor, alb, rough, F0) * (0.42 + 0.58 * ao);
-          col += evalDirect(N, V, normalize(uTopDir), uTopColor, alb, rough, F0) * ao;
-          col += alb * mix(vec3(0.014,0.018,0.026), vec3(0.068,0.088,0.12), N.y*0.5+0.5) * uAmbientColor * ao;
-
-          vec3 R = reflect(-V, N);
-          float sl = mix(18.0, 3.2, rough);
-          col += (vec3(0.24,0.36,0.52)*pow(max(dot(R,normalize(vec3(-0.55,0.58,0.58))),0.0),sl)
-                + vec3(0.98,0.54,0.24)*pow(max(dot(R,Lk),0.0),sl*1.35)) * mix(0.32,0.03,rough) * ao;
+          vec3 alb = texture(uBaseMap, uv).rgb;
+          float ao = pow(clamp(texture(uAoMap, uv).r, 0.02, 1.0), 1.25);
+          float rough = clamp(texture(uRoughMap, uv).r, 0.05, 0.98);
+          vec3 col = evalPhysicallyBasedLighting(N, V, alb, rough, ao, 1.0, uMetalness, uF0);
           fragColor = vec4(col, 1.0);
         }
       `,
@@ -544,7 +579,7 @@ export class HewnFilmDirector {
     this.contactGroup.visible = false;
     this.scene.add(this.contactGroup);
 
-    // Literal 2-triangle wet river-pebble floor (2.4m x 2.4m, radial feather -> ZERO hard carpet edge!)
+    // Literal 2-triangle damp river-pebble floor (2.4m x 2.4m, radial feather)
     this.pebbleFloorW = 2.4;
     this.pebbleFloorGeo = createHewnFloorGeometry(this.pebbleFloorW, this.pebbleFloorW);
     this.pebbleFloorMat = createHewnMaterial(this.packs.pebbles, this.dummies, {
@@ -553,28 +588,26 @@ export class HewnFilmDirector {
       tile: 1.0,
       steps: 48,
       refineSteps: 3,
-      shadowSteps: 10,
-      shadowSoftness: 0.16,
-      shadowStrength: 0.88,
-      roughScale: 0.42, // glistening wet river pebbles!
-      albedoTint: 0.82,
-      albedoColor: [0.92, 0.94, 0.98],
-      specBoost: 2.0,
+      shadowSteps: 14,
+      shadowSoftness: 0.11,
+      shadowStrength: 0.94,
+      roughScale: 0.40, // crisp glistening damp river pebbles!
+      albedoTint: 0.90,
+      albedoColor: [1.0, 1.0, 1.0],
+      f0: 0.045,
+      cavityStrength: 0.54,
       edgeFeather: 0.32,
-      lights: this.lights,
+      iblRig: this.activeIblRig,
     });
     this.pebbleFloorMesh = new THREE.Mesh(this.pebbleFloorGeo, this.pebbleFloorMat);
     this.contactGroup.add(this.pebbleFloorMesh);
 
-    // Sub-relief soil plane strictly BELOW floorY - depth (-0.058m -> sits at y = -0.115m!)
-    // So Object Map cutouts NEVER hit a black box above the sunk boulder!
     const soilGeo = new THREE.PlaneGeometry(2.2, 2.2);
     soilGeo.rotateX(-Math.PI / 2);
-    const soilMesh = new THREE.Mesh(soilGeo, new THREE.MeshBasicMaterial({ color: 0x1a1714 }));
+    const soilMesh = new THREE.Mesh(soilGeo, new THREE.MeshBasicMaterial({ color: 0x161513 }));
     soilMesh.position.y = -0.115;
     this.contactGroup.add(soilMesh);
 
-    // Crisp fractured quarry boulder (`dot(N, up) > 0.35`, vertical solid root, zero black void!)
     this.boulderGeo = createSlopedBoulderGeometry(96, 40);
     this.boulderMat = createBoulderContactMaterial(this.packs.boulder, this.packs.pebbles, {
       floorY: 0.0,
@@ -582,11 +615,12 @@ export class HewnFilmDirector {
       floorD: this.pebbleFloorW,
       floorDepth: 0.058,
       floorUvScale: [3.6, 3.6],
-      blendHeight: 0.088,
-      coverage: 0.86,
+      blendHeight: 0.082,
+      coverage: 0.84,
       slopeMin: 0.35,
-      grainSize: 0.013,
-      lights: this.lights,
+      grainSize: 0.0085, // crisp natural river grit (no bulbous mini-domes!)
+      f0: 0.04,
+      iblRig: this.activeIblRig,
     });
     this.boulderMesh = new THREE.Mesh(this.boulderGeo, this.boulderMat);
     this.contactGroup.add(this.boulderMesh);
@@ -597,30 +631,29 @@ export class HewnFilmDirector {
     this.sharpGroup.visible = false;
     this.scene.add(this.sharpGroup);
 
-    // Literal 12-triangle sharp 90° masonry block with exact `bakeSharpEdges()` RGBA32F CSG table!
     const { geometry, edgeTex } = createHewnBoxGeometry(0.46, 0.56, 0.46);
     this.sharpBoxGeo = geometry;
     this.sharpEdgeTex = edgeTex;
     this.sharpMat = createHewnMaterial(this.packs.stone, this.dummies, {
       edgeTex,
-      depth: 0.040, // crisp outer rims, deep 90° corner interlocking!
-      uvScale: [1.35, 1.55],
+      depth: 0.052,
+      uvScale: [1.0, 1.15], // bold architectural masonry blocks matching B01!
       tile: 1.0,
       steps: 64,
       refineSteps: 4,
-      shadowSteps: 12,
-      shadowSoftness: 0.14,
-      shadowStrength: 0.94,
-      roughScale: 0.86,
-      albedoTint: 0.86,
-      albedoColor: [0.90, 0.91, 0.95],
-      specBoost: 1.25,
-      lights: this.lights,
+      shadowSteps: 14,
+      shadowSoftness: 0.08,
+      shadowStrength: 0.95,
+      roughScale: 1.0,
+      albedoTint: 1.0,
+      albedoColor: [1.0, 1.0, 1.0],
+      f0: 0.04,
+      cavityStrength: 0.58,
+      iblRig: this.activeIblRig,
     });
     this.sharpMesh = new THREE.Mesh(this.sharpBoxGeo, this.sharpMat);
     this.sharpGroup.add(this.sharpMesh);
 
-    // Anti-aliased Pass-2 wireframe box shell (replaces aliased 1px LineBasicMaterial!)
     this.sharpWireMat = createWireframeShellMaterial({
       gridFreq: [1, 1],
       color: 0x8fc6e8,
@@ -637,7 +670,6 @@ export class HewnFilmDirector {
     this.trioGroup.visible = false;
     this.scene.add(this.trioGroup);
 
-    // Composed cleanly into the RIGHT 62% of frame so left-third `Hewn` CTA sits over calm dark basalt!
     this.trioCol = new THREE.Mesh(this.cylGeo, this.stoneMat);
     this.trioCol.position.set(0.68, 0.56, -0.34);
     this.trioCol.rotation.y = 0.65;
@@ -649,7 +681,7 @@ export class HewnFilmDirector {
     this.trioGroup.add(this.trioColWire);
 
     this.trioBox = new THREE.Mesh(this.sharpBoxGeo, this.sharpMat);
-    this.trioBox.position.set(0.14, 0.22, -0.04);
+    this.trioBox.position.set(0.14, 0.19, -0.04);
     this.trioBox.scale.setScalar(0.80);
     this.trioBox.rotation.y = 0.56;
     this.trioGroup.add(this.trioBox);
@@ -670,17 +702,11 @@ export class HewnFilmDirector {
 
     this.trioBoulder = new THREE.Mesh(this.boulderGeo, this.boulderMat);
     this.trioBoulder.position.set(0.56, -0.022, 0.34);
-    this.trioBoulder.rotation.y = 0.35; // exact match to baked Object Map rotation!
+    this.trioBoulder.rotation.y = 0.35;
     this.trioBoulder.scale.setScalar(0.82);
     this.trioGroup.add(this.trioBoulder);
   }
 
-  /**
-   * Dedicated twin-column stage for Thumbnail T2 (`SPOT THE FAKE.`):
-   * Left column = Plain POM (`uCurvatureWeight = 0.0`, dead-smooth right rim at x = 38%)
-   * Right column = Exact Hewn (`uCurvatureWeight = 1.0`, deep jagged left rim at x = 62%)
-   * Both flanking a luminous central cool silver-slate mist channel!
-   */
   _buildThumbnailTwinStage() {
     this.twinGroup = new THREE.Group();
     this.twinGroup.visible = false;
@@ -692,8 +718,14 @@ export class HewnFilmDirector {
       curvatureWeight: 0.0,
       steps: 56,
       refineSteps: 4,
-      shadowSteps: 12,
-      lights: this.lights,
+      shadowSteps: 14,
+      shadowSoftness: 0.09,
+      shadowStrength: 0.94,
+      roughScale: 1.0,
+      albedoTint: 1.0,
+      f0: 0.04,
+      cavityStrength: 0.52,
+      iblRig: this.activeIblRig,
     });
     this.twinHewnMat = createHewnMaterial(this.packs.stone, this.dummies, {
       depth: 0.068,
@@ -701,8 +733,14 @@ export class HewnFilmDirector {
       curvatureWeight: 1.0,
       steps: 56,
       refineSteps: 4,
-      shadowSteps: 12,
-      lights: this.lights,
+      shadowSteps: 14,
+      shadowSoftness: 0.09,
+      shadowStrength: 0.94,
+      roughScale: 1.0,
+      albedoTint: 1.0,
+      f0: 0.04,
+      cavityStrength: 0.52,
+      iblRig: this.activeIblRig,
     });
 
     this.twinLeft = new THREE.Mesh(this.cylGeo, this.twinPlainMat);
@@ -712,7 +750,7 @@ export class HewnFilmDirector {
 
     this.twinRight = new THREE.Mesh(this.cylGeo, this.twinHewnMat);
     this.twinRight.position.set(0.34, 0, 0);
-    this.twinRight.rotation.y = 0.42 + Math.PI; // bold notch faces LEFT into center mist!
+    this.twinRight.rotation.y = 0.42 + Math.PI;
     this.twinGroup.add(this.twinRight);
   }
 
@@ -751,20 +789,6 @@ export class HewnFilmDirector {
     this.boulderMat.uniforms.uFloatTraceAlpha.value = 0.0;
   }
 
-  _syncLightDirs() {
-    for (const m of [
-      this.stoneMat, this.pebbleFloorMat, this.sharpMat,
-      this.barkMat, this.brickMat, this.trioPebbleMat,
-      this.twinPlainMat, this.twinHewnMat,
-    ]) {
-      m.uniforms.uKeyDir.value.copy(this.lights.keyDir);
-    }
-    this.boulderMat.uniforms.uKeyDir.value.copy(this.lights.keyDir);
-    this.dispMat.uniforms.uKeyDir.value.copy(this.lights.keyDir);
-    this.outwardMat.uniforms.uKeyDir.value.copy(this.lights.keyDir);
-    this.plinth.mat.uniforms.uKeyDir.value.copy(this.lights.keyDir);
-  }
-
   _setColumnOrbit(camera, angleRad, dist, camY, lookRight, lookY, fov) {
     camera.fov = fov;
     const rx = Math.cos(angleRad);
@@ -779,8 +803,10 @@ export class HewnFilmDirector {
     camera.lookAt(tx, lookY, tz);
   }
 
-  applyState(camera, t, sampleSeed, { mode = '16x9' } = {}) {
+  applyState(camera, t, sampleSeed, { mode = '16x9', aovMode = 0.0, iblRig = null } = {}) {
     const isPortrait = mode === '9x16';
+    this.aovMode = aovMode;
+    this.activeIblRig = iblRig || this.iblRigs.studio;
     this._hideAllGroups();
 
     for (const m of [this.stoneMat, this.pebbleFloorMat, this.sharpMat, this.barkMat, this.brickMat, this.trioPebbleMat]) {
@@ -790,12 +816,10 @@ export class HewnFilmDirector {
     this.backdrop.mat.uniforms.uAspect.value = isPortrait ? 9 / 16 : 16 / 9;
     this.backdrop.mat.uniforms.uMistCenter.value.set(isPortrait ? 0.68 : 0.60, 0.50);
     this.backdrop.mat.uniforms.uMistRadius.value.set(isPortrait ? 0.36 : 0.22, 0.48);
-    this.backdrop.mat.uniforms.uMistIntensity.value = 0.58;
-    this.backdrop.mat.uniforms.uAmberGlow.value = 0.22;
+    this.backdrop.mat.uniforms.uMistIntensity.value = aovMode > 0.5 ? 0.0 : 0.34;
+    this.backdrop.mat.uniforms.uSolidColor.value.set(aovMode > 0.5 ? 0.0 : -1.0, 0.0, 0.0);
 
-    // Default chiaroscuro grazing 3200K warm back-rim key!
-    this.lights.keyDir.set(0.84, 0.25, -0.48).normalize();
-    this._syncLightDirs();
+    this._applyLighting({ targetKeyAz: 1.66 });
 
     return isPortrait ? this._applyShort9x16(camera, t) : this._applyFlagship16x9(camera, t);
   }
@@ -803,24 +827,24 @@ export class HewnFilmDirector {
   /**
    * Configures exact Thumbnail T1 (vertical half-wireframe / half-stone split) or T2 (twin rim comparison).
    */
-  applyThumbnailState(camera, variant, sampleSeed) {
+  applyThumbnailState(camera, variant, sampleSeed, { aovMode = 0.0 } = {}) {
+    this.aovMode = aovMode;
+    this.activeIblRig = this.iblRigs.studio;
     this._hideAllGroups();
     this.plinth.mesh.visible = false;
     this.backdrop.mat.uniforms.uAspect.value = 16 / 9;
-    this.lights.keyDir.set(0.86, 0.22, -0.46).normalize();
-    this._syncLightDirs();
+    this.backdrop.mat.uniforms.uSolidColor.value.set(aovMode > 0.5 ? 0.0 : -1.0, 0.0, 0.0);
 
     if (variant === 'T1') {
       this.heroGroup.visible = true;
       this.stoneMat.uniforms.uSampleSeed.value = sampleSeed;
       this.stoneMat.uniforms.uDepth.value = 0.068;
-      // Tight heroic macro zoom on right backlit carved rim!
       this._setColumnOrbit(camera, 0.48, 0.88, 0.02, 0.14, 0.02, 24);
+      this._applyLighting({ targetKeyAz: 0.48 + 1.18 });
       this.backdrop.mat.uniforms.uMistCenter.value.set(0.60, 0.50);
       this.backdrop.mat.uniforms.uMistRadius.value.set(0.24, 0.48);
-      this.backdrop.mat.uniforms.uMistIntensity.value = 0.68;
+      this.backdrop.mat.uniforms.uMistIntensity.value = aovMode > 0.5 ? 0.0 : 0.44;
 
-      // Vertical split right down the hero column (xWorld = 0.095 -> screen ~34%!)
       const splitX = 0.095;
       this.stoneMat.uniforms.uPeelX.value = splitX;
       this.wireMesh.visible = true;
@@ -829,25 +853,26 @@ export class HewnFilmDirector {
       this.wireMat.uniforms.uMaxX.value = splitX + 0.002;
       this.wireMat.uniforms.uOpacity.value = 0.92;
       this.wireMat.uniforms.uLineWidth.value = 1.25;
-      return { splitScreenX: projectWorldPointScreen(camera, new THREE.Vector3(splitX, 0, 0.23)).x };
+      return {
+        splitScreenX: projectWorldPointScreen(camera, new THREE.Vector3(splitX, 0, 0.23)).x,
+        exposure: this.studioConfig.exposure,
+        agxLook: this.studioConfig.agxLook,
+      };
     } else {
-      // T2: TWO zoomed backlit stone columns facing a glowing central silver-slate mist channel!
       this.twinGroup.visible = true;
       this.twinPlainMat.uniforms.uSampleSeed.value = sampleSeed;
       this.twinHewnMat.uniforms.uSampleSeed.value = sampleSeed;
-      // Raking warm key + lifted front-side fill so twin stone texture pops brightly even at 160px!
-      this.lights.keyDir.set(0.32, 0.34, 0.56).normalize();
-      this._syncLightDirs();
-      this.twinPlainMat.uniforms.uAlbedoTint.value = 1.15;
-      this.twinHewnMat.uniforms.uAlbedoTint.value = 1.15;
+      this.twinPlainMat.uniforms.uAlbedoTint.value = 1.0;
+      this.twinHewnMat.uniforms.uAlbedoTint.value = 1.0;
+      // Rigid 3D-rotated high studio boom biased slightly left-of-center -> RIGHT Hewn hero limb wins priority!
+      this._applyLighting({ targetKeyAz: -0.42, envPitch: 0.30 });
 
       camera.fov = 23;
       camera.position.set(0.0, 0.02, 1.24);
       camera.lookAt(0.0, 0.02, 0.0);
-      this.backdrop.mat.uniforms.uMistCenter.value.set(0.50, 0.52);
-      this.backdrop.mat.uniforms.uMistRadius.value.set(0.18, 0.50);
-      this.backdrop.mat.uniforms.uMistIntensity.value = 0.78;
-      this.backdrop.mat.uniforms.uAmberGlow.value = 0.28;
+      this.backdrop.mat.uniforms.uMistCenter.value.set(0.52, 0.52);
+      this.backdrop.mat.uniforms.uMistRadius.value.set(0.16, 0.44);
+      this.backdrop.mat.uniforms.uMistIntensity.value = aovMode > 0.5 ? 0.0 : 0.28;
 
       camera.updateMatrixWorld(true);
       camera.updateProjectionMatrix();
@@ -857,17 +882,21 @@ export class HewnFilmDirector {
       const th = phi + alpha;
       const edgePt = new THREE.Vector3(-0.34 + Math.sin(th) * 0.24, 0.02, Math.cos(th) * 0.24);
       const leftEdgeScreenX = edgePt.project(camera).x * 0.5 + 0.5;
-      return { leftEdgeScreenX };
+      return {
+        leftEdgeScreenX,
+        exposure: this.studioConfig.exposure,
+        agxLook: this.studioConfig.agxLook,
+      };
     }
   }
 
   /**
-   * 72.0 s Flagship 16:9 Master Timeline (Round-2 Cinema Framing & Exact Pixel-Locked Overlays)
+   * 72.0 s Flagship 16:9 Master Timeline
    */
   _applyFlagship16x9(camera, t) {
     const hud = {
       beat: 'B01',
-      sourceBadge: null, // Clean cinema frame — NO confusing WEBGL SHADER badge!
+      sourceBadge: null,
       badgeTone: 'blender',
       caption: null,
       capRel: 0,
@@ -875,7 +904,8 @@ export class HewnFilmDirector {
       overlay: null,
       dofRadius: 0.0035,
       focusDist: 0.92,
-      exposure: 1.04,
+      exposure: this.studioConfig.exposure,
+      agxLook: this.studioConfig.agxLook,
     };
 
     const baseAz = 0.44;
@@ -886,8 +916,8 @@ export class HewnFilmDirector {
       this.heroGroup.visible = true;
       this.plinth.mesh.visible = false;
       const az = baseAz + lt * 0.08;
-      // 2x tighter macro lens framing right rim across x=56% -> 25-50px carved stone notches!
       this._setColumnOrbit(camera, az, 0.90, 0.02, 0.14, 0.02, 24);
+      this._applyLighting({ targetKeyAz: baseAz + 1.22 });
       if (lt > 1.72) {
         this.stoneMat.uniforms.uPeelY.value = lerp(0.30, 0.22, smooth((lt - 1.72) / 0.28));
       }
@@ -904,8 +934,8 @@ export class HewnFilmDirector {
       this.plinth.mesh.visible = false;
       const az = baseAz + 0.16 + lt * 0.085;
       this._setColumnOrbit(camera, az, 0.90 - 0.03 * smooth(lt / 3.5), 0.02, 0.14, 0.02, 24);
+      this._applyLighting({ targetKeyAz: baseAz + 0.16 + 1.24 });
 
-      // Sweeps down to MID-FRAME (-0.01) so top half = crisp smooth cyan wireframe & bottom half = photoreal stone!
       let peelY = 0.28;
       if (lt < 1.25) peelY = lerp(0.22, -0.02, easeInOut(lt / 1.25));
       else if (lt < 2.35) peelY = -0.02;
@@ -931,6 +961,7 @@ export class HewnFilmDirector {
       const az = baseAz + 0.46 + lt * 0.065;
       const fov = lerp(24, 20.5, easeInOut(lt / 5.0));
       this._setColumnOrbit(camera, az, 0.88, 0.02, 0.15, 0.02, fov);
+      this._applyLighting({ targetKeyAz: baseAz + 0.46 + 1.24 });
 
       if (lt < 1.2) {
         this.stoneMat.uniforms.uCurvatureWeight.value = 1.0;
@@ -943,7 +974,6 @@ export class HewnFilmDirector {
         this.stoneMat.uniforms.uCurvatureWeight.value = 0.0;
       }
 
-      // Exact perspective-projected screen X of the smooth right silhouette rim!
       const limbScreenX = projectCylinderRightLimbX(camera, 0.24, 0.02);
 
       hud.beat = 'B03';
@@ -964,6 +994,7 @@ export class HewnFilmDirector {
 
       const az = baseAz + 0.78 + lt * 0.09;
       this._setColumnOrbit(camera, az, lerp(0.90, 1.02, easeInOut(lt / 4.5)), 0.02, 0.16, 0.02, 23);
+      this._applyLighting({ targetKeyAz: baseAz + 0.78 + 1.24 });
       this.denseWireMat.uniforms.uOpacity.value = lerp(0.08, 0.74, easeInOut(clamp(lt / 1.3)));
       this.denseWireMat.uniforms.uMinY.value = -10;
       this.denseWireMat.uniforms.uMaxY.value = 10;
@@ -1083,9 +1114,8 @@ export class HewnFilmDirector {
 
       this.backdrop.mat.uniforms.uMistCenter.value.set(0.50, 0.44);
       this.backdrop.mat.uniforms.uMistRadius.value.set(0.42, 0.34);
-      this.backdrop.mat.uniforms.uMistIntensity.value = 0.30;
-      this.lights.keyDir.set(0.66, 0.44, -0.60).normalize();
-      this._syncLightDirs();
+      this.backdrop.mat.uniforms.uMistIntensity.value = this.aovMode > 0.5 ? 0.0 : 0.24;
+      this._applyLighting({ targetKeyAz: 1.88, envPitch: 0.05, iblIntensity: 0.26 });
 
       const az = -0.20 + lt * 0.044;
       const dist = lerp(0.84, 0.76, easeInOut(lt / 9.5));
@@ -1132,7 +1162,7 @@ export class HewnFilmDirector {
       this.boulderMat.uniforms.uFloatTraceAlpha.value = floatTrace;
       this.pebbleFloorMat.uniforms.uFloorGridAlpha.value = gridAlpha;
 
-      // Grounded analytic boulder cast shadow + contact AO ring onto wet pebbles!
+      // Grounded analytic boulder cast shadow + contact AO ring onto damp pebbles
       this.pebbleFloorMat.uniforms.uContactShadowPos.value.set(bx, 0.0, bz);
       this.pebbleFloorMat.uniforms.uContactShadowRad.value = contactOn ? 0.22 : 0.14;
 
@@ -1172,9 +1202,8 @@ export class HewnFilmDirector {
         this.plinth.mat.uniforms.uShadowPos.value.set(0, 0, 0);
         this.plinth.mat.uniforms.uShadowRadius.value = 0.50;
 
-        // Asymmetric 32° camera + strong raking key splits warm-lit vs cool-shadowed 90° faces!
-        this.lights.keyDir.set(0.92, 0.24, 0.28).normalize();
-        this._syncLightDirs();
+        // Rigid 3D-rotated asymmetric high gallery boom (az=1.18, pitch=+0.58 -> right ~61 deg, left ~79 deg ~1.3 stops darker!)
+        this._applyLighting({ targetKeyAz: 1.18, envPitch: 0.58, iblIntensity: 0.34 });
 
         const az = 0.56 + (lt - 1.75) * 0.12;
         camera.fov = 26;
@@ -1194,6 +1223,7 @@ export class HewnFilmDirector {
         this.plinth.mesh.visible = false;
         const az = baseAz + 0.52 + mt * 0.10;
         this._setColumnOrbit(camera, az, 0.92, 0.02, 0.14, 0.02, 24);
+        this._applyLighting({ targetKeyAz: baseAz + 0.52 + 1.24 });
 
         if (mt < 1.5) {
           const my = lerp(0.28, -0.28, easeInOut(mt / 1.45));
@@ -1283,17 +1313,18 @@ export class HewnFilmDirector {
       const lt = clamp(t - 66.5, 0, 5.5);
       this.trioGroup.visible = true;
       this.plinth.mesh.visible = true;
-      this.plinth.mesh.position.y = 0.0;
+      this.plinth.mesh.position.y = -0.055;
       this.plinth.mat.uniforms.uShadowPos.value.set(0.45, 0, 0.0);
       this.plinth.mat.uniforms.uShadowRadius.value = 1.25;
 
       this.backdrop.mat.uniforms.uMistCenter.value.set(0.74, 0.48);
       this.backdrop.mat.uniforms.uMistRadius.value.set(0.28, 0.48);
-      this.backdrop.mat.uniforms.uMistIntensity.value = 0.54;
+      this.backdrop.mat.uniforms.uMistIntensity.value = this.aovMode > 0.5 ? 0.0 : 0.34;
+      this._applyLighting({ targetKeyAz: 0.82, envPitch: 0.14, iblIntensity: 0.42 });
 
       this.boulderMat.uniforms.uBlendAmount.value = 1.0;
       const uvBox = this._updateCachedObjectMap({
-        boulderPos: { x: 0.0, y: -0.024, z: 0.0 },
+        boulderPos: { x: 0.0, y: -0.027, z: 0.0 },
         boulderRotY: 0.35,
         boulderScale: 0.82,
         floorY: 0.0,
@@ -1306,7 +1337,6 @@ export class HewnFilmDirector {
       this.trioPebbleMat.uniforms.uContactShadowPos.value.set(0.56, 0.0, 0.34);
       this.trioPebbleMat.uniforms.uContactShadowRad.value = 0.19;
 
-      // Low monumental camera framing all 3 monoliths cleanly in the RIGHT 62% clear of CTA!
       const az = -0.22 + lt * 0.04;
       const dist = lerp(2.05, 2.24, easeInOut(lt / 5.5));
       camera.fov = 30;
@@ -1340,7 +1370,7 @@ export class HewnFilmDirector {
   }
 
   /**
-   * 36.0 s Native 9:16 Vertical Short Rig (1080x1920, Round-2 Polished + Seamless S08->S01 Loop!)
+   * 36.0 s Native 9:16 Vertical Short Rig (1080x1920 + Seamless S08->S01 Loop)
    */
   _applyShort9x16(camera, t) {
     const hud = {
@@ -1353,27 +1383,28 @@ export class HewnFilmDirector {
       overlay: null,
       dofRadius: 0.0035,
       focusDist: 1.04,
-      exposure: 1.04,
+      exposure: this.studioConfig.exposure,
+      agxLook: this.studioConfig.agxLook,
     };
     const baseAz = 0.44;
 
-    // S01 (0..1.8s): Tight rim cleanly at x=68% with bright cool mist on right third!
     if (t < 1.8) {
       this.heroGroup.visible = true;
       this.plinth.mesh.visible = false;
       this._setColumnOrbit(camera, baseAz + t * 0.09, 1.16, 0.03, 0.18, 0.02, 30);
+      this._applyLighting({ targetKeyAz: baseAz + 1.22 });
       hud.beat = 'S01';
       hud.caption = [['20 MILLION\n', null], ['TRIANGLES', C_ORANGE], ['?', null]];
       hud.capRel = t - 0.08; hud.capDur = 1.62;
       return hud;
     }
 
-    // S02 (1.8..4.8s): Mid-frame 50/50 wireframe peel!
     if (t < 4.8) {
       const lt = t - 1.8;
       this.heroGroup.visible = true;
       this.plinth.mesh.visible = false;
       this._setColumnOrbit(camera, baseAz + 0.16 + lt * 0.09, 1.16, 0.03, 0.18, 0.02, 30);
+      this._applyLighting({ targetKeyAz: baseAz + 0.16 + 1.24 });
       const peelY = lt < 1.15 ? lerp(0.32, -0.02, easeInOut(lt / 1.15))
         : lt < 2.05 ? -0.02
         : lerp(-0.02, 0.34, easeInOut((lt - 2.05) / 0.9));
@@ -1388,12 +1419,12 @@ export class HewnFilmDirector {
       return hud;
     }
 
-    // S03 (4.8..9.3s): Plain POM flip + pixel-exact projected orange rim trace at x=66%!
     if (t < 9.3) {
       const lt = t - 4.8;
       this.heroGroup.visible = true;
       this.plinth.mesh.visible = false;
       this._setColumnOrbit(camera, baseAz + 0.43 + lt * 0.075, 1.16, 0.03, 0.19, 0.02, 29.5);
+      this._applyLighting({ targetKeyAz: baseAz + 0.43 + 1.24 });
       if (lt < 1.0) this.stoneMat.uniforms.uCurvatureWeight.value = 1.0;
       else if (lt < 2.2) {
         this.stoneMat.uniforms.uSplitEnabled.value = 1.0;
@@ -1407,12 +1438,12 @@ export class HewnFilmDirector {
       return hud;
     }
 
-    // S04 (9.3..17.3s): Fixed 90°-Rotated Upward Cutaway -> Live 3D Return!
     if (t < 17.3) {
       const lt = t - 9.3;
       this.heroGroup.visible = true;
       this.plinth.mesh.visible = false;
       this._setColumnOrbit(camera, baseAz + 0.22 + lt * 0.08, 1.16, 0.03, 0.18, 0.02, 30);
+      this._applyLighting({ targetKeyAz: baseAz + 0.22 + 1.24 });
       const cutAlpha = lt < 5.6 ? p3(clamp(lt / 0.35)) : 1.0 - easeInOut(clamp((lt - 5.6) / 0.55));
       if (lt > 5.7) {
         this.wireMesh.visible = true;
@@ -1429,7 +1460,6 @@ export class HewnFilmDirector {
       return hud;
     }
 
-    // S05 (17.3..22.3s): Full-Bleed Vertical Real Blender 5.3 Cycles Horizontal Wipe!
     if (t < 22.3) {
       const lt = t - 17.3;
       hud.beat = 'S05';
@@ -1441,14 +1471,12 @@ export class HewnFilmDirector {
       return hud;
     }
 
-    // S06 (22.3..30.3s): 2-Tri Wet Pebble Contact + Blend + Bright 2-Triangle Cyan Wireframe!
     if (t < 30.3) {
       const lt = t - 22.3;
       this.contactGroup.visible = true;
       this.plinth.mesh.visible = true;
       this.plinth.mesh.position.y = -0.12;
-      this.lights.keyDir.set(0.66, 0.44, -0.60).normalize();
-      this._syncLightDirs();
+      this._applyLighting({ targetKeyAz: 1.88, envPitch: 0.05, iblIntensity: 0.26 });
 
       camera.fov = 38;
       const az = -0.26 + lt * 0.04;

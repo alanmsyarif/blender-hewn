@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PBR_IBL_UNIFORMS_GLSL, PBR_IBL_FUNCTIONS_GLSL } from './pbr_lighting.js';
 
 /**
  * Exact GLSL ES 3.00 WebGL2 port of Blender Hewn:
@@ -6,7 +7,7 @@ import * as THREE from 'three';
  *    UV-space Object Map Contact s_obj < s, soft relief self-shadows, normal terminator guard)
  *  - module_contact.py (order-independent two-regime Blend into floor with
  *    sediment collar, coarse/fine Voronoi F1 grit, ring AO, spherical-cap grain normals)
- *  - Physical GGX Cook-Torrance PBR lighting tuned for "The Sculptor's Basalt Stage"
+ *  - Physically based GGX Cook-Torrance + PMREM IBL + L2 SH + Multi-Scattering + Lagarde Specular AO
  */
 
 export const HEWN_VERTEX_SHADER = /* glsl */ `
@@ -88,6 +89,7 @@ export const HEWN_FRAGMENT_SHADER = /* glsl */ `
   uniform float uShadowSoftness;  // 0.14
   uniform float uShadowStrength;  // 0.94
   uniform float uNormalStrength;  // 1.0
+  uniform float uCavityStrength;  // relief height-cavity AO factor (0.0 for pure texAO, ~0.45 for crevice occlusion)
   uniform float uDither;          // 1.0 (jittered per Halton sample), 0.0 for deterministic validation
   uniform float uSampleSeed;      // per-Halton-sample seed
 
@@ -104,18 +106,11 @@ export const HEWN_FRAGMENT_SHADER = /* glsl */ `
   uniform float uMorphMode;       // 0 = off, 1 = keep below uMorphY, 2 = keep above uMorphY
   uniform float uDebugMask;       // 0 = cinema PBR, 1 = exact coverage/hit validation mode!
 
-  // Cinema Basalt Stage Lighting Uniforms
-  uniform vec3 uKeyDir;           // 3200K warm grazing rim/key light (unit, toward light)
-  uniform vec3 uKeyColor;         // warm amber radiance
-  uniform vec3 uFillDir;          // cool slate fill/rim light
-  uniform vec3 uFillColor;        // cool silver-slate radiance
-  uniform vec3 uTopDir;           // subtle soft overhead architectural key
-  uniform vec3 uTopColor;
-  uniform vec3 uAmbientColor;
-  uniform float uRoughScale;      // micro roughness tuning (e.g. damp wet pebbles vs dry stone)
-  uniform float uAlbedoTint;      // slight exposure multiplier
-  uniform vec3 uAlbedoColor;      // cool mineral stone grading tint
-  uniform float uSpecBoost;       // specular grazing control (wet pebbles = higher)
+  // Physically Based HDRI IBL + Extracted Key Uniforms (zero fake fill/ambient hacks!)
+  ${PBR_IBL_UNIFORMS_GLSL}
+  uniform float uRoughScale;      // 1.0 = unmodified Poly Haven roughness; < 1.0 only for wet pebbles
+  uniform float uAlbedoTint;      // 1.0 = unmodified Poly Haven linear albedo
+  uniform vec3 uAlbedoColor;      // (1,1,1) = unmodified linear albedo
   uniform float uFogDensity;
   uniform vec3 uFogColor;
   uniform float uFloorGridAlpha;  // optional 2-triangle ice-blue wireframe flash on floor (B10)
@@ -180,38 +175,7 @@ export const HEWN_FRAGMENT_SHADER = /* glsl */ `
     return o;
   }
 
-  // ---- GGX Cook-Torrance PBR ----
-  float D_GGX(float NoH, float a2) {
-    float d = (NoH * NoH) * (a2 - 1.0) + 1.0;
-    return a2 / max(PI * d * d, 1e-6);
-  }
-  float G_Smith(float NoV, float NoL, float roughness) {
-    float r = roughness + 1.0;
-    float k = (r * r) * 0.125;
-    float gv = NoV / (NoV * (1.0 - k) + k);
-    float gl = NoL / (NoL * (1.0 - k) + k);
-    return gv * gl;
-  }
-  vec3 F_Schlick(float VoH, vec3 F0) {
-    return F0 + (1.0 - F0) * pow(clamp(1.0 - VoH, 0.0, 1.0), 5.0);
-  }
-
-  vec3 evalDirectLight(vec3 N, vec3 V, vec3 L, vec3 radiance, vec3 albedo, float roughness, vec3 F0) {
-    float NoL = max(dot(N, L), 0.0);
-    if (NoL <= 0.0) return vec3(0.0);
-    float NoV = max(dot(N, V), 0.001);
-    vec3 H = normalize(V + L);
-    float NoH = max(dot(N, H), 0.0);
-    float VoH = max(dot(V, H), 0.0);
-    float a = max(roughness * roughness, 0.015);
-    float a2 = a * a;
-    float D = D_GGX(NoH, a2);
-    float G = G_Smith(NoV, NoL, roughness);
-    vec3 F = F_Schlick(VoH, F0);
-    vec3 spec = (D * G * F) / max(4.0 * NoV * NoL, 1e-5);
-    vec3 kD = (vec3(1.0) - F);
-    return (kD * albedo / PI + spec) * radiance * NoL;
-  }
+  ${PBR_IBL_FUNCTIONS_GLSL}
 
   void main() {
     // 0. Live Laser Cut / Peel / Morph Clipping
@@ -551,110 +515,78 @@ export const HEWN_FRAGMENT_SHADER = /* glsl */ `
       shadowVis = 1.0 - darkening;
     }
 
-    // 8. Cinema PBR Shading (Sculptor's Basalt Stage + Analytic Studio Softbox IBL)
+    // 8. Physically Based HDRI IBL + Extracted Key Shading (ZERO fake fill/Phong/Fresnel hacks!)
     vec3 albedo = texture(uBaseMap, uv).rgb * uAlbedoTint * uAlbedoColor;
     float texAO = texture(uAoMap, uv).r;
-    float roughness = clamp(texture(uRoughMap, uv).r * uRoughScale, 0.08, 0.96);
+    float roughness = clamp(texture(uRoughMap, uv).r * uRoughScale, 0.05, 0.98);
     float cavity = clamp(1.0 - hit_height, 0.0, 1.0);
-    float ao = mix(1.0, texAO, 0.88) * (1.0 - 0.58 * cavity * cavity);
+    float ao = clamp(texAO, 0.02, 1.0) * (1.0 - uCavityStrength * pow(cavity, 1.6));
 
-    // Zero-cost analytical boulder cast shadow + 9cm contact AO ring on wet pebble floor!
+    // Analytic boulder cast shadow + tight contact AO ring on 2-tri river-pebble floor
     if (uContactShadowRad > 0.001) {
       vec3 toB = hit_pos - uContactShadowPos;
-      // Tight contact AO skirt around boulder perimeter
       float rXZ = length(toB.xz * vec2(1.0, 1.18));
       float contactAO = smoothstep(uContactShadowRad * 0.78, uContactShadowRad * 1.48, rXZ);
-      ao *= (0.32 + 0.68 * contactAO);
-      // Directional shadow projection along Lkey onto horizontal floor plane
+      ao *= (0.30 + 0.70 * contactAO);
       float tProj = max(0.0, (0.09 - hit_pos.y) / max(Lkey.y, 0.12));
       vec2 shPt = hit_pos.xz + Lkey.xz * tProj - uContactShadowPos.xz;
       float shDist = length(shPt * vec2(1.0, 1.18));
       float castVis = smoothstep(uContactShadowRad * 0.72, uContactShadowRad * 1.25, shDist);
-      shadowVis *= (0.18 + 0.82 * castVis);
+      shadowVis *= (0.16 + 0.84 * castVis);
     }
 
-    vec3 F0 = vec3(0.04 * uSpecBoost);
+    vec3 col = evalPhysicallyBasedLighting(N, view, albedo, roughness, ao, shadowVis, uMetalness, uF0);
 
-    vec3 col = vec3(0.0);
-    // Warm 3200K grazing back-rim key light (modulated by Hewn relief self-shadow!)
-    col += evalDirectLight(N, view, Lkey, uKeyColor, albedo, roughness, F0) * shadowVis;
-    // Cool silver-slate crevice fill
-    col += evalDirectLight(N, view, normalize(uFillDir), uFillColor, albedo, roughness, F0) * (0.42 + 0.58 * ao);
-    // Soft overhead architectural box
-    col += evalDirectLight(N, view, normalize(uTopDir), uTopColor, albedo, roughness, F0) * ao;
+    // 9. Director Emissive Scanlines & Visual Aids (strictly > 2.65 linear so ONLY emissives bloom!)
+    if (uAovMode < 0.5) {
+      if (uPeelY < 9.0) {
+        float dPeel = uPeelY - vWorldPos.y;
+        if (dPeel >= 0.0 && dPeel < uPeelBand) {
+          float g = exp(-pow(dPeel / (uPeelBand * 0.26), 2.0));
+          col += vec3(0.24, 0.74, 1.0) * g * 3.8;
+        }
+      }
+      if (uPeelX > -9.0) {
+        float dPx = vWorldPos.x - uPeelX;
+        if (dPx >= 0.0 && dPx < 0.016) {
+          float g = exp(-pow(dPx / 0.0045, 2.0));
+          col += vec3(0.26, 0.76, 1.0) * g * 3.9;
+        }
+      }
+      if (uCutY < 9.0 && uCutGlow > 0.01) {
+        float dCut = uCutY - vWorldPos.y;
+        if (dCut >= 0.0 && dCut < 0.016) {
+          float g = exp(-pow(dCut / 0.0045, 2.0)) * uCutGlow;
+          col += vec3(0.85, 0.93, 1.0) * g * 3.2;
+        }
+      }
+      if (uMorphMode > 0.5) {
+        float dm = abs(vWorldPos.y - uMorphY);
+        if (dm < 0.012) {
+          float g = exp(-pow(dm / 0.0036, 2.0));
+          col += vec3(0.24, 0.74, 1.0) * g * 3.8;
+        }
+      }
+      if (uSplitEnabled > 0.5) {
+        float dw = abs(wipeDist);
+        if (dw < 0.0055) {
+          float g = 1.0 - dw / 0.0055;
+          col = mix(col, vec3(0.92, 0.52, 0.36) * 3.2, g * 0.9);
+        }
+      }
+      if (uFloorGridAlpha > 0.001) {
+        vec3 dBary = fwidth(v_bary);
+        vec3 a3 = smoothstep(vec3(0.0), dBary * 2.6, v_bary);
+        float edgeFactor = 1.0 - min(min(a3.x, a3.y), a3.z);
+        col = mix(col, vec3(0.32, 0.78, 1.0) * 3.6, edgeFactor * uFloorGridAlpha);
+      }
 
-    // Physical Hemisphere Ambient + Analytic Studio Softbox Specular IBL (zero texture reads!)
-    float hemi = N.y * 0.5 + 0.5;
-    vec3 envDiff = mix(vec3(0.014, 0.018, 0.026), vec3(0.068, 0.088, 0.120), hemi) * uAmbientColor;
-    col += albedo * envDiff * ao;
-
-    vec3 R = reflect(-view, N);
-    float specLobe = mix(20.0, 3.2, roughness);
-    float boxCool = pow(max(dot(R, normalize(vec3(-0.55, 0.58, 0.58))), 0.0), specLobe);
-    float boxWarm = pow(max(dot(R, Lkey), 0.0), specLobe * 1.35);
-    col += (vec3(0.24, 0.36, 0.52) * boxCool + vec3(0.98, 0.54, 0.24) * boxWarm * shadowVis)
-         * mix(0.36, 0.035, roughness) * uSpecBoost * ao;
-
-    // Grazing Fresnel rim sheen
-    float NoV = max(dot(N, view), 0.0);
-    float fres = pow(1.0 - NoV, 4.0);
-    float rimMask = smoothstep(-0.25, 0.72, dot(N, Lkey)) * shadowVis;
-    col += uKeyColor * fres * (0.15 * uSpecBoost) * rimMask * (1.0 - roughness * 0.55);
-    float coolRim = smoothstep(-0.1, 0.8, dot(N, normalize(uFillDir)));
-    col += uFillColor * fres * (0.11 * uSpecBoost) * coolRim * ao;
-
-    // 9. Director Glowing Scanlines & Visual Aids
-    // Glacier-sky scanline (B02 peel / B14 plinth wave) — crisp electric cyan laser edge!
-    if (uPeelY < 9.0) {
-      float dPeel = uPeelY - vWorldPos.y;
-      if (dPeel >= 0.0 && dPeel < uPeelBand) {
-        float g = exp(-pow(dPeel / (uPeelBand * 0.26), 2.0));
-        col += vec3(0.24, 0.74, 1.0) * g * 2.9;
+      if (uFogDensity > 1e-5) {
+        float dist = length(cameraPosition - hit_pos);
+        float fog = 1.0 - exp(-uFogDensity * dist * dist);
+        col = mix(col, uFogColor, clamp(fog, 0.0, 0.85));
       }
     }
-    if (uPeelX > -9.0) {
-      float dPx = vWorldPos.x - uPeelX;
-      if (dPx >= 0.0 && dPx < 0.016) {
-        float g = exp(-pow(dPx / 0.0045, 2.0));
-        col += vec3(0.26, 0.76, 1.0) * g * 3.0;
-      }
-    }
-    // Horizontal chalk slice laser (B05 only — gated by uCutGlow so B12 split has ZERO glow!)
-    if (uCutY < 9.0 && uCutGlow > 0.01) {
-      float dCut = uCutY - vWorldPos.y;
-      if (dCut >= 0.0 && dCut < 0.016) {
-        float g = exp(-pow(dCut / 0.0045, 2.0)) * uCutGlow;
-        col += vec3(0.85, 0.93, 1.0) * g * 2.4;
-      }
-    }
-    // Material wave laser (B11b) — razor-sharp 5mm glacier-sky beam
-    if (uMorphMode > 0.5) {
-      float dm = abs(vWorldPos.y - uMorphY);
-      if (dm < 0.012) {
-        float g = exp(-pow(dm / 0.0036, 2.0));
-        col += vec3(0.24, 0.74, 1.0) * g * 3.0;
-      }
-    }
-    // B03 Live Plain-POM wipe hairline
-    if (uSplitEnabled > 0.5) {
-      float dw = abs(wipeDist);
-      if (dw < 0.0055) {
-        float g = 1.0 - dw / 0.0055;
-        col = mix(col, vec3(0.92, 0.52, 0.36) * 2.4, g * 0.9);
-      }
-    }
-    // B10 2-Triangle Floor Wireframe Flash (shows literal 2 triangles cleanly!)
-    if (uFloorGridAlpha > 0.001) {
-      vec3 dBary = fwidth(v_bary);
-      vec3 a3 = smoothstep(vec3(0.0), dBary * 2.6, v_bary);
-      float edgeFactor = 1.0 - min(min(a3.x, a3.y), a3.z);
-      col = mix(col, vec3(0.32, 0.78, 1.0) * 2.8, edgeFactor * uFloorGridAlpha);
-    }
-
-    // Subtle basalt stage atmospheric distance depth
-    float dist = length(cameraPosition - hit_pos);
-    float fog = 1.0 - exp(-uFogDensity * dist * dist);
-    col = mix(col, uFogColor, clamp(fog, 0.0, 0.85));
 
     // Smooth radial edge feathering for 2-tri pebble floor (zero floating carpet border!)
     float outAlpha = 1.0;
@@ -719,14 +651,8 @@ export const BOULDER_CONTACT_FRAGMENT_SHADER = /* glsl */ `
   uniform float uGrainSize;      // 0.011 m
   uniform vec3 uMatrixCol;       // interstitial river grit linear RGB
 
-  // Lighting
-  uniform vec3 uKeyDir;
-  uniform vec3 uKeyColor;
-  uniform vec3 uFillDir;
-  uniform vec3 uFillColor;
-  uniform vec3 uTopDir;
-  uniform vec3 uTopColor;
-  uniform vec3 uAmbientColor;
+  // Physically Based HDRI IBL + Extracted Key Uniforms
+  ${PBR_IBL_UNIFORMS_GLSL}
   uniform float uFloatTraceAlpha; // B10a oxide-orange dashed seam highlight when Contact is off!
 
   out vec4 fragColor;
@@ -799,29 +725,7 @@ export const BOULDER_CONTACT_FRAGMENT_SHADER = /* glsl */ `
     return outV;
   }
 
-  float D_GGX(float NoH, float a2) {
-    float d = (NoH * NoH) * (a2 - 1.0) + 1.0;
-    return a2 / max(PI * d * d, 1e-6);
-  }
-  float G_Smith(float NoV, float NoL, float roughness) {
-    float r = roughness + 1.0;
-    float k = (r * r) * 0.125;
-    return (NoV / (NoV * (1.0 - k) + k)) * (NoL / (NoL * (1.0 - k) + k));
-  }
-  vec3 F_Schlick(float VoH, vec3 F0) {
-    return F0 + (1.0 - F0) * pow(clamp(1.0 - VoH, 0.0, 1.0), 5.0);
-  }
-  vec3 evalDirect(vec3 N, vec3 V, vec3 L, vec3 rad, vec3 alb, float rough, vec3 F0) {
-    float NoL = max(dot(N, L), 0.0);
-    if (NoL <= 0.0) return vec3(0.0);
-    float NoV = max(dot(N, V), 0.001);
-    vec3 H = normalize(V + L);
-    float a = max(rough * rough, 0.02);
-    float D = D_GGX(max(dot(N, H), 0.0), a * a);
-    float G = G_Smith(NoV, NoL, rough);
-    vec3 F = F_Schlick(max(dot(V, H), 0.0), F0);
-    return ((vec3(1.0) - F) * alb / PI + (D * G * F) / max(4.0 * NoV * NoL, 1e-5)) * rad * NoL;
-  }
+  ${PBR_IBL_FUNCTIONS_GLSL}
 
   void main() {
     vec3 P = vWorldPos;
@@ -835,14 +739,14 @@ export const BOULDER_CONTACT_FRAGMENT_SHADER = /* glsl */ `
     T = normalize(T - geoN * dot(T, geoN));
     vec3 B = cross(geoN, T);
     vec3 nTex = texture(uBoulderNor, vUv).rgb * 2.0 - 1.0;
-    nTex.xy *= 1.65; // crisp chiseled granite micro-relief!
+    nTex.xy *= 1.35;
     vec3 nBase = normalize(T * nTex.x + B * nTex.y + geoN * nTex.z);
 
-    // Pale cool quarry limestone/granite contrast against dark damp river pebbles
-    vec3 objAlb = texture(uBoulderDiff, vUv).rgb * vec3(0.84, 0.83, 0.80);
-    float objRough = clamp(texture(uBoulderRough, vUv).r * 0.78, 0.22, 0.88);
+    // Unmodified raw linear quarry granite albedo & roughness (physical dry rock F0)
+    vec3 objAlb = texture(uBoulderDiff, vUv).rgb;
+    float objRough = clamp(texture(uBoulderRough, vUv).r, 0.20, 0.96);
     float objAO = texture(uBoulderAO, vUv).r;
-    vec3 objF0 = vec3(0.045);
+    float objF0 = uF0;
 
     // --- Exact 'Blend into floor' math (module_contact.py:2013-2282) ---
     vec3 nFloor = vec3(0.0, 1.0, 0.0);
@@ -910,19 +814,19 @@ export const BOULDER_CONTACT_FRAGMENT_SHADER = /* glsl */ `
 
     float mask = clamp(max(collarMask, max(grains, fines)) * inH * inBounds * uBlendAmount, 0.0, 1.0);
 
-    // Rich dark damp river-grit PBR contrast so Blend into floor reads unmistakably at 1080p!
-    vec3 flCol = texture(uFloorColor, uvFloor).rgb * 0.52;
+    // Damp river-grit PBR contrast for Blend into floor
+    vec3 flCol = texture(uFloorColor, uvFloor).rgb * 0.56;
     float highStone = mix(0.0, 0.72, smoothstep(0.50, 0.82, hFloor));
     flCol = mix(flCol, uMatrixCol * 0.78, highStone);
     float flAO = mix(1.0, texture(uFloorAO, uvFloor).r, 0.85);
     flCol *= flAO * (vc.col.g * 0.22 + 0.84);
-    float flRough = clamp(texture(uFloorRough, uvFloor).r * 0.52 + 0.04, 0.14, 0.82);
-    vec3 flF0 = vec3(0.065 * flAO);
+    float flRough = clamp(texture(uFloorRough, uvFloor).r * 0.56 + 0.04, 0.14, 0.86);
+    float flF0 = 0.036 * flAO;
 
-    // Front-hemisphere spherical-cap grain normal (module_contact.py:2238-2248)
+    // Front-hemisphere spherical-cap grain normal (module_contact.py:2238-2248, natural damp grit)
     vec3 dC = (Pwarp - vc.posWorld) * scaleCoarse;
     vec3 dF = (Pwarp - vf.posWorld) * scaleFine;
-    vec3 dLocal = mix(dF * 0.42, dC * 0.68, grains);
+    vec3 dLocal = mix(dF * 0.32, dC * 0.44, grains);
     float geoUp = max(dot(geoN, nFloor), 0.0);
     vec3 nRef = normalize(mix(geoN, nFloor, slopeCoarse * geoUp * 0.30));
     vec3 dTan = dLocal - nRef * dot(dLocal, nRef);
@@ -930,34 +834,20 @@ export const BOULDER_CONTACT_FRAGMENT_SHADER = /* glsl */ `
 
     vec3 alb = mix(objAlb * ringAO, flCol, mask);
     float rough = mix(objRough, flRough, mask);
-    vec3 F0 = mix(objF0 * ringAO, flF0, mask);
+    float dielecF0 = mix(objF0 * ringAO, flF0, mask);
     vec3 N = normalize(mix(nBase, nGrain, mask));
 
     float sinkAO = smoothstep(-0.04, 0.06, hAbove) * 0.55 + 0.45;
     float ao = mix(objAO, flAO, mask) * sinkAO;
 
-    vec3 col = vec3(0.0);
-    vec3 Lk = normalize(uKeyDir);
-    col += evalDirect(N, V, Lk, uKeyColor, alb, rough, F0);
-    col += evalDirect(N, V, normalize(uFillDir), uFillColor, alb, rough, F0) * (0.45 + 0.55 * ao);
-    col += evalDirect(N, V, normalize(uTopDir), uTopColor, alb, rough, F0) * ao;
+    vec3 col = evalPhysicallyBasedLighting(N, V, alb, rough, ao, 1.0, uMetalness, dielecF0);
 
-    float hemi = N.y * 0.5 + 0.5;
-    vec3 envDiff = mix(vec3(0.015, 0.019, 0.026), vec3(0.068, 0.088, 0.12), hemi) * uAmbientColor;
-    col += alb * envDiff * ao;
-
-    // Analytic studio softbox specular glints on granite crystals & wet grains
-    vec3 R = reflect(-V, N);
-    float sLobe = mix(18.0, 3.0, rough);
-    col += (vec3(0.22, 0.34, 0.48) * pow(max(dot(R, normalize(vec3(-0.55, 0.58, 0.58))), 0.0), sLobe)
-          + vec3(0.95, 0.52, 0.24) * pow(max(dot(R, Lk), 0.0), sLobe * 1.35)) * mix(0.28, 0.03, rough) * ao;
-
-    // B10a oxide-orange dashed seam trace right at y = uFloorY when Contact is OFF!
-    if (uFloatTraceAlpha > 0.01) {
+    // B10a oxide-orange dashed seam trace right at y = uFloorY when Contact is OFF
+    if (uAovMode < 0.5 && uFloatTraceAlpha > 0.01) {
       float dy = abs(P.y - uFloorY);
       if (dy < 0.0055) {
         float dash = step(0.32, fract(atan(P.z, P.x) * 9.0));
-        col = mix(col, vec3(0.92, 0.48, 0.28) * 2.6, (1.0 - dy / 0.0055) * dash * uFloatTraceAlpha);
+        col = mix(col, vec3(0.92, 0.48, 0.28) * 3.2, (1.0 - dy / 0.0055) * dash * uFloatTraceAlpha);
       }
     }
 
