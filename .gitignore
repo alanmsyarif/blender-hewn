@@ -9,3 +9,11 @@ explainer/roughcut/out/video_only.mp4
 explainer/roughcut/out/vo_track.wav
 explainer/roughcut/out/stem_*.wav
 explainer/roughcut/out/mix.wav
+explainer/threejs_launch/node_modules/
+explainer/threejs_launch/assets/textures/
+explainer/threejs_launch/out/audio_*.wav
+explainer/threejs_launch/out/_audio_cache/
+explainer/threejs_launch/out/_segs_*/
+explainer/threejs_launch/out/_chunks_*/
+explainer/threejs_launch/out/keyframes/
+explainer/threejs_launch/out/vo_cache/

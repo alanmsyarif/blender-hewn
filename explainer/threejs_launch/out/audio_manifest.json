@@ -1,0 +1,982 @@
+{
+  "pipeline": "explainer/threejs_launch/build_audio.py",
+  "voice": "en-US-AndrewMultilingualNeural",
+  "vo_filter_chain": "highpass=f=85,equalizer=f=240:t=q:w=1.2:g=-2,equalizer=f=3200:t=q:w=1.5:g=2.5,acompressor=threshold=-18dB:ratio=3:attack=10:release=120",
+  "target_loudness": {
+    "integrated_lufs": -14.0,
+    "true_peak_ceiling_dbtp": -1.0,
+    "loudnorm_tp_target_dbtp": -1.2,
+    "lra_lu": 9.0
+  },
+  "tracks": {
+    "16x9": {
+      "format": "16:9 Flagship",
+      "voice": "en-US-AndrewMultilingualNeural",
+      "ducking": {
+        "depth_db": -11.0,
+        "attack_ms": 80,
+        "release_ms": 280,
+        "lookahead_ms": 35,
+        "hold_ms": 140
+      },
+      "stem_rms_dbfs": {
+        "vo": -19.5,
+        "music_ducked": -30.96,
+        "sfx": -33.83
+      },
+      "master": {
+        "file": "explainer/threejs_launch/out/audio_16x9.wav",
+        "duration_s": 72.0,
+        "samples": 3456000,
+        "sample_rate": 48000,
+        "channels": 2,
+        "codec": "pcm_s16le",
+        "integrated_lufs": -14.0,
+        "true_peak_dbtp": -1.2,
+        "loudness_range_lu": 2.6,
+        "loudnorm_normalization_type": "dynamic"
+      },
+      "beats": [
+        {
+          "beat_id": "B01",
+          "name": "Scroll-Stop Hook",
+          "beat_start": 0.0,
+          "beat_end": 2.0,
+          "beat_duration": 2.0,
+          "text": "Looks like twenty million triangles, right?",
+          "vo_start": 0.06,
+          "vo_end": 1.753,
+          "vo_duration": 1.693,
+          "tail_air": 0.247,
+          "base_duration": 1.693,
+          "edge_tts_rate": "+6%",
+          "pauses_tightened": false,
+          "atempo": 1.0
+        },
+        {
+          "beat_id": "B02",
+          "name": "Instant Wireframe Shock",
+          "beat_start": 2.0,
+          "beat_end": 5.5,
+          "beat_duration": 3.5,
+          "text": "Nope. One smooth tube\u2014with a texture you already have.",
+          "vo_start": 2.16,
+          "vo_end": 5.195,
+          "vo_duration": 3.035,
+          "tail_air": 0.305,
+          "base_duration": 3.423,
+          "edge_tts_rate": "+6%",
+          "pauses_tightened": true,
+          "atempo": 1.0
+        },
+        {
+          "beat_id": "B03",
+          "name": "Caught at the Edge",
+          "beat_start": 5.5,
+          "beat_end": 10.5,
+          "beat_duration": 5.0,
+          "text": "Fake 3D textures look deep from the front\u2026 until you check the edge. Dead smooth.",
+          "vo_start": 5.64,
+          "vo_end": 10.207,
+          "vo_duration": 4.567,
+          "tail_air": 0.293,
+          "base_duration": 5.295,
+          "edge_tts_rate": "+10%",
+          "pauses_tightened": true,
+          "atempo": 1.0
+        },
+        {
+          "beat_id": "B04",
+          "name": "Real Geometry Cost",
+          "beat_start": 10.5,
+          "beat_end": 15.0,
+          "beat_duration": 4.5,
+          "text": "Real geometry fixes the edge\u2014at twenty million triangles that crush your PC.",
+          "vo_start": 10.56,
+          "vo_end": 14.778,
+          "vo_duration": 4.218,
+          "tail_air": 0.222,
+          "base_duration": 5.416,
+          "edge_tts_rate": "+14%",
+          "pauses_tightened": true,
+          "atempo": 1.191
+        },
+        {
+          "beat_id": "B05",
+          "name": "Live 3D Slice + Height Map",
+          "beat_start": 15.0,
+          "beat_end": 19.5,
+          "beat_duration": 4.5,
+          "text": "Slice it open. Your height map carves inward\u2014white is high, black is deep.",
+          "vo_start": 15.14,
+          "vo_end": 19.292,
+          "vo_duration": 4.152,
+          "tail_air": 0.208,
+          "base_duration": 5.855,
+          "edge_tts_rate": "+14%",
+          "pauses_tightened": true,
+          "atempo": 1.0963
+        },
+        {
+          "beat_id": "B06",
+          "name": "Why Usual Shaders Fail",
+          "beat_start": 19.5,
+          "beat_end": 24.0,
+          "beat_duration": 4.5,
+          "text": "Usual shaders stop at the smooth shell\u2014painting empty air solid at the edge.",
+          "vo_start": 19.58,
+          "vo_end": 23.773,
+          "vo_duration": 4.193,
+          "tail_air": 0.227,
+          "base_duration": 5.125,
+          "edge_tts_rate": "+14%",
+          "pauses_tightened": true,
+          "atempo": 1.0968
+        },
+        {
+          "beat_id": "B07",
+          "name": "The Aha Flip: Slips Past",
+          "beat_start": 24.0,
+          "beat_end": 29.5,
+          "beat_duration": 5.5,
+          "text": "Hewn knows the surface curves. When a sight-line misses the rock, it slips past.",
+          "vo_start": 24.14,
+          "vo_end": 29.032,
+          "vo_duration": 4.892,
+          "tail_air": 0.468,
+          "base_duration": 4.892,
+          "edge_tts_rate": "+6%",
+          "pauses_tightened": false,
+          "atempo": 1.0
+        },
+        {
+          "beat_id": "B08",
+          "name": "See-Through to Live 3D",
+          "beat_start": 29.5,
+          "beat_end": 33.5,
+          "beat_duration": 4.0,
+          "text": "Those empty pixels turn see-through\u2014letting the background shine right through.",
+          "vo_start": 29.56,
+          "vo_end": 33.287,
+          "vo_duration": 3.727,
+          "tail_air": 0.213,
+          "base_duration": 5.03,
+          "edge_tts_rate": "+14%",
+          "pauses_tightened": true,
+          "atempo": 1.1758
+        },
+        {
+          "beat_id": "B09",
+          "name": "Real Blender 5 Proof Wipe",
+          "beat_start": 33.5,
+          "beat_end": 39.5,
+          "beat_duration": 6.0,
+          "text": "Next to twenty million real triangles in Blender Cycles\u2014same camera, same light. Spot the tube.",
+          "vo_start": 33.68,
+          "vo_end": 39.142,
+          "vo_duration": 5.462,
+          "tail_air": 0.358,
+          "base_duration": 6.149,
+          "edge_tts_rate": "+11%",
+          "pauses_tightened": true,
+          "atempo": 1.0
+        },
+        {
+          "beat_id": "B10",
+          "name": "2-Tri Floor: Contact & Blend",
+          "beat_start": 39.5,
+          "beat_end": 49.0,
+          "beat_duration": 9.5,
+          "text": "Objects on fake floors usually float on a straight seam. Hewn sinks them between the stones, blends grit up their slopes\u2014on a two-triangle floor.",
+          "vo_start": 39.66,
+          "vo_end": 48.521,
+          "vo_duration": 8.861,
+          "tail_air": 0.479,
+          "base_duration": 8.861,
+          "edge_tts_rate": "+6%",
+          "pauses_tightened": false,
+          "atempo": 1.0
+        },
+        {
+          "beat_id": "B11",
+          "name": "Sharp 90\u00b0 Corners & Any PBR",
+          "beat_start": 49.0,
+          "beat_end": 55.5,
+          "beat_duration": 6.5,
+          "text": "Curved columns, sharp ninety-degree corners, stone, bark, or brick\u2014any PBR texture you already own.",
+          "vo_start": 49.15,
+          "vo_end": 55.189,
+          "vo_duration": 6.039,
+          "tail_air": 0.311,
+          "base_duration": 6.906,
+          "edge_tts_rate": "+14%",
+          "pauses_tightened": true,
+          "atempo": 1.0
+        },
+        {
+          "beat_id": "B12",
+          "name": "Honest Catch (Trust Beat)",
+          "beat_start": 55.5,
+          "beat_end": 59.5,
+          "beat_duration": 4.0,
+          "text": "Honest catch: carves inward only, and no rigged meshes yet.",
+          "vo_start": 55.68,
+          "vo_end": 59.154,
+          "vo_duration": 3.474,
+          "tail_air": 0.346,
+          "base_duration": 4.244,
+          "edge_tts_rate": "+14%",
+          "pauses_tightened": true,
+          "atempo": 1.0289
+        },
+        {
+          "beat_id": "B13",
+          "name": "1-Click Blender 5 Workflow",
+          "beat_start": 59.5,
+          "beat_end": 66.5,
+          "beat_duration": 7.0,
+          "text": "Click your colour texture, open the Hewn tab, and hit Generate. EEVEE and Cycles, Blender five and up.",
+          "vo_start": 59.68,
+          "vo_end": 65.78,
+          "vo_duration": 6.1,
+          "tail_air": 0.72,
+          "base_duration": 6.767,
+          "edge_tts_rate": "+6%",
+          "pauses_tightened": true,
+          "atempo": 1.0
+        },
+        {
+          "beat_id": "B14",
+          "name": "Climax Orbit & Free CTA",
+          "beat_start": 66.5,
+          "beat_end": 72.0,
+          "beat_duration": 5.5,
+          "text": "Hewn is free, open source, and ready to try in Blender\u2014link below.",
+          "vo_start": 66.72,
+          "vo_end": 70.94,
+          "vo_duration": 4.22,
+          "tail_air": 1.06,
+          "base_duration": 4.609,
+          "edge_tts_rate": "+6%",
+          "pauses_tightened": true,
+          "atempo": 1.0
+        }
+      ],
+      "sfx_cues": [
+        {
+          "time": 0.15,
+          "duration": 1.68,
+          "beat": "B01",
+          "sfx": "sub_riser",
+          "gain_db": -15.5
+        },
+        {
+          "time": 2.0,
+          "duration": 1.45,
+          "beat": "B02",
+          "sfx": "laser_sweep_scanline",
+          "gain_db": -10.5
+        },
+        {
+          "time": 4.3,
+          "duration": 0.75,
+          "beat": "B02",
+          "sfx": "snapback_impact",
+          "gain_db": -11.5
+        },
+        {
+          "time": 5.52,
+          "duration": 0.45,
+          "beat": "B03",
+          "sfx": "zoom_swish",
+          "gain_db": -15.5
+        },
+        {
+          "time": 8.5,
+          "duration": 0.16,
+          "beat": "B03",
+          "sfx": "electronic_stop_orange_trace",
+          "gain_db": -12.0
+        },
+        {
+          "time": 10.5,
+          "duration": 0.5,
+          "beat": "B04",
+          "sfx": "whip_orbit_whoosh",
+          "gain_db": -13.5
+        },
+        {
+          "time": 10.75,
+          "duration": 3.6,
+          "beat": "B04",
+          "sfx": "mechanical_rumble",
+          "gain_db": -16.5
+        },
+        {
+          "time": 11.2,
+          "duration": 0.13,
+          "beat": "B04",
+          "sfx": "counter_tick",
+          "gain_db": -20.5
+        },
+        {
+          "time": 11.48,
+          "duration": 0.13,
+          "beat": "B04",
+          "sfx": "counter_tick",
+          "gain_db": -20.5
+        },
+        {
+          "time": 11.72,
+          "duration": 0.13,
+          "beat": "B04",
+          "sfx": "counter_tick",
+          "gain_db": -20.5
+        },
+        {
+          "time": 11.93,
+          "duration": 0.13,
+          "beat": "B04",
+          "sfx": "counter_tick",
+          "gain_db": -20.5
+        },
+        {
+          "time": 12.11,
+          "duration": 0.13,
+          "beat": "B04",
+          "sfx": "counter_tick",
+          "gain_db": -20.5
+        },
+        {
+          "time": 12.27,
+          "duration": 0.13,
+          "beat": "B04",
+          "sfx": "counter_tick",
+          "gain_db": -20.5
+        },
+        {
+          "time": 12.41,
+          "duration": 0.13,
+          "beat": "B04",
+          "sfx": "counter_tick",
+          "gain_db": -20.5
+        },
+        {
+          "time": 12.54,
+          "duration": 0.13,
+          "beat": "B04",
+          "sfx": "counter_tick",
+          "gain_db": -20.5
+        },
+        {
+          "time": 12.66,
+          "duration": 0.13,
+          "beat": "B04",
+          "sfx": "counter_tick",
+          "gain_db": -20.5
+        },
+        {
+          "time": 12.78,
+          "duration": 0.13,
+          "beat": "B04",
+          "sfx": "counter_tick",
+          "gain_db": -20.5
+        },
+        {
+          "time": 12.9,
+          "duration": 0.13,
+          "beat": "B04",
+          "sfx": "counter_tick",
+          "gain_db": -20.5
+        },
+        {
+          "time": 15.0,
+          "duration": 0.95,
+          "beat": "B05",
+          "sfx": "laser_sweep_slice",
+          "gain_db": -10.5
+        },
+        {
+          "time": 16.45,
+          "duration": 0.85,
+          "beat": "B05",
+          "sfx": "stone_carve_extrude",
+          "gain_db": -15.0
+        },
+        {
+          "time": 20.15,
+          "duration": 0.13,
+          "beat": "B06",
+          "sfx": "tap_ray",
+          "gain_db": -12.5
+        },
+        {
+          "time": 20.72,
+          "duration": 0.13,
+          "beat": "B06",
+          "sfx": "tap_ray",
+          "gain_db": -12.5
+        },
+        {
+          "time": 21.3,
+          "duration": 0.13,
+          "beat": "B06",
+          "sfx": "tap_ray",
+          "gain_db": -12.5
+        },
+        {
+          "time": 21.88,
+          "duration": 0.13,
+          "beat": "B06",
+          "sfx": "tap_ray",
+          "gain_db": -12.5
+        },
+        {
+          "time": 22.46,
+          "duration": 0.13,
+          "beat": "B06",
+          "sfx": "tap_ray",
+          "gain_db": -12.5
+        },
+        {
+          "time": 25.8,
+          "duration": 1.05,
+          "beat": "B07",
+          "sfx": "slip_whoosh_hero",
+          "gain_db": -9.5
+        },
+        {
+          "time": 29.65,
+          "duration": 0.13,
+          "beat": "B08",
+          "sfx": "volley_tick",
+          "gain_db": -17.0
+        },
+        {
+          "time": 29.8,
+          "duration": 0.13,
+          "beat": "B08",
+          "sfx": "volley_tick",
+          "gain_db": -17.0
+        },
+        {
+          "time": 29.95,
+          "duration": 0.13,
+          "beat": "B08",
+          "sfx": "volley_tick",
+          "gain_db": -17.0
+        },
+        {
+          "time": 30.1,
+          "duration": 0.13,
+          "beat": "B08",
+          "sfx": "volley_tick",
+          "gain_db": -17.0
+        },
+        {
+          "time": 30.2,
+          "duration": 0.9,
+          "beat": "B08",
+          "sfx": "slip_whoosh_volley",
+          "gain_db": -10.0
+        },
+        {
+          "time": 31.6,
+          "duration": 0.75,
+          "beat": "B08",
+          "sfx": "return_3d_impact",
+          "gain_db": -13.5
+        },
+        {
+          "time": 33.5,
+          "duration": 0.22,
+          "beat": "B09",
+          "sfx": "shutter_lock_cycles",
+          "gain_db": -9.5
+        },
+        {
+          "time": 35.65,
+          "duration": 0.65,
+          "beat": "B09",
+          "sfx": "wipe_air_down",
+          "gain_db": -18.5
+        },
+        {
+          "time": 37.55,
+          "duration": 0.65,
+          "beat": "B09",
+          "sfx": "wipe_air_up",
+          "gain_db": -18.5
+        },
+        {
+          "time": 39.6,
+          "duration": 0.16,
+          "beat": "B10",
+          "sfx": "contact_off_snap",
+          "gain_db": -15.5
+        },
+        {
+          "time": 42.2,
+          "duration": 1.3,
+          "beat": "B10",
+          "sfx": "gravel_settle_boulder",
+          "gain_db": -9.5
+        },
+        {
+          "time": 46.2,
+          "duration": 1.1,
+          "beat": "B10",
+          "sfx": "gravel_blend_creep",
+          "gain_db": -15.0
+        },
+        {
+          "time": 48.1,
+          "duration": 1.05,
+          "beat": "B10",
+          "sfx": "tri_chime_2tri",
+          "gain_db": -11.5
+        },
+        {
+          "time": 51.6,
+          "duration": 0.95,
+          "beat": "B11",
+          "sfx": "tri_chime_12tri",
+          "gain_db": -11.5
+        },
+        {
+          "time": 53.0,
+          "duration": 0.62,
+          "beat": "B11",
+          "sfx": "laser_sweep_mat1",
+          "gain_db": -11.5
+        },
+        {
+          "time": 53.02,
+          "duration": 0.13,
+          "beat": "B11",
+          "sfx": "mat_swap_perc1",
+          "gain_db": -15.5
+        },
+        {
+          "time": 54.2,
+          "duration": 0.62,
+          "beat": "B11",
+          "sfx": "laser_sweep_mat2",
+          "gain_db": -11.5
+        },
+        {
+          "time": 54.22,
+          "duration": 0.13,
+          "beat": "B11",
+          "sfx": "mat_swap_perc2",
+          "gain_db": -15.5
+        },
+        {
+          "time": 56.2,
+          "duration": 0.13,
+          "beat": "B12",
+          "sfx": "pill_tick_1",
+          "gain_db": -18.5
+        },
+        {
+          "time": 57.7,
+          "duration": 0.13,
+          "beat": "B12",
+          "sfx": "pill_tick_2",
+          "gain_db": -18.5
+        },
+        {
+          "time": 60.35,
+          "duration": 0.11,
+          "beat": "B13",
+          "sfx": "ui_click_texture",
+          "gain_db": -14.0
+        },
+        {
+          "time": 61.1,
+          "duration": 0.11,
+          "beat": "B13",
+          "sfx": "ui_click_tab",
+          "gain_db": -14.0
+        },
+        {
+          "time": 61.8,
+          "duration": 0.11,
+          "beat": "B13",
+          "sfx": "ui_click_generate",
+          "gain_db": -10.0
+        },
+        {
+          "time": 62.45,
+          "duration": 1.1,
+          "beat": "B13",
+          "sfx": "bake_shimmer",
+          "gain_db": -16.0
+        },
+        {
+          "time": 63.8,
+          "duration": 0.65,
+          "beat": "B13",
+          "sfx": "viewport_pop_swell",
+          "gain_db": -14.0
+        },
+        {
+          "time": 63.82,
+          "duration": 0.8,
+          "beat": "B13",
+          "sfx": "viewport_pop_sparkle",
+          "gain_db": -16.5
+        },
+        {
+          "time": 68.5,
+          "duration": 1.45,
+          "beat": "B14",
+          "sfx": "laser_sweep_plinth",
+          "gain_db": -10.5
+        }
+      ]
+    },
+    "9x16": {
+      "format": "9:16 Vertical Short",
+      "voice": "en-US-AndrewMultilingualNeural",
+      "ducking": {
+        "depth_db": -11.0,
+        "attack_ms": 80,
+        "release_ms": 280,
+        "lookahead_ms": 35,
+        "hold_ms": 140
+      },
+      "stem_rms_dbfs": {
+        "vo": -19.33,
+        "music_ducked": -30.75,
+        "sfx": -32.71
+      },
+      "master": {
+        "file": "explainer/threejs_launch/out/audio_9x16.wav",
+        "duration_s": 36.0,
+        "samples": 1728000,
+        "sample_rate": 48000,
+        "channels": 2,
+        "codec": "pcm_s16le",
+        "integrated_lufs": -14.0,
+        "true_peak_dbtp": -1.2,
+        "loudness_range_lu": 3.7,
+        "loudnorm_normalization_type": "dynamic"
+      },
+      "beats": [
+        {
+          "beat_id": "S01",
+          "name": "Hook (B01)",
+          "beat_start": 0.0,
+          "beat_end": 1.8,
+          "beat_duration": 1.8,
+          "text": "Twenty million triangles, right?",
+          "vo_start": 0.05,
+          "vo_end": 1.507,
+          "vo_duration": 1.457,
+          "tail_air": 0.293,
+          "base_duration": 1.457,
+          "edge_tts_rate": "+6%",
+          "pauses_tightened": false,
+          "atempo": 1.0
+        },
+        {
+          "beat_id": "S02",
+          "name": "Wireframe Shock (B02)",
+          "beat_start": 1.8,
+          "beat_end": 4.8,
+          "beat_duration": 3.0,
+          "text": "Nope. One smooth tube\u2014with your own texture.",
+          "vo_start": 1.94,
+          "vo_end": 4.46,
+          "vo_duration": 2.52,
+          "tail_air": 0.34,
+          "base_duration": 3.015,
+          "edge_tts_rate": "+14%",
+          "pauses_tightened": true,
+          "atempo": 1.0
+        },
+        {
+          "beat_id": "S03",
+          "name": "Caught at the Edge (B03)",
+          "beat_start": 4.8,
+          "beat_end": 9.3,
+          "beat_duration": 4.5,
+          "text": "Fake 3D looks deep from the front\u2026 until the edge goes dead smooth.",
+          "vo_start": 4.92,
+          "vo_end": 9.029,
+          "vo_duration": 4.109,
+          "tail_air": 0.271,
+          "base_duration": 4.456,
+          "edge_tts_rate": "+6%",
+          "pauses_tightened": true,
+          "atempo": 1.0
+        },
+        {
+          "beat_id": "S04",
+          "name": "Vertical Cutaway (B05-B08)",
+          "beat_start": 9.3,
+          "beat_end": 17.3,
+          "beat_duration": 8.0,
+          "text": "Usual shaders paint empty air at the edge. Hewn knows the surface curves\u2014so missed rays slip past and turn see-through.",
+          "vo_start": 9.45,
+          "vo_end": 16.917,
+          "vo_duration": 7.467,
+          "tail_air": 0.383,
+          "base_duration": 7.988,
+          "edge_tts_rate": "+6%",
+          "pauses_tightened": true,
+          "atempo": 1.0
+        },
+        {
+          "beat_id": "S05",
+          "name": "Blender 5 Cycles Proof (B09)",
+          "beat_start": 17.3,
+          "beat_end": 22.3,
+          "beat_duration": 5.0,
+          "text": "Next to twenty million real triangles in Blender Cycles. Spot the tube.",
+          "vo_start": 17.46,
+          "vo_end": 21.886,
+          "vo_duration": 4.426,
+          "tail_air": 0.414,
+          "base_duration": 4.426,
+          "edge_tts_rate": "+6%",
+          "pauses_tightened": false,
+          "atempo": 1.0
+        },
+        {
+          "beat_id": "S06",
+          "name": "2-Tri Contact & Blend (B10)",
+          "beat_start": 22.3,
+          "beat_end": 30.3,
+          "beat_duration": 8.0,
+          "text": "Objects usually float on a flat seam. Hewn sinks them between the stones, blends grit up their slopes\u2014on just two triangles.",
+          "vo_start": 22.44,
+          "vo_end": 29.962,
+          "vo_duration": 7.522,
+          "tail_air": 0.338,
+          "base_duration": 8.279,
+          "edge_tts_rate": "+10%",
+          "pauses_tightened": true,
+          "atempo": 1.0
+        },
+        {
+          "beat_id": "S07",
+          "name": "1-Click Blender 5 (B13)",
+          "beat_start": 30.3,
+          "beat_end": 33.8,
+          "beat_duration": 3.5,
+          "text": "Click your texture, hit Generate\u2014done in Blender five.",
+          "vo_start": 30.42,
+          "vo_end": 33.474,
+          "vo_duration": 3.054,
+          "tail_air": 0.326,
+          "base_duration": 3.412,
+          "edge_tts_rate": "+6%",
+          "pauses_tightened": true,
+          "atempo": 1.0
+        },
+        {
+          "beat_id": "S08",
+          "name": "Free CTA + Loop (B14)",
+          "beat_start": 33.8,
+          "beat_end": 36.0,
+          "beat_duration": 2.2,
+          "text": "Hewn is free\u2014link in bio.",
+          "vo_start": 33.9,
+          "vo_end": 35.63,
+          "vo_duration": 1.73,
+          "tail_air": 0.37,
+          "base_duration": 1.972,
+          "edge_tts_rate": "+6%",
+          "pauses_tightened": true,
+          "atempo": 1.0
+        }
+      ],
+      "sfx_cues": [
+        {
+          "time": 0.1,
+          "duration": 1.52,
+          "beat": "S01",
+          "sfx": "sub_riser",
+          "gain_db": -15.5
+        },
+        {
+          "time": 1.8,
+          "duration": 1.3,
+          "beat": "S02",
+          "sfx": "laser_sweep_scanline",
+          "gain_db": -10.5
+        },
+        {
+          "time": 3.6,
+          "duration": 0.7,
+          "beat": "S02",
+          "sfx": "snapback_impact",
+          "gain_db": -11.5
+        },
+        {
+          "time": 4.85,
+          "duration": 0.42,
+          "beat": "S03",
+          "sfx": "zoom_swish",
+          "gain_db": -15.0
+        },
+        {
+          "time": 7.4,
+          "duration": 0.16,
+          "beat": "S03",
+          "sfx": "electronic_stop_orange_trace",
+          "gain_db": -12.0
+        },
+        {
+          "time": 9.3,
+          "duration": 0.85,
+          "beat": "S04",
+          "sfx": "laser_sweep_slice",
+          "gain_db": -11.0
+        },
+        {
+          "time": 9.8,
+          "duration": 0.13,
+          "beat": "S04",
+          "sfx": "tap_ray",
+          "gain_db": -13.0
+        },
+        {
+          "time": 10.28,
+          "duration": 0.13,
+          "beat": "S04",
+          "sfx": "tap_ray",
+          "gain_db": -13.0
+        },
+        {
+          "time": 10.76,
+          "duration": 0.13,
+          "beat": "S04",
+          "sfx": "tap_ray",
+          "gain_db": -13.0
+        },
+        {
+          "time": 11.24,
+          "duration": 0.13,
+          "beat": "S04",
+          "sfx": "tap_ray",
+          "gain_db": -13.0
+        },
+        {
+          "time": 12.4,
+          "duration": 1.0,
+          "beat": "S04",
+          "sfx": "slip_whoosh_hero",
+          "gain_db": -9.5
+        },
+        {
+          "time": 14.85,
+          "duration": 0.8,
+          "beat": "S04",
+          "sfx": "slip_whoosh_volley",
+          "gain_db": -11.0
+        },
+        {
+          "time": 15.55,
+          "duration": 0.65,
+          "beat": "S04",
+          "sfx": "return_3d_impact",
+          "gain_db": -13.5
+        },
+        {
+          "time": 17.3,
+          "duration": 0.22,
+          "beat": "S05",
+          "sfx": "shutter_lock_cycles",
+          "gain_db": -9.5
+        },
+        {
+          "time": 19.35,
+          "duration": 0.6,
+          "beat": "S05",
+          "sfx": "wipe_air_down",
+          "gain_db": -18.5
+        },
+        {
+          "time": 20.85,
+          "duration": 0.6,
+          "beat": "S05",
+          "sfx": "wipe_air_up",
+          "gain_db": -18.5
+        },
+        {
+          "time": 22.4,
+          "duration": 0.16,
+          "beat": "S06",
+          "sfx": "contact_off_snap",
+          "gain_db": -15.5
+        },
+        {
+          "time": 24.5,
+          "duration": 1.25,
+          "beat": "S06",
+          "sfx": "gravel_settle_boulder",
+          "gain_db": -9.5
+        },
+        {
+          "time": 27.5,
+          "duration": 1.0,
+          "beat": "S06",
+          "sfx": "gravel_blend_creep",
+          "gain_db": -15.0
+        },
+        {
+          "time": 29.4,
+          "duration": 0.95,
+          "beat": "S06",
+          "sfx": "tri_chime_2tri",
+          "gain_db": -11.5
+        },
+        {
+          "time": 30.8,
+          "duration": 0.11,
+          "beat": "S07",
+          "sfx": "ui_click_texture",
+          "gain_db": -14.0
+        },
+        {
+          "time": 31.4,
+          "duration": 0.11,
+          "beat": "S07",
+          "sfx": "ui_click_tab",
+          "gain_db": -14.0
+        },
+        {
+          "time": 31.95,
+          "duration": 0.11,
+          "beat": "S07",
+          "sfx": "ui_click_generate",
+          "gain_db": -10.0
+        },
+        {
+          "time": 32.75,
+          "duration": 0.55,
+          "beat": "S07",
+          "sfx": "viewport_pop_swell",
+          "gain_db": -14.0
+        },
+        {
+          "time": 32.77,
+          "duration": 0.7,
+          "beat": "S07",
+          "sfx": "viewport_pop_sparkle",
+          "gain_db": -16.5
+        },
+        {
+          "time": 34.15,
+          "duration": 1.25,
+          "beat": "S08",
+          "sfx": "laser_sweep_plinth",
+          "gain_db": -11.0
+        }
+      ]
+    }
+  }
+}

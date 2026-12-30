@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Blender Hewn — Three.js Launch Film Studio</title>
+<style>
+  @font-face {
+    font-family: "Bricolage Grotesque";
+    src: url("./assets/fonts/BricolageGrotesque-Bold.ttf") format("truetype");
+    font-weight: 700;
+    font-style: normal;
+  }
+  @font-face {
+    font-family: "Bricolage Grotesque";
+    src: url("./assets/fonts/BricolageGrotesque-ExtraBold.ttf") format("truetype");
+    font-weight: 800;
+    font-style: normal;
+  }
+  @font-face {
+    font-family: "JetBrains Mono";
+    src: url("./assets/fonts/JetBrainsMono-Regular.ttf") format("truetype");
+    font-weight: 400 500;
+    font-style: normal;
+  }
+  @font-face {
+    font-family: "JetBrains Mono";
+    src: url("./assets/fonts/JetBrainsMono-SemiBold.ttf") format("truetype");
+    font-weight: 600 700;
+    font-style: normal;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%;
+    background: #0b0d10;
+    color: #f2f3f5;
+    font-family: "JetBrains Mono", monospace;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  #stage {
+    position: relative;
+    background: #0b0d10;
+    overflow: hidden;
+  }
+  #glCanvas, #hudCanvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  #hudCanvas { pointer-events: none; }
+
+  /* Optional interactive player controls (hidden in headless render mode!) */
+  #uiBar {
+    position: fixed;
+    left: 16px; right: 16px; bottom: 16px;
+    background: rgba(15, 18, 23, 0.88);
+    border: 1px solid rgba(143, 198, 232, 0.32);
+    border-radius: 12px;
+    padding: 10px 16px;
+    display: none;
+    align-items: center;
+    gap: 12px;
+    backdrop-filter: blur(10px);
+    z-index: 20;
+    font-size: 13px;
+  }
+  #uiBar.visible { display: flex; }
+  #uiBar button {
+    background: #232a35; color: #f2f3f5;
+    border: 1px solid rgba(184,188,196,0.3);
+    border-radius: 7px; padding: 6px 12px;
+    font: inherit; cursor: pointer;
+  }
+  #uiBar button.active { background: #35608c; border-color: #8fc6e8; }
+  #scrubber { flex: 1; accent-color: #8fc6e8; }
+  #timeLbl { min-width: 115px; text-align: right; color: #8fc6e8; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./node_modules/three/build/three.module.js"
+  }
+}
+</script>
+</head>
+<body>
+<div id="stage">
+  <canvas id="glCanvas"></canvas>
+  <canvas id="hudCanvas"></canvas>
+</div>
+<div id="uiBar">
+  <button id="playBtn">Play</button>
+  <button id="mode16" class="active">16:9 (72s)</button>
+  <button id="mode9">9:16 (36s)</button>
+  <input id="scrubber" type="range" min="0" max="72" step="0.0333" value="0" />
+  <span id="timeLbl">00.00s · B01</span>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { loadPBRPack, loadImageEl, createDummyTextures } from './src/assets.js';
+import { HaltonCinemaRenderer } from './src/halton_renderer.js';
+import { HewnFilmDirector } from './src/director.js';
+
+const params = new URLSearchParams(location.search);
+const headless = params.get('headless') === '1';
+let mode = params.get('mode') === '9x16' ? '9x16' : '16x9';
+let W = parseInt(params.get('w') || (mode === '9x16' ? '1080' : '1920'), 10);
+let H = parseInt(params.get('h') || (mode === '9x16' ? '1920' : '1080'), 10);
+
+const stage = document.getElementById('stage');
+const glCanvas = document.getElementById('glCanvas');
+const hudCanvas = document.getElementById('hudCanvas');
+const hudCtx = hudCanvas.getContext('2d');
+
+// Ensure fonts are loaded before first render!
+await document.fonts.ready;
+
+const renderer = new THREE.WebGLRenderer({
+  canvas: glCanvas,
+  antialias: false,
+  alpha: false,
+  preserveDrawingBuffer: true,
+  powerPreference: 'high-performance',
+});
+renderer.setPixelRatio(1);
+
+const camera = new THREE.PerspectiveCamera(27, W / H, 0.04, 40);
+
+let glScale = parseFloat(params.get('glScale') || '1.0');
+let glW = Math.round(W * glScale);
+let glH = Math.round(H * glScale);
+
+function configureSize(w, h, newMode, newGlScale = glScale) {
+  W = w; H = h; mode = newMode; glScale = newGlScale;
+  glW = Math.max(256, Math.round(W * glScale));
+  glH = Math.max(256, Math.round(H * glScale));
+  glCanvas.width = glW; glCanvas.height = glH;
+  hudCanvas.width = W; hudCanvas.height = H;
+  if (headless) {
+    stage.style.width = `${W}px`;
+    stage.style.height = `${H}px`;
+  } else {
+    const scale = Math.min(window.innerWidth / W, (window.innerHeight - 80) / H);
+    stage.style.width = `${Math.round(W * scale)}px`;
+    stage.style.height = `${Math.round(H * scale)}px`;
+  }
+  renderer.setSize(glW, glH, false);
+  camera.aspect = W / H;
+  camera.updateProjectionMatrix();
+  if (halton) halton.resize(glW, glH);
+}
+
+// Load all 5 genuine CC0 2K Poly Haven PBR packs + uncompressed Float32 heightmaps + verified Blender 5.3 proofs
+const [stone, pebbles, bark, brick, boulder, figLimb, contactBlend] = await Promise.all([
+  loadPBRPack('./assets/textures', 'stone'),
+  loadPBRPack('./assets/textures', 'pebbles'),
+  loadPBRPack('./assets/textures', 'bark'),
+  loadPBRPack('./assets/textures', 'brick'),
+  loadPBRPack('./assets/textures', 'boulder'),
+  loadImageEl('./assets/proof/fig_limb@2x.jpg'),
+  loadImageEl('./assets/proof/fig_contact_blend@2x.jpg'),
+]);
+
+const dummies = createDummyTextures();
+const director = new HewnFilmDirector(
+  { stone, pebbles, bark, brick, boulder },
+  dummies,
+  { figLimb, contactBlend }
+);
+const halton = new HaltonCinemaRenderer(renderer, glW, glH);
+configureSize(W, H, mode, glScale);
+
+// Reusable offscreen composite canvas for ultra-fast high-quality frame export
+const compCanvas = document.createElement('canvas');
+const compCtx = compCanvas.getContext('2d');
+const syncPixel = new Uint8Array(4);
+
+function renderAt(t, { spp = 4, renderMode = mode, grainSeed = Math.round(t * 30), shutterSec = 0.012, skipWebGL = false } = {}) {
+  if (!skipWebGL) {
+    const dith = spp > 1 ? 1.0 : 0.0;
+    for (const m of [director.stoneMat, director.pebbleFloorMat, director.sharpMat, director.barkMat, director.brickMat, director.trioPebbleMat]) {
+      m.uniforms.uDither.value = dith;
+    }
+    halton.renderFrame(director.scene, camera, t, {
+      spp,
+      shutterSec,
+      grainSeed,
+      exposure: 1.04,
+      setupAtTime: (sampleTime, seed) => {
+        const h = director.applyState(camera, sampleTime, seed, { mode: renderMode });
+        return { dofRadius: h.dofRadius, focusDist: h.focusDist };
+      },
+    });
+  }
+  const centerHud = director.applyState(camera, t, 0.0, { mode: renderMode });
+  director.renderHUD(hudCtx, W, H, t, centerHud, { mode: renderMode });
+  return centerHud;
+}
+
+// Headless deterministic capture API for Python Playwright parallel render workers
+window.__studio = {
+  setViewport(w, h, m, scale = 1.0) {
+    configureSize(w, h, m, scale);
+  },
+  setQuality(steps = 36, refineSteps = 3, shadowSteps = 8) {
+    for (const m of [director.stoneMat, director.pebbleFloorMat, director.sharpMat, director.barkMat, director.brickMat, director.trioPebbleMat]) {
+      m.uniforms.uSteps.value = steps;
+      m.uniforms.uRefineSteps.value = refineSteps;
+      m.uniforms.uShadowSteps.value = shadowSteps;
+    }
+  },
+  renderFrame(t, spp = 4, m = mode, grainSeed = Math.round(t * 30), skipWebGL = false) {
+    const t0 = performance.now();
+    const hud = renderAt(t, { spp, renderMode: m, grainSeed, skipWebGL });
+    if (!skipWebGL) {
+      const gl = renderer.getContext();
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, syncPixel);
+    }
+    const ms = performance.now() - t0;
+    return { beat: hud.beat, ms: Math.round(ms * 10) / 10 };
+  },
+  renderThumbnail(variant = 'T1') {
+    configureSize(1920, 1080, '16x9', 1.0);
+    const gl = renderer.getContext();
+    let info = {};
+    halton.renderFrame(director.scene, camera, 0.0, {
+      spp: 8,
+      shutterSec: 0.0,
+      grainSeed: variant === 'T1' ? 42 : 99,
+      exposure: 1.06,
+      setupAtTime: (_t, seed) => {
+        info = director.applyThumbnailState(camera, variant, seed);
+        return { dofRadius: 0.003, focusDist: 0.90 };
+      },
+    });
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, syncPixel);
+    hudCtx.clearRect(0, 0, W, H);
+
+    if (variant === 'T1') {
+      // Vertical electric cyan split line + giant SAME / MESH? + 8K vs 20M + BLENDER · FREE (clear of bottom-right!)
+      const sx = (info.splitScreenX || 0.42) * W;
+      hudCtx.save();
+      hudCtx.strokeStyle = '#8FC6E8';
+      hudCtx.lineWidth = 4;
+      hudCtx.shadowColor = 'rgba(143,198,232,0.92)';
+      hudCtx.shadowBlur = 16;
+      hudCtx.beginPath(); hudCtx.moveTo(sx, 0); hudCtx.lineTo(sx, H); hudCtx.stroke();
+
+      hudCtx.textAlign = 'right';
+      hudCtx.textBaseline = 'top';
+      hudCtx.shadowColor = 'rgba(6,8,10,0.88)';
+      hudCtx.shadowBlur = 26; hudCtx.shadowOffsetY = 8;
+      hudCtx.font = '800 148px "Bricolage Grotesque", sans-serif';
+      hudCtx.fillStyle = '#F2F3F5';
+      hudCtx.fillText('SAME', W - 72, 118);
+      hudCtx.fillStyle = '#8FC6E8';
+      hudCtx.fillText('MESH?', W - 72, 258);
+
+      // Crisp 8K vs 20M sub-pill cleanly in middle-right (well above YouTube timestamp!)
+      hudCtx.shadowBlur = 0; hudCtx.shadowOffsetY = 0;
+      hudCtx.fillStyle = 'rgba(15, 20, 27, 0.90)';
+      hudCtx.strokeStyle = 'rgba(143, 198, 232, 0.72)';
+      hudCtx.lineWidth = 2.5;
+      hudCtx.beginPath(); hudCtx.roundRect(W - 410, 444, 338, 64, 12); hudCtx.fill(); hudCtx.stroke();
+      hudCtx.font = '700 34px "JetBrains Mono", monospace';
+      hudCtx.textAlign = 'center'; hudCtx.textBaseline = 'middle';
+      hudCtx.fillStyle = '#F2F3F5';
+      hudCtx.fillText('8K vs 20M TRIS', W - 241, 478);
+
+      // Orange BLENDER · FREE pill top-left
+      hudCtx.fillStyle = '#EA855D';
+      hudCtx.beginPath(); hudCtx.roundRect(72, 72, 376, 68, 12); hudCtx.fill();
+      hudCtx.font = '700 34px "JetBrains Mono", monospace';
+      hudCtx.textAlign = 'left'; hudCtx.textBaseline = 'middle';
+      hudCtx.fillStyle = '#111317';
+      hudCtx.fillText('BLENDER · FREE', 102, 108);
+      hudCtx.restore();
+    } else {
+      // T2: Surgical 5px glowing orange trace locked pixel-exact onto left Plain POM rim + giant SPOT THE FAKE.!
+      const lx = (info.leftEdgeScreenX || 0.38) * W;
+      hudCtx.save();
+      hudCtx.strokeStyle = '#EA855D';
+      hudCtx.lineWidth = 6;
+      hudCtx.shadowColor = 'rgba(234,133,93,0.92)';
+      hudCtx.shadowBlur = 18;
+      hudCtx.beginPath(); hudCtx.moveTo(lx, 0); hudCtx.lineTo(lx, H); hudCtx.stroke();
+
+      hudCtx.font = '800 132px "Bricolage Grotesque", sans-serif';
+      hudCtx.textBaseline = 'top';
+      hudCtx.shadowColor = 'rgba(6,8,10,0.92)';
+      hudCtx.shadowBlur = 28; hudCtx.shadowOffsetY = 8;
+      const w1 = hudCtx.measureText('SPOT THE ').width;
+      const w2 = hudCtx.measureText('FAKE.').width;
+      const x0 = (W - (w1 + w2)) * 0.5;
+      hudCtx.textAlign = 'left';
+      hudCtx.fillStyle = '#F2F3F5';
+      hudCtx.fillText('SPOT THE ', x0, 62);
+      hudCtx.fillStyle = '#EA855D';
+      hudCtx.fillText('FAKE.', x0 + w1, 62);
+
+      // Top-left orange BLENDER · FREE pill (zero bottom-corner pills!)
+      hudCtx.shadowBlur = 0; hudCtx.shadowOffsetY = 0;
+      hudCtx.fillStyle = '#EA855D';
+      hudCtx.beginPath(); hudCtx.roundRect(56, 224, 336, 60, 12); hudCtx.fill();
+      hudCtx.font = '700 29px "JetBrains Mono", monospace';
+      hudCtx.textBaseline = 'middle';
+      hudCtx.fillStyle = '#111317';
+      hudCtx.fillText('BLENDER · FREE', 84, 256);
+      hudCtx.restore();
+    }
+    return { ok: true };
+  },
+  getCompositePngBase64() {
+    if (compCanvas.width !== W || compCanvas.height !== H) {
+      compCanvas.width = W; compCanvas.height = H;
+    }
+    compCtx.imageSmoothingEnabled = true;
+    compCtx.imageSmoothingQuality = 'high';
+    compCtx.drawImage(glCanvas, 0, 0, W, H);
+    compCtx.drawImage(hudCanvas, 0, 0, W, H);
+    return compCanvas.toDataURL('image/png').split(',')[1];
+  },
+  getCompositeJpegBase64(quality = 0.98) {
+    if (compCanvas.width !== W || compCanvas.height !== H) {
+      compCanvas.width = W; compCanvas.height = H;
+    }
+    compCtx.imageSmoothingEnabled = true;
+    compCtx.imageSmoothingQuality = 'high';
+    compCtx.drawImage(glCanvas, 0, 0, W, H);
+    compCtx.drawImage(hudCanvas, 0, 0, W, H);
+    return compCanvas.toDataURL('image/jpeg', quality).split(',')[1];
+  }
+};
+
+// Interactive real-time player mode when opened in a browser without ?headless=1
+if (!headless) {
+  const uiBar = document.getElementById('uiBar');
+  const playBtn = document.getElementById('playBtn');
+  const mode16 = document.getElementById('mode16');
+  const mode9 = document.getElementById('mode9');
+  const scrubber = document.getElementById('scrubber');
+  const timeLbl = document.getElementById('timeLbl');
+  uiBar.classList.add('visible');
+
+  let playing = false;
+  let curT = parseFloat(params.get('t') || '0');
+  let lastNow = performance.now();
+
+  const drawNow = (spp = 2) => {
+    const hud = renderAt(curT, { spp, renderMode: mode, shutterSec: 0 });
+    scrubber.value = curT.toFixed(3);
+    timeLbl.textContent = `${curT.toFixed(2).padStart(5, '0')}s · ${hud.beat}`;
+  };
+
+  playBtn.onclick = () => {
+    playing = !playing;
+    playBtn.textContent = playing ? 'Pause' : 'Play';
+    lastNow = performance.now();
+  };
+  mode16.onclick = () => {
+    mode16.classList.add('active'); mode9.classList.remove('active');
+    scrubber.max = '72'; curT = Math.min(curT, 72);
+    configureSize(1280, 720, '16x9'); drawNow(2);
+  };
+  mode9.onclick = () => {
+    mode9.classList.add('active'); mode16.classList.remove('active');
+    scrubber.max = '36'; curT = Math.min(curT, 36);
+    configureSize(540, 960, '9x16'); drawNow(2);
+  };
+  scrubber.oninput = () => { playing = false; playBtn.textContent = 'Play'; curT = parseFloat(scrubber.value); drawNow(1); };
+  window.addEventListener('resize', () => configureSize(W, H, mode));
+
+  drawNow(2);
+  function loop(now) {
+    if (playing) {
+      const dt = Math.min(0.1, (now - lastNow) / 1000);
+      lastNow = now;
+      const maxT = mode === '9x16' ? 36.0 : 72.0;
+      curT = (curT + dt) % maxT;
+      drawNow(1);
+    }
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+}
+
+window.__READY = true;
+</script>
+</body>
+</html>

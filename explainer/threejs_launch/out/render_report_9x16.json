@@ -1,0 +1,50 @@
+{
+  "mode": "9x16",
+  "output": "/home/antigravity/alanmsyarif/blender-hewn/explainer/threejs_launch/out/blender_hewn_launch_9x16.mp4",
+  "wall_seconds": 449.3,
+  "workers": [
+    {
+      "worker": 0,
+      "segments": [
+        0,
+        2,
+        4
+      ],
+      "sec": 447.1,
+      "errors": []
+    },
+    {
+      "worker": 1,
+      "segments": [
+        1,
+        3,
+        5
+      ],
+      "sec": 375.1,
+      "errors": []
+    }
+  ],
+  "probe": {
+    "programs": [],
+    "streams": [
+      {
+        "codec_name": "h264",
+        "codec_type": "video",
+        "width": 1080,
+        "height": 1920,
+        "r_frame_rate": "24/1"
+      },
+      {
+        "codec_name": "aac",
+        "codec_type": "audio",
+        "sample_rate": "48000",
+        "channels": 2,
+        "r_frame_rate": "0/0"
+      }
+    ],
+    "format": {
+      "duration": "36.000000",
+      "size": "56866546"
+    }
+  }
+}

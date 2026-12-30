@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Hewn WebGL2 Math Validation Harness</title>
+<style>html,body{margin:0;background:#000;overflow:hidden;}</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./node_modules/three/build/three.module.js"
+  }
+}
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script type="module">
+import * as THREE from 'three';
+import { createHewnCylinderGeometry } from './src/hewn_geometry.js';
+import { loadPBRPack, createDummyTextures } from './src/assets.js';
+import { createHewnMaterial } from './src/materials.js';
+import { HaltonCinemaRenderer } from './src/halton_renderer.js';
+
+const W = 640, H = 480;
+const canvas = document.getElementById('c');
+canvas.width = W;
+canvas.height = H;
+
+const renderer = new THREE.WebGLRenderer({
+  canvas,
+  antialias: false,
+  alpha: true,
+  preserveDrawingBuffer: true,
+  powerPreference: 'high-performance',
+});
+renderer.setSize(W, H, false);
+renderer.setClearColor(0x000000, 0.0);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(38, W / H, 0.05, 50);
+camera.position.set(0.0, 0.0, 1.45);
+camera.lookAt(0.0, 0.0, 0.0);
+camera.updateMatrixWorld(true);
+camera.updateProjectionMatrix();
+
+const stonePack = await loadPBRPack('./assets/textures', 'stone');
+const dummies = createDummyTextures();
+
+// Exact cylinder: R=0.24m, H=1.50m, 128x32 -> 8,192 tris, depth=0.054m, uvScale=[2.0, 1.5915]
+const cylGeo = createHewnCylinderGeometry(0.24, 1.50, 128, 32);
+const mat = createHewnMaterial(stonePack, dummies, {
+  depth: 0.054,
+  uvScale: [2.0, 1.5915],
+  tile: 1.0,
+  steps: 64,
+  refineSteps: 3,
+  shadowSteps: 10,
+  dither: 0.0,
+  curvatureWeight: 1.0,
+});
+const mesh = new THREE.Mesh(cylGeo, mat);
+scene.add(mesh);
+
+// Expose validation & speed benchmark API to Playwright
+window.__validate = {
+  renderMask(curvatureWeight = 1.0) {
+    mat.uniforms.uCurvatureWeight.value = curvatureWeight;
+    mat.uniforms.uDither.value = 0.0;
+    mat.uniforms.uDebugMask.value = 1.0;
+    renderer.setClearColor(0x000000, 0.0);
+    renderer.render(scene, camera);
+    const gl = renderer.getContext();
+    const pixels = new Uint8Array(W * H * 4);
+    gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    // Count alpha > 0 per row and find rightmost opaque x in middle row (y = H/2)
+    // Note: readPixels row 0 is bottom -> flip to top-down row index
+    const midRow = H >> 1;
+    const glY = H - 1 - midRow;
+    const alphaRow = [];
+    for (let x = 0; x < W; x++) {
+      alphaRow.push(pixels[(glY * W + x) * 4 + 3] > 127 ? 1 : 0);
+    }
+    // Also export full binary alpha mask (base64 of 0/1 bytes, top-down)
+    const mask = new Uint8Array(W * H);
+    for (let y = 0; y < H; y++) {
+      const sy = H - 1 - y;
+      for (let x = 0; x < W; x++) {
+        mask[y * W + x] = pixels[(sy * W + x) * 4 + 3] > 127 ? 255 : 0;
+      }
+    }
+    let bin = '';
+    for (let i = 0; i < mask.length; i++) bin += String.fromCharCode(mask[i]);
+    return {
+      width: W,
+      height: H,
+      midRowRightEdge: alphaRow.lastIndexOf(1),
+      midRowLeftEdge: alphaRow.indexOf(1),
+      maskB64: btoa(bin),
+    };
+  },
+
+  benchmarkBeauty(bw, bh, spp) {
+    renderer.setSize(bw, bh, false);
+    camera.aspect = bw / bh;
+    camera.updateProjectionMatrix();
+    mat.uniforms.uCurvatureWeight.value = 1.0;
+    mat.uniforms.uDither.value = 1.0;
+    mat.uniforms.uDebugMask.value = 0.0;
+    mat.uniforms.uSteps.value = 48;
+    const halton = new HaltonCinemaRenderer(renderer, bw, bh);
+    renderer.setClearColor(0x0b0d10, 1.0);
+    const t0 = performance.now();
+    halton.renderFrame(scene, camera, 0.0, {
+      spp,
+      setupAtTime: (_t, seed) => { mat.uniforms.uSampleSeed.value = seed; },
+    });
+    renderer.getContext().finish();
+    const ms = performance.now() - t0;
+    return { width: bw, height: bh, spp, ms };
+  }
+};
+window.__READY = true;
+</script>
+</body>
+</html>

@@ -1,0 +1,45 @@
+{
+  "hewn_glsl_vs_hewn_ray": {
+    "outline_mean_px": 0.0115,
+    "outline_p95_px": 0.0,
+    "outline_max_px": 1.0,
+    "pixel_agreement_pct": 99.9964,
+    "gate_pass_under_0_5px": true
+  },
+  "plain_glsl_vs_hewn_ray": {
+    "outline_mean_px": 0.0
+  },
+  "carved_silhouette_depth_vs_plain_px": {
+    "mean_notch_px": 4.11,
+    "max_notch_px": 8.0
+  },
+  "swiftshader_benchmarks_ms": [
+    {
+      "width": 1280,
+      "height": 720,
+      "spp": 1,
+      "ms": 138.1000000005588
+    },
+    {
+      "width": 1280,
+      "height": 720,
+      "spp": 4,
+      "ms": 2.2000000001862645
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "spp": 4,
+      "ms": 2
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "spp": 8,
+      "ms": 1
+    }
+  ],
+  "console_errors": [
+    "[error] Failed to load resource: the server responded with a status of 404 (File not found)"
+  ]
+}
